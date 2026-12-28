@@ -214,8 +214,13 @@ pub async fn calendar_insert(c: &GoogleClient, event: &NewEvent) -> Result<Event
 
 /// Calendar events for today + `day_offset` (primary account), as display items.
 pub async fn agenda_for(day_offset: i64) -> Result<Vec<super::agenda::AgendaItem>, GoogleError> {
+    agenda_between(day_offset, day_offset).await
+}
+
+/// The same for several days, the first and the last counted from today.
+pub async fn agenda_between(first: i64, last: i64) -> Result<Vec<super::agenda::AgendaItem>, GoogleError> {
     let acct = primary_account(can_use_calendar).ok_or(GoogleError::AuthRequired)?;
-    let (from, to) = super::agenda::day_bounds(chrono::Local::now(), day_offset);
+    let (from, to) = super::agenda::days_bounds(chrono::Local::now(), first, last);
     let events = with_client(acct.email.as_deref(), |c| {
         let (from, to) = (from.clone(), to.clone());
         async move { calendar_events(&c, &from, &to).await }

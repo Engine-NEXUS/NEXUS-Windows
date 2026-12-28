@@ -53,9 +53,13 @@ pub fn items_from_events(events: &[CalendarEvent]) -> Vec<AgendaItem> {
 
 /// RFC 3339 bounds (local midnight → next local midnight) for today + offset.
 pub fn day_bounds(now: DateTime<Local>, day_offset: i64) -> (String, String) {
-    let date = now.date_naive() + Duration::days(day_offset);
-    let start = local_midnight(date);
-    let end = local_midnight(date + Duration::days(1));
+    days_bounds(now, day_offset, day_offset)
+}
+
+/// The same from the first to the last of several days.
+pub fn days_bounds(now: DateTime<Local>, first: i64, last: i64) -> (String, String) {
+    let start = local_midnight(now.date_naive() + Duration::days(first));
+    let end = local_midnight(now.date_naive() + Duration::days(last + 1));
     (start.to_rfc3339(), end.to_rfc3339())
 }
 
@@ -77,7 +81,7 @@ pub fn agenda_speech(items: &[AgendaItem], day_word: &str, address: Option<&str>
         .take(4)
         .map(|i| {
             let title = super::explain::short_title(&i.summary);
-            if i.all_day { format!("{title}, all day") } else { format!("{title} at {}", i.when_label) }
+            if i.all_day { format!("{title}, {}", i.when_label) } else { format!("{title} at {}", i.when_label) }
         })
         .collect();
     let more = items.len().saturating_sub(4);
@@ -140,6 +144,57 @@ const WEEKDAYS: [(&str, u32); 14] = [
     ("monday", 0), ("mon", 0), ("tuesday", 1), ("tue", 1), ("tues", 1), ("wednesday", 2), ("wed", 2),
     ("thursday", 3), ("thu", 3), ("thurs", 3), ("friday", 4), ("fri", 4), ("saturday", 5), ("sunday", 6),
 ];
+
+/// The day a question about the calendar names, as `days_meant` reads it: "tomorrow", "friday", "next week", else "today".
+pub fn day_asked(text: &str) -> String {
+    let t = text.to_lowercase();
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.windows(3).any(|w| w == ["day", "after", "tomorrow"]) {
+        return "day after tomorrow".into();
+    }
+    let after_next = |i: usize| i > 0 && words[i - 1] == "next";
+    for (i, w) in words.iter().enumerate() {
+        if *w == "tomorrow" || *w == "week" || *w == "weekend" || w.len() > 5 && w.ends_with("day") && WEEKDAYS.iter().any(|(n, _)| n == w) {
+            return if after_next(i) { format!("next {w}") } else { w.to_string() };
+        }
+    }
+    "today".into()
+}
+
+/// The first and the last day meant, counted from today (`today0`: 0 = Monday), and how to say it.
+/// A weekday is the coming one, or today when it is that day.
+pub fn days_meant(day: &str, today0: u32) -> (i64, i64, String) {
+    let today0 = i64::from(today0);
+    let (next, name) = day.strip_prefix("next ").map_or((false, day), |d| (true, d));
+    let week = if next { 7 } else { 0 };
+    match name {
+        "tomorrow" => (1, 1, day.to_string()),
+        "day after tomorrow" => (2, 2, day.to_string()),
+        "week" if next => (7 - today0, 13 - today0, "next week".into()),
+        "week" => (0, 6 - today0, "this week".into()),
+        // on a Sunday "this weekend" is what is left of it
+        "weekend" => ((5 - today0).max(0) + week, 6 - today0 + week, format!("{} weekend", if next { "next" } else { "this" })),
+        _ => match WEEKDAYS.iter().find(|(n, _)| *n == name) {
+            // "next monday" is the coming one too: said on a Monday it is not today
+            Some((n, d)) => {
+                let ahead = (i64::from(*d) + 7 - today0) % 7;
+                let ahead = if next && ahead == 0 { 7 } else { ahead };
+                let title: String = n.chars().take(1).flat_map(char::to_uppercase).chain(n.chars().skip(1)).collect();
+                (ahead, ahead, format!("on {title}"))
+            }
+            None => (0, 0, "today".into()),
+        },
+    }
+}
+
+/// Events of several days: each says its day ("3 PM on Friday").
+pub fn with_days(items: &mut [AgendaItem]) {
+    for i in items {
+        if let Some(start) = Local.timestamp_opt(i.start_epoch, 0).single() {
+            i.when_label = format!("{} on {}", i.when_label, start.format("%A"));
+        }
+    }
+}
 
 /// Day words → how many days from `today` (0 = today). Returns the offset and
 /// the indexes of the words that were consumed.
@@ -488,6 +543,27 @@ pub fn insert_error_speech(err: &crate::google::types::GoogleError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_day_a_question_names() {
+        for (said, day) in [
+            ("what's on my calendar", "today"), ("what's on my calendar tomorrow", "tomorrow"), ("what's on my calendar friday", "friday"), ("my meetings next monday", "next monday"),
+            ("my calendar this week", "week"), ("my calendar next week", "next week"), ("events on the weekend", "weekend"), ("anything today", "today"), ("my meetings day after tomorrow", "day after tomorrow"),
+        ] {
+            assert_eq!(day_asked(said), day, "{said}");
+        }
+        // asked on a Wednesday
+        assert_eq!(days_meant("today", 2), (0, 0, "today".into()));
+        assert_eq!(days_meant("tomorrow", 2), (1, 1, "tomorrow".into()));
+        assert_eq!(days_meant("day after tomorrow", 2), (2, 2, "day after tomorrow".into()));
+        assert_eq!(days_meant("wednesday", 2), (0, 0, "on Wednesday".into()));
+        assert_eq!(days_meant("next wednesday", 2), (7, 7, "on Wednesday".into()));
+        assert_eq!(days_meant("monday", 2), (5, 5, "on Monday".into()));
+        assert_eq!(days_meant("week", 2), (0, 4, "this week".into()));
+        assert_eq!(days_meant("next week", 2), (5, 11, "next week".into()));
+        assert_eq!(days_meant("weekend", 2), (3, 4, "this weekend".into()));
+        assert_eq!(days_meant("weekend", 6), (0, 0, "this weekend".into()));
+    }
 
     // Wednesday 2026-10-07 10:00 local.
     fn now() -> DateTime<Local> {
