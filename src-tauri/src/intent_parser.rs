@@ -4860,9 +4860,11 @@ fn parse_reverse_engineer_command(text: &str) -> Option<ParseResult> {
         let domain = format!(r"{host_only}(?:/\S*)?");
         // "github.com" is a website here, not a repository command: the code-word check ignores the bare site name
         // (a path such as /user/repo is kept, so "reverse engineer github.com/user/repo" still goes to the repo handler).
-        let without_site = match regex::Regex::new(&host_only) {
-            Ok(re) => re.replace_all(&trimmed, " site ").into_owned(),
-            Err(_) => trimmed.clone(),
+        // Compiled once: doing it for every sentence was half of the time the whole parser took.
+        static HOST: once_cell::sync::OnceCell<Option<regex::Regex>> = once_cell::sync::OnceCell::new();
+        let without_site = match HOST.get_or_init(|| regex::Regex::new(&host_only).ok()) {
+            Some(re) => re.replace_all(&trimmed, " site ").into_owned(),
+            None => trimmed.clone(),
         };
         if regex_captures(
             &without_site,
