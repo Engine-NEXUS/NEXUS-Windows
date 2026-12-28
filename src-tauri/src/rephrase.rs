@@ -474,6 +474,18 @@ pub(crate) fn only_mentions(text: &str, feature: &crate::intent_parser::ParsedIn
 }
 
 fn whole(text: &str, bare: &str) -> Option<String> {
+    let known = in_order(text, bare)?;
+    // "open windows settings", "start settings": a page of the Windows settings, not those of NEXUS
+    if known == "open settings" {
+        if let Some(page) = crate::windows_settings::spoken_request(bare) {
+            return Some(format!("open {page}"));
+        }
+    }
+    Some(known)
+}
+
+/// The rules for whole sentences, the surest first.
+fn in_order(text: &str, bare: &str) -> Option<String> {
     let short = short(bare);
     let spelled = as_spelled(text);
     if crate::typing_request::is_typing_request(text) || crate::typing_request::is_typing_request(&short) {
@@ -558,6 +570,27 @@ mod tests {
         for same in ["i want to learn rust", "let us play cricket", "i need to sleep", "can we be friends"] {
             assert_eq!(bare(same), same);
         }
+    }
+
+    /// The pages are opened on Windows only, so the wordings test cannot see a wrong rule here on Linux.
+    #[test]
+    fn a_page_of_the_windows_settings_stays_that_page() {
+        use crate::windows_settings::{page_for, spoken_request, PAGES};
+        let mut wrong = Vec::new();
+        let names = PAGES.iter().flat_map(|p| p.aliases).copied().chain(["windows", "pc", "computer", "system"]);
+        for name in names {
+            for said in [format!("open {name} settings"), format!("open the {name} settings"), format!("show me {name} settings"), format!("take me to {name} settings"), format!("{name} settings"), format!("open {name}"), format!("yeah. open {name} settings")] {
+                let Some(page) = spoken_request(&said).as_deref().and_then(page_for) else { continue };
+                for made in [exact(&said), known(&said)].into_iter().flatten() {
+                    if spoken_request(&made).as_deref().and_then(page_for).map(|p| p.uri) != Some(page.uri) {
+                        wrong.push(format!("{said:?} is {} and became {made:?}", page.uri));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} go wrong:\n{}", wrong.len(), wrong.join("\n"));
+        assert_eq!(exact("taskbar settings kholo").as_deref(), Some("open taskbar settings"));
+        assert_eq!(exact("could you get the settings open").as_deref(), Some("open settings"));
     }
 
     #[test]

@@ -189,6 +189,13 @@ fn by_name(t: &str) -> Option<String> {
         return None;
     }
     let name = w[first..=last].join(" ");
+    // "open windows settings", "taskbar settings kholo": the small word in front says whose settings
+    if name == "settings" && first > 0 && w[first - 1] != "start" {
+        let page = format!("{} settings", w[first - 1]);
+        if crate::windows_settings::page_for(&page).is_some() {
+            return Some(format!("open {page}"));
+        }
+    }
     if !is_app(&name) || first > 0 && matches!(w[first - 1], "a" | "an") {
         return None;
     }
