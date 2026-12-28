@@ -4,7 +4,7 @@
 //! are listed, at most `FEW`; after a step that went wrong the next request shows `MANY`.
 
 use super::finish::words;
-use super::{Outcome, Request, Role, Step, View};
+use super::{Did, Outcome, Request, Role, View};
 
 /// Longest name or value shown.
 pub(crate) const NAME: usize = 48;
@@ -13,10 +13,11 @@ const FEW: usize = 24;
 const MANY: usize = 60;
 const FEW_TEXTS: usize = 6;
 const MANY_TEXTS: usize = 14;
-const LAST_STEPS: usize = 5;
+/// Benson's `StepStory` tells the last 12 again; with their results shown, eight say enough.
+const LAST_STEPS: usize = 8;
 
 /// Opensky's rules for the model (`app/controls/guard.js`, `app/realtime.js`), shortened and put on named controls.
-pub(crate) const SYSTEM: &str = "You work on the owner's PC, one step at a time. Answer with exactly one line, nothing else:
+pub(crate) const SYSTEM: &str = "You work on the owner's PC. Answer with the next step, one line, nothing else:
 open \"<program>\" -> <expect>
 click <n> \"<name>\" -> <expect>
 type <n> \"<text>\" -> <expect>
@@ -26,6 +27,11 @@ wait <100-5000> -> <expect>
 done
 ask \"<question>\"
 <n> and <name> are from SCREEN. <expect> is what you will see next: window \"<title>\" | value <n> \"<text>\" | on <n> | off <n> | text \"<new text>\" | gone \"<text>\" | change
+Better, if you are sure how it goes on: up to 8 steps at once, each \"<id> after <ids>: <step>\", after = the steps that must be finished first. A control that is not on SCREEN yet goes by its name:
+1: open \"Notepad\" -> window \"Notepad\"
+2 after 1: type \"Text editor\" \"Milk\" -> value \"Milk\"
+3 after 2: click \"Delete\" at \"old.txt\" -> change
+Add in \"<program>\" before the colon for a step in another program, risky if it cannot be undone.
 Keys: enter tab shift+tab escape up down left right home end pageup pagedown backspace delete ctrl+a ctrl+c ctrl+v ctrl+s ctrl+f ctrl+l ctrl+n ctrl+t ctrl+o ctrl+enter
 type replaces what is in an edit or cell, and adds to a document.
 Do only what TASK asks. Close a window that is in the way with its harmless button. Not listed? Scroll, or use a menu. Say done only when STILL TO SEE is empty or you cannot do more. Ask only if you cannot decide.
@@ -120,7 +126,7 @@ fn choose_texts<'a>(view: &'a View, wanted: &[String], most: usize) -> Vec<&'a s
     scored.iter().map(|(i, _)| view.texts[*i].as_str()).collect()
 }
 
-pub(crate) fn build(request: &str, missing: &[String], steps: &[Step], note: &str, carried: &[(String, String)], view: &View, wide: bool) -> Built {
+pub(crate) fn build(request: &str, missing: &[String], steps: &[Did], note: &str, carried: &[(String, String)], view: &View, wide: bool) -> Built {
     let mut wanted = words(request);
     wanted.extend(missing.iter().flat_map(|m| words(m)));
     let shown = choose(view, &wanted, if wide { MANY } else { FEW });

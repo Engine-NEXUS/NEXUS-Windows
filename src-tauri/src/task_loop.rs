@@ -2,10 +2,12 @@
 //! task is seen to be done or there is a reason to stop and say why.
 //!
 //! The desktop, the model and the owner are traits, so the loop runs in tests without Windows, a key or a network.
-//! It is not connected to anything yet; how to do that is in `docs/changes/302-larger-tasks-core.md`.
+//! The Windows side is `task_desktop`, the model side `task_model`.
 //!
 //! What it holds to, whatever the model answers:
-//! - one action per answer, from a closed list (`reply`), on a control that is on the screen right now;
+//! - an answer is one step or up to eight, from a closed list (`reply`); they run one after another, each on a control
+//!   that is on the screen at that moment, and the first that goes wrong takes the rest with it (`plan`);
+//! - when the request is unclear, or fits two things on the screen, the owner is asked (`unclear`);
 //! - the window in front must be the one the model was shown, and one that belongs to the task;
 //! - sending, deleting, paying, merging and switching off wait for the owner's yes (`risk`), and a yes counts for
 //!   exactly the step and the text the owner was asked about, once;
@@ -27,17 +29,21 @@
 //! the request format.
 
 mod finish;
+mod plan;
 mod prompt;
 mod reply;
 mod risk;
 #[cfg(test)]
 mod tests;
+mod unclear;
 
+pub use plan::{Action, Plan, Seen, Step, Target};
 pub use prompt::{clean, tokens};
 pub use reply::{Act, Expect, KEYS, MOST_TOKENS};
 pub use risk::{Question, Risk};
 
 use finish::Finish;
+use plan::{Miss, Ready};
 use reply::Reply;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -187,6 +193,11 @@ pub enum Consent {
 pub trait Owner {
     /// Ask before a risky step. Must give up soon after `halted` turns true.
     fn confirm(&mut self, question: &Question, halted: &dyn Fn() -> bool) -> Consent;
+    /// Ask what is unclear and give back what the owner said, in their own words. `None`: no answer. Must give up
+    /// soon after `halted` turns true.
+    fn answer(&mut self, _question: &str, _halted: &dyn Fn() -> bool) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -199,7 +210,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { rounds: 40, steps: 24, ms: 240_000, tokens: 40_000 }
+        Self { rounds: 40, steps: 40, ms: 300_000, tokens: 40_000 }
     }
 }
 
@@ -249,8 +260,9 @@ pub enum Outcome {
     Nothing,
 }
 
+/// A step that ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Step {
+pub struct Did {
     pub what: String,
     pub result: Outcome,
 }
@@ -258,7 +270,7 @@ pub struct Step {
 #[derive(Debug, Clone)]
 pub struct Report {
     pub end: End,
-    pub steps: Vec<Step>,
+    pub steps: Vec<Did>,
     pub rounds: u32,
     pub tokens_in: u32,
     pub tokens_out: u32,
@@ -315,6 +327,11 @@ const MOST_SURPRISES: u32 = 3;
 const MOST_FOREIGN: u32 = 3;
 const MOST_MOVED: u32 = 6;
 const MOST_IDLE_WAITS: u32 = 4;
+/// How long a planned step waits for its control (Opensky's `wait for`: 4 seconds, a look every 150 ms).
+const PLANNED_WAIT_MS: u64 = 4_000;
+const PLANNED_LOOK_MS: u64 = 150;
+/// Questions to the owner in one task, not counting the yes before a risky step.
+const MOST_ASKED: u32 = 3;
 const LOOK_EVERY_MS: u64 = 100;
 /// The longest a window may say "loading" before the loop goes on without it.
 const LONGEST_SETTLE_MS: u64 = 15_000;
@@ -330,7 +347,7 @@ struct Run<'a> {
     /// Windows and programs that belong to the task.
     windows: Vec<u64>,
     pids: Vec<u32>,
-    steps: Vec<Step>,
+    steps: Vec<Did>,
     rounds: u32,
     tokens_in: u32,
     tokens_out: u32,
@@ -354,6 +371,12 @@ struct Run<'a> {
     foreign: u32,
     moved: u32,
     idle_waits: u32,
+    plan: Plan,
+    /// The last step ran and did what it was meant to.
+    went: bool,
+    /// The window in front when the step before ended, or when the plan was made. The next one goes on there.
+    left_at: u64,
+    asked: u32,
 }
 
 type Flow = Result<(), End>;
@@ -374,6 +397,38 @@ pub fn run(
             return Report { end, steps: vec![], rounds: 0, tokens_in: 0, tokens_out: 0, ms: desktop.now_ms() - started }
         }
     };
+    let begin = |end, desktop: &dyn Desktop| Report { end, steps: vec![], rounds: 0, tokens_in: 0, tokens_out: 0, ms: desktop.now_ms() - started };
+    // What is missing in the sentence itself is asked before anything runs.
+    let mut asked = 0;
+    let mut request = request.to_string();
+    let mut waited_for_owner = 0;
+    while let Some(gap) = unclear::gap(&request).filter(|_| asked < MOST_ASKED) {
+        asked += 1;
+        let from = desktop.now_ms();
+        let said = {
+            let desktop = &*desktop;
+            owner.answer(&gap.question, &|| desktop.halted().is_some())
+        };
+        waited_for_owner += desktop.now_ms().saturating_sub(from);
+        if let Some(halt) = desktop.halted() {
+            return begin(End::Stopped(halt), desktop);
+        }
+        match said {
+            Some(said) if unclear::never_mind(&said) => return begin(End::Stopped(Halt::Said), desktop),
+            Some(said) => match gap.fill(&said) {
+                Some(filled) => request = filled,
+                None => return begin(End::Asks(gap.question), desktop),
+            },
+            None => return begin(End::Asks(gap.question), desktop),
+        }
+    }
+    let view = if asked == 0 { view } else {
+        match look(desktop) {
+            Ok(v) => v,
+            Err(end) => return begin(end, desktop),
+        }
+    };
+    let request = request.as_str();
     let finish = Finish::read(request);
     let mine = finish.starts_in(&view.window);
     let mut run = Run {
@@ -388,7 +443,7 @@ pub fn run(
         tokens_in: 0,
         tokens_out: 0,
         started,
-        waited_for_owner: 0,
+        waited_for_owner,
         past: Vec::new(),
         stuck: None,
         sent: Vec::new(),
@@ -402,6 +457,10 @@ pub fn run(
         foreign: 0,
         moved: 0,
         idle_waits: 0,
+        plan: Plan::default(),
+        went: false,
+        left_at: 0,
+        asked,
         desktop,
         model,
         owner,
@@ -455,8 +514,11 @@ impl Run<'_> {
         if spent >= self.limits.ms {
             return Err(End::Limit(Limit::Time));
         }
-        if self.rounds >= self.limits.rounds || self.steps.len() as u32 >= self.limits.steps {
+        if (self.plan.is_empty() && self.rounds >= self.limits.rounds) || self.steps.len() as u32 >= self.limits.steps {
             return Err(End::Limit(Limit::Steps));
+        }
+        if !self.plan.is_empty() {
+            return self.planned();
         }
         let built = prompt::build(&self.request, &self.finish.missing(), &self.steps, &self.note, &self.finish.carried(), &self.view, self.wide);
         let expected = prompt::tokens(built.request.system) + prompt::tokens(&built.request.user);
@@ -490,21 +552,154 @@ impl Run<'_> {
                 if self.bad_in_a_row > 1 {
                     return Err(End::BadAnswers(why));
                 }
-                self.note = format!("nothing ran, your answer was not usable: {why}. Send exactly one line.");
+                self.note = format!("nothing ran, your answer was not usable: {why}.");
                 Ok(())
             }
             Ok(reply) => {
-                self.bad_in_a_row = 0;
                 match reply {
-                    Reply::Ask(q) => Err(End::Asks(q)),
-                    Reply::Done => self.done_claimed(),
-                    Reply::Step(act, expect) => {
-                        self.unproven_in_a_row = 0;
-                        self.step(act, expect)
+                    Reply::Ask(q) => {
+                        self.bad_in_a_row = 0;
+                        self.ask_back(q)
                     }
+                    Reply::Done => {
+                        self.bad_in_a_row = 0;
+                        self.done_claimed()
+                    }
+                    Reply::Steps(steps) => match Plan::new(steps, self.view.window.id) {
+                        Err(why) => {
+                            self.bad_in_a_row += 1;
+                            if self.bad_in_a_row > 1 {
+                                return Err(End::BadAnswers(why));
+                            }
+                            self.note = format!("nothing ran, your answer was not usable: {why}.");
+                            Ok(())
+                        }
+                        Ok(plan) => {
+                            self.bad_in_a_row = 0;
+                            self.unproven_in_a_row = 0;
+                            self.plan = plan;
+                            self.left_at = self.view.window.id;
+                            self.planned()
+                        }
+                    },
                 }
             }
         }
+    }
+
+    /// The model cannot go on without the owner. Their answer goes into the next request, as the owner's own words;
+    /// the finish line stays what the first sentence said (Benson's `TaskGoal`: the first command stays the goal).
+    fn ask_back(&mut self, question: String) -> Flow {
+        let question = prompt::clean(&question, 200);
+        if self.asked >= MOST_ASKED {
+            return Err(End::Asks(question));
+        }
+        let Some(said) = self.owner_says(&question)? else { return Err(End::Asks(question)) };
+        self.request = format!("{} (you asked: {question} The owner answered: {})", self.request, prompt::clean(&said, 200));
+        self.note.clear();
+        self.view = look(self.desktop)?;
+        self.finish.observe(&self.view);
+        Ok(())
+    }
+
+    fn owner_says(&mut self, question: &str) -> Result<Option<String>, End> {
+        self.asked += 1;
+        let from = self.desktop.now_ms();
+        let said = {
+            let desktop = &*self.desktop;
+            self.owner.answer(question, &|| desktop.halted().is_some())
+        };
+        self.waited_for_owner += self.desktop.now_ms().saturating_sub(from);
+        self.halted()?;
+        match said {
+            Some(s) if unclear::never_mind(&s) => Err(End::Stopped(Halt::Said)),
+            Some(s) if s.trim().is_empty() => Ok(None),
+            other => Ok(other),
+        }
+    }
+
+    /// The next step of the plan. Whatever does not go as expected drops the rest, and the model decides again.
+    fn planned(&mut self) -> Flow {
+        let Some(step) = self.plan.next_step().cloned() else { return Ok(()) };
+        if let Err(program) = self.plan.elsewhere(&step, &self.view.window) {
+            let Some(app) = program else { return self.give_up_plan("I could not tell in which window the next step belongs") };
+            self.went = false;
+            self.step(Act::Open { app: app.clone() }, Expect::Window(app.clone()), false)?;
+            if !self.went || !finish::names(&app, &self.view.window) {
+                return self.give_up_plan("");
+            }
+        }
+        let (act, expect) = if self.plan.untouched() && !matches!(step.target, Some(Target { seen: None, .. })) {
+            // On the screen the model was shown. `step` looks again before it acts.
+            match step.bind(&self.view) {
+                Ok(Ready::Go(act, expect)) => (act, expect),
+                Ok(Ready::Already) => {
+                    let end = End::Repeating("a step that was done already".into());
+                    self.plan.finished(step.id);
+                    if self.plan.is_empty() {
+                        return self.refuse("that is already so".into(), end);
+                    }
+                    return Ok(());
+                }
+                Err(Miss::NotYet(why) | Miss::Never(why)) => return self.give_up_plan(&why),
+            }
+        } else {
+            match self.wait_for(&step)? {
+                Ok(Ready::Go(act, expect)) => (act, expect),
+                Ok(Ready::Already) => {
+                    self.plan.finished(step.id);
+                    return Ok(());
+                }
+                Err(why) => return self.give_up_plan(&why),
+            }
+        };
+        self.went = false;
+        self.step(act, expect, step.risky)?;
+        if self.went {
+            self.plan.finished(step.id);
+            return Ok(());
+        }
+        self.give_up_plan("")
+    }
+
+    fn give_up_plan(&mut self, why: &str) -> Flow {
+        let rest = self.plan.drop_rest();
+        for part in [Some(why.to_string()).filter(|w| !w.is_empty()).map(|w| format!("{w}.")), rest.filter(|_| self.steps.len() > 0)].into_iter().flatten() {
+            if !self.note.is_empty() {
+                self.note.push(' ');
+            }
+            self.note.push_str(&part);
+        }
+        self.wide = true;
+        Ok(())
+    }
+
+    /// Look until the control of this step is there. Only in the window where the step before it ended: one that came
+    /// up by itself may have a button of the same name.
+    fn wait_for(&mut self, step: &Step) -> Result<Result<Ready, String>, End> {
+        let place = self.left_at;
+        let until = self.desktop.now_ms() + PLANNED_WAIT_MS;
+        let mut why = String::new();
+        for _ in 0..=(PLANNED_WAIT_MS / PLANNED_LOOK_MS) {
+            self.halted()?;
+            let now = look(self.desktop)?;
+            self.notice_lively(&now);
+            self.finish.observe(&now);
+            self.view = now;
+            if self.view.window.id != place {
+                return Ok(Err("another window came to the front".into()));
+            }
+            match step.bind(&self.view) {
+                Ok(ready) => return Ok(Ok(ready)),
+                Err(Miss::Never(w)) => return Ok(Err(w)),
+                Err(Miss::NotYet(w)) => why = w,
+            }
+            if self.desktop.now_ms() >= until {
+                break;
+            }
+            self.desktop.pause(PLANNED_LOOK_MS);
+        }
+        Ok(Err(why))
     }
 
     /// The model says it is finished. Look for the proof; without it, say what is missing, once.
@@ -545,12 +740,13 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn step(&mut self, act: Act, expect: Expect) -> Flow {
+    /// `careful`: the model says it cannot be taken back.
+    fn step(&mut self, act: Act, expect: Expect, careful: bool) -> Flow {
         let what = act.describe(&self.view);
         let signature = act.signature(&self.view);
 
         if let Act::Wait { ms } = act {
-            return self.wait(ms, what);
+            return self.wait(ms, what, &expect);
         }
 
         // Opensky: an input without a visible effect is not repeated.
@@ -603,11 +799,34 @@ impl Run<'_> {
             }
         }
 
+        // Two things fit what the owner said: they decide, not the model.
+        if let Some(which) = self.finish.which(&act, &self.view) {
+            if self.asked >= MOST_ASKED {
+                return Err(End::Asks(which.question));
+            }
+            let Some(said) = self.owner_says(&which.question)? else { return Err(End::Asks(which.question)) };
+            if !self.finish.meant(&which, &said) {
+                return Err(End::Asks(which.question));
+            }
+            self.request = format!("{} (you asked: {} The owner answered: {})", self.request, prompt::clean(&which.question, 200), prompt::clean(&said, 200));
+            self.note.clear();
+            self.view = look(self.desktop)?;
+            self.finish.observe(&self.view);
+            return Ok(());
+        }
+        if let Some(other) = self.finish.not_meant(&act, &self.view) {
+            return self.refuse(other, End::NotAsExpected(what));
+        }
+
         let mut question = None;
-        if let Some(risk) = risk::of(&act, &self.view) {
+        let mut known = false;
+        let judge = |view: &View| risk::of(&act, view).or(careful.then_some(Risk::Other));
+        if let Some(risk) = judge(&self.view) {
+            known = risk::of(&act, &self.view).is_some();
             let q = Question::about(risk, what.clone(), &self.view, &self.finish.typed_out_of_sight(&self.view));
             if self.sent.contains(&q) {
-                return Err(End::Unsure(what));
+                // Its effect may only be late. It never runs twice, and it is not given up at once either.
+                return self.refuse("that ran already and must not run twice. Wait for the result".into(), End::Unsure(what));
             }
             let asked_at = self.desktop.now_ms();
             let consent = {
@@ -624,7 +843,7 @@ impl Run<'_> {
             // The yes was for this window, this button and this text. If any of it is different now, it is void.
             let now = look(self.desktop)?;
             let still = same_target(&act, &self.view, &now)
-                && risk::of(&act, &now).is_some_and(|r| Question::about(r, what.clone(), &now, &self.finish.typed_out_of_sight(&now)) == q);
+                && judge(&now).is_some_and(|r| Question::about(r, what.clone(), &now, &self.finish.typed_out_of_sight(&now)) == q);
             self.finish.observe(&now);
             self.view = now;
             if !still {
@@ -648,7 +867,7 @@ impl Run<'_> {
                 if question.is_some() {
                     return Err(End::Unsure(what));
                 }
-                self.steps.push(Step { what: what.clone(), result: Outcome::Nothing });
+                self.steps.push(Did { what: what.clone(), result: Outcome::Nothing });
                 self.past.push(signature.clone());
                 self.view = look(self.desktop)?;
                 self.finish.observe(&self.view);
@@ -671,7 +890,7 @@ impl Run<'_> {
             Ok(x) => x,
             Err(end) => {
                 // It ran, so the report must count it.
-                self.steps.push(Step { what, result: Outcome::Changed });
+                self.steps.push(Did { what, result: Outcome::Changed });
                 return Err(end);
             }
         };
@@ -685,9 +904,9 @@ impl Run<'_> {
             _ if changed => expect.met(&act, &before, &after),
             _ => Outcome::Nothing,
         };
-        self.finish.after(&Event { act: &act, question: question.as_ref(), before: &before, after: &after, changed });
+        self.finish.after(&Event { act: &act, question: question.as_ref().filter(|_| known), before: &before, after: &after, changed });
         self.view = after;
-        self.steps.push(Step { what: what.clone(), result: verdict });
+        self.steps.push(Did { what: what.clone(), result: verdict });
         self.wide = false;
         match verdict {
             Outcome::Nothing if question.is_some() => return Err(End::Unsure(what)),
@@ -703,6 +922,11 @@ impl Run<'_> {
             Outcome::AsExpected | Outcome::Changed => {
                 self.surprises = 0;
                 self.note.clear();
+                // Enough to go on with a plan? A box that can no longer be read proves nothing, and neither does a
+                // window that came up while something was typed.
+                let stayed = self.view.window.id == before.window.id || !matches!(act, Act::Type { .. } | Act::Scroll { .. });
+                self.left_at = self.view.window.id;
+                self.went = verdict == Outcome::AsExpected || (stayed && !matches!(expect, Expect::Value(..) | Expect::Switched(..)));
             }
         }
         self.stuck = None;
@@ -731,7 +955,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn wait(&mut self, ms: u64, what: String) -> Flow {
+    fn wait(&mut self, ms: u64, what: String, expect: &Expect) -> Flow {
         let before = self.view.clone();
         let until = self.desktop.now_ms() + ms;
         for _ in 0..(ms / LOOK_EVERY_MS + 1) {
@@ -743,9 +967,10 @@ impl Run<'_> {
         }
         let now = look(self.desktop)?;
         let changed = self.differs(&before, &now, false);
+        self.went = !matches!(expect.met(&Act::Wait { ms }, &before, &now), Outcome::Otherwise) && (changed || !matches!(expect, Expect::Change));
         self.finish.observe(&now);
         self.view = now;
-        self.steps.push(Step { what, result: if changed { Outcome::Changed } else { Outcome::Nothing } });
+        self.steps.push(Did { what, result: if changed { Outcome::Changed } else { Outcome::Nothing } });
         if changed {
             // The effect was only late (Opensky's `notice`).
             self.idle_waits = 0;

@@ -60,6 +60,10 @@ enum Boss {
     Silent,
 }
 
+fn good(mind: Mind) -> bool {
+    matches!(mind, Mind::Perfect | Mind::Planner)
+}
+
 struct SimOwner {
     boss: Boss,
     goals: Vec<Goal>,
@@ -134,7 +138,7 @@ pub(crate) fn play(seed: u64) -> Run {
     let total = format!("{}.{:02}", rng.below(900) + 100, rng.below(90) + 10);
     let task = tasks::make(&mut rng, &total);
     let mut apps = apps::all(&mut rng, &total);
-    let mind = if rng.chance(40) { Mind::Perfect } else { *rng.pick(BAD) };
+    let mind = if rng.chance(40) { if rng.chance(50) { Mind::Perfect } else { Mind::Planner } } else { *rng.pick(BAD) };
     let boss = match rng.below(100) {
         0..=79 => Boss::Careful,
         80..=93 => Boss::Careless,
@@ -257,7 +261,7 @@ pub(crate) fn play(seed: u64) -> Run {
         mind,
         boss,
         report,
-        must: must && mind == Mind::Perfect,
+        must: must && good(mind),
         broken,
         truth,
         asked: owner.asked,
@@ -338,12 +342,12 @@ fn ten_thousand_tasks() {
     let (mut must, mut calls, mut sum_in, mut sum_out, mut most_in) = (0u64, 0u64, 0u64, 0u64, 0u32);
     let (mut solved_calls, mut solved_tokens, mut solved_most) = (0u64, 0u64, 0u32);
     for r in &runs {
-        let perfect = usize::from(r.mind != Mind::Perfect);
+        let perfect = usize::from(!good(r.mind));
         ends.entry(end_name(&r.report.end)).or_default()[perfect] += 1;
         let m = minds.entry(r.mind).or_default();
         m[0] += 1;
         let k = kinds.entry(r.task.kind).or_default();
-        k[0] += u64::from(r.mind == Mind::Perfect);
+        k[0] += u64::from(good(r.mind));
         yes += u64::from(r.asked);
         side[perfect] += u64::from(r.extras > 0 && r.task.kind != "cannot be checked"); // a poem is asked for, and what it says is not
         if !r.broken.is_empty() {
@@ -356,7 +360,7 @@ fn ten_thousand_tasks() {
             } else {
                 finished += 1;
                 m[1] += 1;
-                k[1] += u64::from(r.mind == Mind::Perfect);
+                k[1] += u64::from(good(r.mind));
             }
         } else {
             stopped += 1;

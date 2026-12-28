@@ -28,6 +28,17 @@ fn read(answer: &str) -> Result<Reply, String> {
     parse(answer, &[71, 72, 73], &mail())
 }
 
+/// The one step of an answer, on the screen it was made for.
+fn only(reply: Result<Reply, String>) -> Option<(Act, Expect)> {
+    match reply {
+        Ok(Reply::Steps(steps)) if steps.len() == 1 => match steps[0].bind(&mail()) {
+            Ok(plan::Ready::Go(act, expect)) => Some((act, expect)),
+            other => panic!("{other:?}"),
+        },
+        _ => None,
+    }
+}
+
 #[test]
 fn every_action_of_the_list_is_understood() {
     for ok in [
@@ -45,8 +56,8 @@ fn every_action_of_the_list_is_understood() {
         assert!(read(ok).is_ok(), "{ok}: {:?}", read(ok));
     }
     assert_eq!(
-        read("type 3 \"she said \\\"hi\\\" \\\\ bye\" -> change"),
-        Ok(Reply::Step(Act::Type { control: 73, text: "she said \"hi\" \\ bye".into() }, Expect::Change))
+        only(read("type 3 \"she said \\\"hi\\\" \\\\ bye\" -> change")),
+        Some((Act::Type { control: 73, text: "she said \"hi\" \\ bye".into() }, Expect::Change))
     );
 }
 
@@ -74,7 +85,7 @@ fn everything_else_is_refused() {
     let right = "click 1 \"Send\" -> gone \"New message\"";
     for i in 0..right.len() {
         for bad in [format!("{}{}", &right[..i], &right[i + 1..]), format!("{}{}", &right[..=i], &right[i..])] {
-            if let Ok(Reply::Step(act, _)) = read(&bad) {
+            if let Some((act, _)) = only(read(&bad)) {
                 assert_eq!(act, Act::Click { control: 71 }, "{bad}");
             }
         }
@@ -282,7 +293,7 @@ fn script(views: Vec<View>) -> Script {
 #[test]
 fn the_word_of_the_model_is_not_enough() {
     let mut d = script(vec![mail()]);
-    let r = run("send a message to Ann", Limits::default(), &mut d, &mut Says(vec!["done"]), &mut Never);
+    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["done"]), &mut Never);
     assert!(matches!(r.end, End::Unconfirmed(_)), "{:?}", r.end);
     assert!(d.acts.is_empty());
     assert!(!r.spoken().starts_with("Done"), "{}", r.spoken());
@@ -291,7 +302,7 @@ fn the_word_of_the_model_is_not_enough() {
 #[test]
 fn without_a_yes_nothing_is_sent() {
     let mut d = script(vec![mail()]);
-    let r = run("send a message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Never);
+    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Never);
     assert_eq!(r.end, End::Declined { step: "press \"Send\"".into(), silent: true });
     assert!(d.acts.is_empty());
 }
@@ -344,7 +355,7 @@ impl Owner for Yes {
 fn a_yes_is_not_used_up_twice() {
     // Send was pressed and nothing is to be seen. It may have gone out, so it is not pressed again.
     let mut d = script(vec![mail()]);
-    let r = run("send a message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
+    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
     assert_eq!(r.end, End::Unsure("press \"Send\"".into()));
     assert_eq!(d.acts.len(), 1);
 }
@@ -356,7 +367,7 @@ fn a_message_that_it_failed_is_believed() {
     };
     let end = |says: &[&str]| {
         let mut d = script(vec![chat("hello", &["Ann: hi"]), chat("", says)]);
-        run("send a message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end
+        run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end
     };
     let good = end(&["Ann: hi", "You: hello", "Message sent"]);
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -421,7 +432,7 @@ fn a_paste_out_of_sight_is_not_forgotten() {
     let good = end(true, false);
     assert!(matches!(good, End::Done(_)), "{good:?}");
     for bad in [end(false, false), end(true, true)] {
-        assert!(matches!(bad, End::Unconfirmed(_)), "{bad:?}");
+        assert!(matches!(bad, End::Unconfirmed(_) | End::Asks(_)), "{bad:?}");
     }
 }
 
@@ -437,11 +448,11 @@ fn the_same_failure_twice_is_two_failures() {
         // Tried, tried again with other words, and then Escape closes the window.
         let views = vec![chat(1, "hello", &[]), chat(1, "hello", says), chat(1, "hello!", says), chat(1, "hello!", &still), chat(2, "", &[])];
         let answers = vec!["click 1 \"Send\" -> change", "type 2 \"hello!\" -> change", "click 1 \"Send\" -> change", "key escape -> change", "done"];
-        run("send a message to Ann", Limits::default(), &mut script(views), &mut Says(answers), &mut Yes).end
+        run("send the message to Ann", Limits::default(), &mut script(views), &mut Says(answers), &mut Yes).end
     };
     // A window that closes is what sending looks like when nothing went wrong.
     let mut d = script(vec![chat(1, "hello", &[]), chat(2, "", &[])]);
-    let good = run("send a message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end;
+    let good = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end;
     assert!(matches!(good, End::Done(_)), "{good:?}");
     let bad = end(&["The message could not be sent"]);
     assert_eq!(bad, End::Unconfirmed("I don't see this yet: ann sent".into()));

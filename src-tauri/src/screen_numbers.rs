@@ -276,7 +276,7 @@ async fn click<R: tauri::Runtime>(app: &tauri::AppHandle<R>, n: usize) -> String
     match crate::needs_yes::press(&[target.name.as_str()], &[]) {
         crate::needs_yes::Press::Leave { .. } => return "That button sends or deletes something, so I leave it to you, sir.".into(),
         crate::needs_yes::Press::Ask { name, cost } if !crate::ghost::session_active() => {
-            let (x, y) = crate::live::commands::mouse::element_center(&target);
+            let (x, y) = (target.x + target.w / 2, target.y + target.h / 2);
             let question = crate::needs_yes::press_question(&name, cost);
             let what = crate::needs_yes::Waiting::Press { name, x, y, window };
             crate::memcore::offer::set(crate::memcore::offer::Offer::Request { what }, true);
@@ -287,7 +287,7 @@ async fn click<R: tauri::Runtime>(app: &tauri::AppHandle<R>, n: usize) -> String
     // Esc twice stops it, as for every click.
     let _armed = crate::ghost_guard::Armed::new();
     let done = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let (x, y) = crate::live::commands::mouse::element_center(&target);
+        let (x, y) = (target.x + target.w / 2, target.y + target.h / 2);
         let check = move || {
             if front() != window {
                 return Err("Another window came to the front, so I clicked nothing, sir.".to_string());
