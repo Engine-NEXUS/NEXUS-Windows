@@ -220,6 +220,7 @@ pub(crate) mod risk_words;
 pub(crate) mod local_pointer;
 pub(crate) mod ghost_lines;
 pub(crate) mod ghost_planner;
+pub mod task_loop;
 pub(crate) mod early_turn;
 pub(crate) mod screen_change;
 pub(crate) mod desktop_control;

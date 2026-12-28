@@ -47,8 +47,10 @@ entries can be out of date; the code wins.
 
 CI ratchets, whose baselines in `scripts/baselines/` may only shrink:
 
-- New unused Rust code fails. Do not silence it with `#[allow(dead_code)]`; use `#[expect]` with a reason.
-- A new `pub mod` in `lib.rs` needs a line in `external-api.txt` saying who uses it.
+- New unused Rust code fails, and neither `#[allow(dead_code)]` nor `#[expect(dead_code)]` hides it from the gate. Connect
+  it or delete it.
+- A new `pub mod` in `lib.rs` needs a line in `external-api.txt` saying who uses it. A module that is not connected yet can
+  be one only if code outside the library, such as a test in `src-tauri/tests/`, really uses it.
 - Every Tauri command must be registered, and every event must have both a sender and a listener.
 - Colours come from `frontend/src/theme/tokens.css`. New hard-coded colours fail.
 - Every early turn end in the frontend goes through the shared helper or carries `turn-end:keep-raw <reason>`.
