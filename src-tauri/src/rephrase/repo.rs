@@ -131,7 +131,9 @@ fn listed(t: &str) -> Option<String> {
             let one = !has(&noun[..1]) && !g.has(&["latest", "last", "newest", "new", "any", "recent"]);
             // "when was butta bomma released" is about a song, "when was the last release of zync" about a repository
             let dated = has(&["when"]) && !has(&["in", "of", "for", "from", "repo", "repository"]);
-            return g.name.as_ref().filter(|_| asked(&g) && !one && !dated).map(|r| format!("{out} in {r}"));
+            // "check the latest branch of zync" is about that branch, not the list
+            let newest = noun[1] == "branch" && !has(&noun[..1]) && g.has(&["latest", "last", "newest", "recent"]);
+            return g.name.as_ref().filter(|_| asked(&g) && !one && !dated).map(|r| if newest { format!("check the latest branch of {r}") } else { format!("{out} in {r}") });
         }
     }
     if has(BUILDS) {

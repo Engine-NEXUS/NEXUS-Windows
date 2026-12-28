@@ -608,7 +608,7 @@ fn song_in(t: &str) -> Option<String> {
         ))
     });
     let c = WAYS.captures(t)?;
-    let name = c.iter().skip(1).flatten().next()?.as_str().trim_start_matches("the song ").trim_start_matches("some ");
+    let name = c.iter().skip(1).flatten().next()?.as_str().trim_start_matches("play ").trim_start_matches("the song ").trim_start_matches("some ");
     // "hear the message", "listen to what he says"
     const HEARD: &[&str] = &["message", "messages", "news", "story", "joke", "opinion", "reminders", "emails", "email", "mails", "notes", "podcast", "voice", "noise", "sound", "from", "about", "last", "previous", "next", "again", "music", "songs", "song", "something", "anything", "going", "loud", "ghost", "dictation", "typing", "timer", "alarm", "reminder", "volume", "brightness", "window", "screen", "meeting", "calendar", "ka", "ki", "file", "folder", "video", "videos", "playlist", "account", "wedding", "theme", "birthday", "national", "report", "app", "me", "help", "ready", "it"];
     // "blast X" and "get X playing" only as such
@@ -620,7 +620,11 @@ fn song_in(t: &str) -> Option<String> {
     if t.starts_with("listen ") && !t.starts_with("listen to ") && t.split(' ').count() > 4 {
         return None;
     }
-    (w.len() <= 6 && !HEARD.iter().any(|h| w.contains(h)) && !NO_NAME.contains(&w[0]) && !matches!(w[0], "you" | "what" | "how" | "is" | "was" | "his" | "her" | "a" | "an" | "every" | "each" | "which" | "good" | "nice" | "old" | "new" | "sad" | "love" | "open" | "close") && Only::Song.holds(name) && crate::intent_parser::is_music_title(name)).then(|| format!("play {name}"))
+    (w.len() <= 6 && !HEARD.iter().any(|h| w.contains(h)) && !NO_NAME.contains(&w[0]) && !matches!(w[0], "you" | "what" | "how" | "is" | "was" | "his" | "her" | "a" | "an" | "every" | "each" | "which" | "good" | "nice" | "old" | "new" | "sad" | "love" | "open" | "close") && Only::Song.holds(name) && crate::intent_parser::is_music_title(name)).then(|| {
+        // the player that was asked for stays: "kesariya on spotify please"
+        let player = ["on spotify", "on youtube music"].into_iter().find(|p| t.ends_with(p)).map(|p| format!(" {p}")).unwrap_or_default();
+        format!("play {name}{player}")
+    })
 }
 
 fn song(t: &str) -> Option<String> {
@@ -913,6 +917,7 @@ mod tests {
     #[test]
     fn a_song_that_is_called_one() {
         assert_eq!(song("next song should be kesariya").as_deref(), Some("play kesariya"));
+        assert_eq!(song("play kesariya on spotify").as_deref(), Some("play kesariya on spotify"));
         assert_eq!(song("open the song perfect").as_deref(), Some("play perfect"));
         for said in ["the wedding song", "a love song", "what is on spotify", "listen human error caused the accident"] {
             assert_eq!(song(said), None, "{said}");
