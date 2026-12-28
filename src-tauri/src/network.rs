@@ -273,7 +273,8 @@ pub async fn send_transcript<R: Runtime>(
     crate::usage_counter::bump("worker");
     eprintln!("[NEXUS] sending transcript to worker: url={} text={}", worker_url, text.chars().take(80).collect::<String>());
 
-    let resp = client
+    let mut ai_use = crate::ai_usage::server_call(&payload);
+    let request = client
         .post(&worker_url)
         .json(&payload)
         .headers({
@@ -286,8 +287,9 @@ pub async fn send_transcript<R: Runtime>(
                 }
             }
             h
-        })
-        .send()
+        });
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| {
             let msg = format!("worker request: {e}");
@@ -313,6 +315,8 @@ pub async fn send_transcript<R: Runtime>(
             msg
         })?;
 
+    ai_use.reply(&data);
+    drop(ai_use);
     eprintln!("[NEXUS] worker response received: reply_text len={}", data["reply_text"].as_str().map(|s| s.len()).unwrap_or(0));
 
     // 5. Check if cancelled while we were waiting

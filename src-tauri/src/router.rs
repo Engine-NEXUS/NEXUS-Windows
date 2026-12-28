@@ -593,7 +593,9 @@ async fn stream_provider(
         }
     };
     crate::usage_counter::bump("llm");
-    let resp = match tokio::time::timeout(FIRST_CLAUSE_TIMEOUT, request.send()).await {
+    let purpose = if run.raw_mode { "desktop" } else { "answer" };
+    let mut ai_use = crate::ai_usage::call(provider.service(), model, purpose).text(system.len() + prompt.len());
+    let resp = match tokio::time::timeout(FIRST_CLAUSE_TIMEOUT, ai_use.send(request)).await {
         Err(_) => return StreamEnd::Failed("no response in time".into()),
         Ok(Err(e)) => return StreamEnd::Failed(format!("request failed: {e}")),
         Ok(Ok(r)) => r,
@@ -603,7 +605,7 @@ async fn stream_provider(
     }
     crate::cloud_refusals::note_answer(provider.service(), model);
     crate::cloud_refusals::log_remaining(provider.service(), model, resp.headers());
-    consume_stream(resp, provider == Provider::Gemini, stop, run).await
+    consume_stream(resp, provider == Provider::Gemini, stop, run, &mut ai_use).await
 }
 
 /// Read an SSE answer body and send every complete clause. Split out from the request so tests can drive it
@@ -613,6 +615,7 @@ async fn consume_stream(
     gemini: bool,
     stop: &std::sync::atomic::AtomicBool,
     run: &mut StreamRun<'_>,
+    ai_use: &mut crate::ai_usage::Call,
 ) -> StreamEnd {
     use crate::clause_stream::{gemini_delta, openai_delta, ClauseSplitter, SseBuffer};
     if !resp.status().is_success() {
@@ -652,6 +655,7 @@ async fn consume_stream(
         carry.drain(..valid);
         for payload in sse.push(&text) {
             let piece = if gemini { gemini_delta(&payload) } else { openai_delta(&payload) };
+            ai_use.piece(&payload, piece.as_deref());
             let Some(piece) = piece else { continue };
             run.raw.push_str(&piece);
             if run.raw_mode {
@@ -786,6 +790,12 @@ pub fn chat_body(url: &str, model: &str, system: &str, max_tokens: u32, prompt: 
     body
 }
 
+/// The AI-use record of a batch call.
+fn batch_use(provider: Provider, model: &str, system: &str, prompt: &str, spoken: bool) -> crate::ai_usage::Call {
+    let purpose = if spoken { "answer" } else { "background" };
+    crate::ai_usage::call(provider.service(), model, purpose).text(system.len() + prompt.len())
+}
+
 /// Call an OpenAI-compatible chat completions endpoint (Groq, Cerebras).
 /// Both use the same request/response format.
 async fn call_openai_compatible(
@@ -802,13 +812,15 @@ async fn call_openai_compatible(
     let body = chat_body(url, model, system, max_tokens, prompt, spoken);
 
     crate::usage_counter::bump("llm");
-    let resp = client
+    let mut ai_use = batch_use(provider, model, system, prompt, spoken);
+    let request = client
         .post(endpoint(url))
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Content-Type", "application/json")
         .json(&body)
-        .timeout(provider_timeout(spoken))
-        .send()
+        .timeout(provider_timeout(spoken));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("request failed: {}", e))?;
 
@@ -822,6 +834,7 @@ async fn call_openai_compatible(
         .json()
         .await
         .map_err(|e| format!("response parse error: {}", e))?;
+    ai_use.reply(&json);
 
     let text = json["choices"][0]["message"]["content"]
         .as_str()
@@ -862,12 +875,14 @@ async fn call_gemini(
     });
 
     crate::usage_counter::bump("llm");
-    let resp = client
+    let mut ai_use = batch_use(Provider::Gemini, GEMINI_MODEL, system, prompt, spoken);
+    let request = client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&body)
-        .timeout(provider_timeout(spoken))
-        .send()
+        .timeout(provider_timeout(spoken));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("request failed: {}", e))?;
 
@@ -880,6 +895,7 @@ async fn call_gemini(
         .json()
         .await
         .map_err(|e| format!("response parse error: {}", e))?;
+    ai_use.reply(&json);
 
     let text = json["candidates"][0]["content"]["parts"][0]["text"]
         .as_str()
@@ -1489,7 +1505,7 @@ mod tests {
         let resp = reqwest::Client::new().get(url).send().await.unwrap();
         let (end, sent, raw) = {
             let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode: false };
-            let end = consume_stream(resp, false, stop, &mut run).await;
+            let end = consume_stream(resp, false, stop, &mut run, &mut crate::ai_usage::call("groq", "test", "answer")).await;
             (end, run.sent, run.raw)
         };
         drop(tx);
@@ -1603,6 +1619,37 @@ mod tests {
         *TEST_GROQ_URL.lock().unwrap() = None;
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::cloud_refusals::clear("groq");
+    }
+
+    #[tokio::test]
+    async fn every_request_is_recorded_with_what_it_used() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        crate::cloud_refusals::clear("groq");
+        let _recording = crate::ai_usage::tests::recording();
+        let (base, _requests, stop) = crate::memcore::test_http::start_mock_server(|req| {
+            if req.contains("gpt-oss-120b") {
+                return (429, vec![], r#"{"error":{"message":"Rate limit reached. Please try again in 10m0s."}}"#.to_string());
+            }
+            let usage = r#""usage":{"prompt_tokens":90,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":64}}"#;
+            if req.contains("\"stream\":true") {
+                let last = format!("data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"x_groq\":{{{usage}}}}}\n\ndata: [DONE]\n\n");
+                return (200, vec![("Content-Type", "text/event-stream".to_string())], delta("Paris is the capital. ") + &last);
+            }
+            (200, vec![("Content-Type", "application/json".to_string())], format!(r#"{{"choices":[{{"message":{{"content":"Paris."}}}}],{usage}}}"#))
+        });
+        *TEST_GROQ_URL.lock().unwrap() = Some(format!("{base}/chat"));
+        let keys = ProviderKeys { groq: "gsk_test".into(), ..Default::default() };
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let first = route_question("capital of France?", None, &keys, &client).await;
+        let quiet = std::sync::atomic::AtomicBool::new(false);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let second = stream_question("again?", None, &keys, &client, tx, &quiet).await;
+        *TEST_GROQ_URL.lock().unwrap() = None;
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::cloud_refusals::clear("groq");
+        assert!(first.is_some() && second.is_some());
+        let answered = "groq openai/gpt-oss-20b answer: 90 in, 7 out, 0 ms, Answered";
+        assert_eq!(crate::ai_usage::tests::recorded(), ["groq openai/gpt-oss-120b answer: 0 in, 0 out, 0 ms, Refused", answered, answered]);
     }
 
     const A: Lane = (Provider::Groq, "a");
@@ -1765,7 +1812,7 @@ press new_tab
         let stop = std::sync::atomic::AtomicBool::new(false);
         let (end, raw) = {
             let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode: true };
-            let end = consume_stream(resp, false, &stop, &mut run).await;
+            let end = consume_stream(resp, false, &stop, &mut run, &mut crate::ai_usage::call("groq", "test", "answer")).await;
             (end, run.raw)
         };
         drop(tx);
@@ -1791,7 +1838,7 @@ press new_tab
         let resp = reqwest::Client::new().get(&url).send().await.unwrap();
         let stop = std::sync::atomic::AtomicBool::new(false);
         let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode: false };
-        let end = consume_stream(resp, false, &stop, &mut run).await;
+        let end = consume_stream(resp, false, &stop, &mut run, &mut crate::ai_usage::call("groq", "test", "answer")).await;
         assert!(matches!(end, StreamEnd::Stopped));
         assert_eq!(run.sent.len(), 1, "nothing after the first refused clause");
     }
