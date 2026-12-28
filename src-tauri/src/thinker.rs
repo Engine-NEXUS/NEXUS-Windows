@@ -214,6 +214,16 @@ fn about_a_field(status: u16, reply: &str) -> bool {
     matches!(status, 400 | 422) && !["credit", "balance", "billing", "quota", "api key", "api_key", "too long"].iter().any(|w| r.contains(w))
 }
 
+/// The two ends of [`send`] in which the service never said no.
+const NOT_IN_TIME: &str = "no response in time";
+const NOT_REACHED: &str = "request failed";
+const NOT_RUNNING: &str = "nothing answers at that address on this computer; is the program running?";
+
+/// Whether the service itself refused, for the cost page: `None` when it was only too slow, because it may have done the work.
+pub(crate) fn said_no(error: &str) -> Option<bool> {
+    (error != NOT_IN_TIME).then(|| !error.starts_with(NOT_REACHED) && error != NOT_RUNNING)
+}
+
 /// Ask. Refusals are remembered here (`cloud_refusals`), so the next question does not wait for the same answer again.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn send(
@@ -231,7 +241,7 @@ pub(crate) async fn send(
         let place = tauri::Url::parse(&own.base).ok().and_then(|u| Some(format!("http://{}:{}", u.host_str()?, u.port_or_known_default()?)));
         let open = tokio::task::spawn_blocking(move || place.is_some_and(|p| crate::local_pointer::listening(&p))).await.unwrap_or(false);
         if !open {
-            return Err("nothing answers at that address on this computer; is the program running?".into());
+            return Err(NOT_RUNNING.into());
         }
     }
     let url = address(own, if own.service.format == Format::Claude { "messages" } else { "chat/completions" });
@@ -241,9 +251,9 @@ pub(crate) async fn send(
         crate::usage_counter::bump("llm");
         let sent = tokio::time::timeout(within, with_key(own, client.post(&url)).json(&json).send()).await;
         let resp = match sent {
-            Err(_) => return Err("no response in time".into()),
+            Err(_) => return Err(NOT_IN_TIME.into()),
             // without_url: the address may be private, and the text ends up in the log
-            Ok(Err(e)) => return Err(format!("request failed: {}", e.without_url())),
+            Ok(Err(e)) => return Err(format!("{NOT_REACHED}: {}", e.without_url())),
             Ok(Ok(r)) => r,
         };
         let status = resp.status().as_u16();

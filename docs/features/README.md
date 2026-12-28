@@ -12,6 +12,8 @@ Plans, specifications and records for every feature, from the original `prem224k
 - [269 — Simple commands in under one second](269-simple-commands-under-one-second-plan.md) — the laptop speech engine runs on too many threads (1,964 ms instead of 425 ms); six steps, measured first. Status: step 1 is built (change 286); the rest is a plan.
 - [270 — A wake word that answers](270-wake-word-that-answers-plan.md) — why "Nexus" is missed (70 noticed, 2 woke), seven steps, LiveKit WakeWord 2 as the candidate. Status: a plan.
 - [271 — Every area to 4 stars](271-every-area-to-four-stars-plan.md) — what is missing in each area, where the code comes from, and the live test that earns the star.
+- [305 — Three cloud sessions](305-three-cloud-sessions-plan.md) — speech to text, clicking and larger tasks towards 4.5 stars: what to copy, how much to test, and the numbers that count.
+- [309 — Four cursors that work together](309-four-cursors-plan.md) — what Windows, Mac and Linux allow, measured times, what exists already, and how NEXUS builds it. Status: a plan.
 
 ## Ghost mode speed (2026-12-27)
 

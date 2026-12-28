@@ -243,7 +243,7 @@ pub(super) fn message(t: &str) -> Option<String> {
             // "reply rahul i am coming", but not "answer rahul"
             to_person(to.unwrap_or(rest), false, to.is_none() && !matches!(first, "reply" | "respond"))
         }
-        "tell" | "inform" | "let" | "notify" | "intimate" | "update" | "make" => {
+        "tell" | "inform" | "let" | "notify" | "intimate" | "update" => {
             let rest = w[1..].strip_prefix(&["to"]).unwrap_or(&w[1..]);
             for (name, k) in people(rest) {
                 let mut after = &rest[k..];

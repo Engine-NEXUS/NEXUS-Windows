@@ -635,7 +635,7 @@ async fn stream_provider(
                 consume_stream(resp, wire, stop, run, &mut ai_use).await
             }
             Err(e) => {
-                ai_use.status(400);
+                ai_use.thinker_error(&e);
                 StreamEnd::Failed(e)
             }
         };
@@ -832,7 +832,10 @@ async fn call_provider(
             let mut ai_use = batch_use(provider, model, system, prompt, spoken);
             let ask = async {
                 let sent = crate::thinker::send(own, system, max_tokens, prompt, spoken, false, client, provider_timeout(spoken)).await;
-                ai_use.status(if sent.is_ok() { 200 } else { 400 });
+                match &sent {
+                    Ok(r) => ai_use.status(r.status().as_u16()),
+                    Err(e) => ai_use.thinker_error(e),
+                }
                 let resp = sent?;
                 let json = resp.json().await.map_err(|e| format!("response parse error: {}", e.without_url()))?;
                 ai_use.reply(&json);
@@ -1913,6 +1916,21 @@ mod tests {
         route_question("capital of France?", None, &keys, &bare_client()).await.expect("whole");
         let one = "claude claude-haiku-5-5 answer: 90 in, 7 out, 0 ms, Answered";
         assert_eq!(crate::ai_usage::tests::recorded(), [one, one]);
+
+        // A refusal, a program that is not running, and an answer that was too slow are three different things.
+        let how = |error: &str| {
+            crate::ai_usage::call("claude", "claude-haiku-5-5", "answer").thinker_error(error);
+            crate::ai_usage::tests::recorded().iter().filter_map(|l| l.rsplit(' ').next()).map(String::from).collect::<Vec<_>>()
+        };
+        let (refusing, _asked) = own_service(|_| (401, "{}".into())).await;
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        for (base, want) in [(refusing, "Refused"), (format!("http://{closed}/v1"), "Failed")] {
+            let keys = with_own("anthropic", &base, "claude-haiku-5-5");
+            let own = keys.own.as_ref().unwrap();
+            let error = crate::thinker::send(own, "s", 10, "p", true, false, &bare_client(), std::time::Duration::from_secs(5)).await.unwrap_err();
+            assert!(how(&error).iter().any(|o| o == want), "{error}");
+        }
+        assert!(how("no response in time").iter().any(|o| o == "Stopped"));
     }
 
     #[tokio::test]

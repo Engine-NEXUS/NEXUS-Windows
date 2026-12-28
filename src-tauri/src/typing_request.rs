@@ -65,11 +65,11 @@ const PLACEHOLDERS: &[&str] = &[
 fn is_what_i_say(object: &str) -> bool {
     let w: Vec<&str> = object.split_whitespace().collect();
     let rest = match w.as_slice() {
+        ["whatever", "comes", "out", "of", "my", "mouth"] => return true,
         ["what" | "whatever" | "everything" | "anything" | "as", rest @ ..] => rest,
         ["all", "that", rest @ ..] => rest,
         ["the", "words", rest @ ..] | ["each" | "every", "word", rest @ ..] => rest,
         ["all", rest @ ..] => rest,
-        ["whatever", "comes", "out", "of", "my", "mouth"] => return true,
         ["while" | "when", rest @ ..] => rest,
         // "my words", "my speech"
         ["my", "words" | "speech" | "voice" | "dictation"] | ["my", "spoken", "words"] => return true,

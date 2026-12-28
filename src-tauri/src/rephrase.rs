@@ -480,6 +480,11 @@ fn whole(text: &str, bare: &str) -> Option<String> {
         if let Some(page) = crate::windows_settings::spoken_request(bare) {
             return Some(format!("open {page}"));
         }
+        // "app settings", "browser settings": of something else, and not a page known here; the other parsers decide
+        const OF_ANOTHER: &[&str] = &["app", "application", "program", "software", "browser", "laptop", "window", "tab", "task", "process", "search", "time"];
+        if bare.split_once(" settings").and_then(|(before, _)| before.rsplit(' ').next()).is_some_and(|x| OF_ANOTHER.contains(&x)) {
+            return None;
+        }
     }
     Some(known)
 }
@@ -589,6 +594,9 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{} go wrong:\n{}", wrong.len(), wrong.join("\n"));
+        for said in ["open display settings", "open windows settings", "open taskbar settings", "open battery settings", "show me the screen settings", "open app settings", "open browser settings", "show me the time settings"] {
+            assert_ne!(exact(said).as_deref(), Some("open settings"), "{said}");
+        }
         assert_eq!(exact("taskbar settings kholo").as_deref(), Some("open taskbar settings"));
         assert_eq!(exact("could you get the settings open").as_deref(), Some("open settings"));
     }

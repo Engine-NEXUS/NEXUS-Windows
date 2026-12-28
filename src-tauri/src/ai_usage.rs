@@ -255,6 +255,15 @@ impl Call {
         self.outcome = if (200..300).contains(&http) { Outcome::Answered } else { Outcome::Refused };
     }
 
+    /// The service the user chose gave no answer (an error of `thinker::send`).
+    pub fn thinker_error(&mut self, error: &str) {
+        match crate::thinker::said_no(error) {
+            Some(true) => self.outcome = Outcome::Refused,
+            Some(false) => self.outcome = Outcome::Failed,
+            None => {} // it may well have been worked on
+        }
+    }
+
     /// Take the counts from the whole reply.
     pub fn reply(&mut self, v: &Value) {
         self.got += reply_len(v);
