@@ -229,6 +229,8 @@ pub struct Control {
     /// In a menu, a list or a dialog that lies over the rest.
     pub on_top: bool,
     pub color: Option<Color>,
+    /// The head of a column that is a button, the entry that is a link: what else it is.
+    pub twin: Option<Role>,
 }
 
 impl Control {
@@ -469,7 +471,7 @@ impl Reader<'_> {
         if i != 0 {
             let floats = r.kind == "Menu" || r.dialog || r.kind == "Window" && (r.modal || r.window != 0);
             if floats && area.large_enough() && !r.hidden {
-                self.over.push(Over { area, around: at.over, order: self.over.len(), modal: r.modal || r.dialog, has_controls: false, name: clean(&r.name) });
+                self.over.push(Over { area, around: at.over, order: self.over.len(), modal: r.modal, has_controls: false, name: clean(&r.name) });
                 at.over = Some(self.over.len() - 1);
             }
             if r.kind == "Window" && r.hidden {
@@ -491,6 +493,11 @@ impl Reader<'_> {
                     ));
                     // its words are the heading; what can be pressed in it is told on its own
                     if role.is_some() {
+                        for c in self.children[i].clone() {
+                            if self.raw[c as usize].kind != "Text" {
+                                self.walk(c as usize, &at, depth + 1);
+                            }
+                        }
                         return;
                     }
                 }
@@ -620,6 +627,7 @@ impl Reader<'_> {
             secret,
             on_top: at.over.is_some(),
             color: None,
+            twin: None,
         };
         let mut over = at.over;
         while let Some(o) = over {
@@ -766,7 +774,7 @@ fn worth(c: &Control) -> u8 {
 }
 
 /// A row, its cell and the link in it often carry the same name in the same place. They are one thing to press.
-fn without_twins(controls: Vec<Control>, raw: &[Raw]) -> Vec<Control> {
+fn without_twins(mut controls: Vec<Control>, raw: &[Raw]) -> Vec<Control> {
     let is_above = |up: usize, low: usize| {
         let mut n = raw[low].parent;
         while let Some(p) = n {
@@ -801,8 +809,10 @@ fn without_twins(controls: Vec<Control>, raw: &[Raw]) -> Vec<Control> {
                 if nested && x.role.holds_a_choice() != y.role.holds_a_choice() && x.area.size().max(y.area.size()) > 8 * x.area.size().min(y.area.size()).max(1) {
                     continue;
                 }
-                let first = (worth(x), y.area.size()) >= (worth(y), x.area.size());
-                gone[if first { b } else { a }] = true;
+                let first = (x.enabled, worth(x), y.area.size()) >= (y.enabled, worth(y), x.area.size());
+                let (stays, goes) = if first { (a, b) } else { (b, a) };
+                gone[goes] = true;
+                controls[stays].twin = Some(controls[goes].role);
             }
         }
     }

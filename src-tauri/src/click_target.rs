@@ -141,6 +141,10 @@ struct Want {
     corner: Option<Corner>,
     /// "That one": something like what was pressed last.
     like_last: bool,
+    /// The label is all that was said, with the word for a kind in it ("search products").
+    whole: bool,
+    /// How much was left out to read it this way.
+    lost: i32,
 }
 
 /// The words for kinds of controls: what is meant, then what people also call so.
@@ -170,9 +174,9 @@ const NOUNS: &[(&str, &[Role], &[Role])] = &[
 
 /// The spoken words for them, the longest first.
 const SPOKEN: &[(&str, &str)] = &[
-    ("drop down menu", "list"), ("dropdown menu", "list"), ("drop down list", "list"), ("dropdown list", "list"), ("drop down", "list"), ("dropdown", "list"), ("combo box", "list"), ("list box", "list"),
+    ("drop down menu", "list"), ("dropdown menu", "list"), ("drop down list", "list"), ("dropdown list", "list"), ("drop down", "list"), ("dropdown", "list"), ("combo box", "list"), ("list box", "list"), ("list", "list"),
     ("toggle switch", "switch"), ("toggle button", "switch"), ("toggle", "switch"), ("switch", "switch"), ("slider", "slider"),
-    ("radio button", "radio"), ("push button", "button"), ("menu button", "button"), ("menu item", "menu"), ("menu entry", "menu"), ("menu option", "menu"), ("menu", "menu"),
+    ("radio button", "radio"), ("push button", "button"), ("menu item", "menu"), ("menu entry", "menu"), ("menu option", "menu"), ("menu", "menu"),
     ("check box", "checkbox"), ("checkbox", "checkbox"), ("tick box", "checkbox"), ("tickbox", "checkbox"),
     ("text field", "field"), ("text box", "field"), ("textbox", "field"), ("input field", "field"), ("input box", "field"), ("entry field", "field"), ("search bar", "field"), ("field", "field"), ("input", "field"), ("bar", "field"),
     ("date picker", "date"), ("date field", "date"),
@@ -202,21 +206,26 @@ fn singular(w: &str) -> &str {
 
 /// The kind of control a phrase ends with, and the phrase without it.
 fn noun_at_end(phrase: &str) -> Option<(&'static str, &str)> {
-    for (said, noun) in SPOKEN {
+    nouns_at_end(phrase).next()
+}
+
+/// Every way to split it: "holiday list box" is a list box, and a box for the holiday list.
+fn nouns_at_end(phrase: &str) -> impl Iterator<Item = (&'static str, &str)> {
+    SPOKEN.iter().filter_map(move |(said, noun)| {
         for with in [*said, &format!("{said}s"), &format!("{said}es")] {
             if let Some(rest) = phrase.strip_suffix(with) {
                 if rest.is_empty() || rest.ends_with(' ') {
-                    return Some((noun, rest.trim_end()));
+                    return Some((*noun, rest.trim_end()));
                 }
             }
         }
-    }
-    None
+        None
+    })
 }
 
 /// "the button save", "tab settings": the kind in front.
 fn noun_in_front(phrase: &str) -> Option<(&'static str, &str)> {
-    SPOKEN.iter().filter(|(_, n)| !matches!(*n, "entry" | "thing" | "picture" | "row" | "column")).find_map(|(said, noun)| {
+    SPOKEN.iter().filter(|(s, n)| matches!(*s, "entry" | "item" | "column header" | "column" | "row") || !matches!(*n, "entry" | "thing" | "picture" | "row" | "column")).find_map(|(said, noun)| {
         let rest = phrase.strip_prefix(said)?.strip_prefix(' ')?;
         (!rest.is_empty()).then_some((*noun, rest))
     })
@@ -260,7 +269,7 @@ fn nth_behind(phrase: &str) -> Option<(Nth, &str)> {
 
 fn article(s: &str) -> &str {
     let mut t = s.trim();
-    while let Some(r) = ["the ", "a ", "an ", "my ", "your ", "this ", "that ", "these ", "those ", "just ", "on ", "small ", "little ", "big ", "large ", "tiny "].iter().find_map(|p| t.strip_prefix(p)) {
+    while let Some(r) = ["the ", "a ", "an ", "this ", "that ", "these ", "those ", "just ", "on "].iter().find_map(|p| t.strip_prefix(p)) {
         t = r.trim_start();
     }
     t
@@ -321,7 +330,7 @@ fn ways(phrase: &str) -> Vec<Want> {
     head(p, &mut out, &Want::default());
     // "the button that says save", "the tab called history"
     static SAYS: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"^(.*?)\b(?:that says|which says|that is called|which is called|saying|called|named|labeled|labelled|with the text|with the name|with the words?|with the label|that reads|marked|titled) (.+)$").expect("says")
+        Regex::new(r"^(.*?)\b(?:where it says|where it reads|where you see|it says|that says|which says|that is called|which is called|saying|called|named|labeled|labelled|with the text|with the name|with the words?|with the label|that reads|marked|titled) (.+)$").expect("says")
     });
     if let Some(c) = SAYS.captures(p) {
         let mut inner = Vec::new();
@@ -387,6 +396,10 @@ fn placed(p: &str, out: &mut Vec<Want>, with: &Want) {
 fn head(p: &str, out: &mut Vec<Want>, with: &Want) {
     let mut w = with.clone();
     let mut p = article(p);
+    // "the button 7" of a calculator is called so
+    if nth_in_front(p).is_none() && nth_behind(p).is_some() {
+        named(p, out, &w);
+    }
     if let Some((n, rest)) = nth_in_front(p).or_else(|| nth_behind(p)) {
         w.nth = Some(n);
         p = article(rest);
@@ -405,8 +418,12 @@ fn head(p: &str, out: &mut Vec<Want>, with: &Want) {
 }
 
 fn named(p: &str, out: &mut Vec<Want>, with: &Want) {
+    // "my files" may be a name, "my inbox" is Inbox; "the small arrow" is an arrow
+    if let Some(rest) = ["my ", "your ", "small ", "little ", "big ", "large ", "tiny "].iter().find_map(|w| p.strip_prefix(w)) {
+        named(rest, out, &Want { lost: with.lost + 4, ..with.clone() });
+    }
     let mut push = |noun: Option<&'static str>, label: &str| {
-        let w = Want { noun, label: words_of(label), ..with.clone() };
+        let w = Want { noun, label: words_of(label), whole: noun.is_none() && (noun_at_end(label).is_some() || noun_in_front(label).is_some()), ..with.clone() };
         let says_something = !w.label.is_empty() || w.noun.is_some() || w.nth.is_some() || w.color.is_some();
         if says_something {
             out.push(w);
@@ -415,10 +432,12 @@ fn named(p: &str, out: &mut Vec<Want>, with: &Want) {
     if let Some((noun, rest)) = noun_at_end(p) {
         // "the close button" and also something called "Close button"
         push(Some(noun), rest);
-        if !rest.is_empty() {
-            push(None, p);
+        if rest.is_empty() {
+            return;
         }
-        return;
+        for (other, more) in nouns_at_end(p).filter(|(n, r)| *n != noun && !r.is_empty()) {
+            push(Some(other), more);
+        }
     }
     if let Some((noun, rest)) = noun_in_front(p) {
         push(Some(noun), rest);
@@ -429,7 +448,8 @@ fn named(p: &str, out: &mut Vec<Want>, with: &Want) {
 // ── how well a name fits ────────────────────────────────────────────────────
 
 const SAME_NAME: i32 = 100;
-const OTHER_NAME: i32 = 90;
+/// Below `BEGINS`: a link that is called Bin comes before a button that means the same.
+const OTHER_NAME: i32 = 78;
 const BEGINS: i32 = 80;
 const INSIDE: i32 = 72;
 const ALL_WORDS: i32 = 64;
@@ -463,12 +483,16 @@ fn fit(name: &[String], label: &[String]) -> i32 {
     if name == label || name.concat() == label.concat() {
         return SAME_NAME;
     }
+    // "7" is not the 7 in "10:07" or in "7 of 12"
+    if label.len() == 1 && label[0].chars().all(|c| c.is_ascii_digit()) {
+        return if name.len() <= 4 && holds(name, label) { INSIDE } else { 0 };
+    }
     if name.len() == label.len() && name.iter().zip(label).all(|(a, b)| a == b || plural_of(a, b) || plural_of(b, a)) {
         return SAME_NAME - 3;
     }
     if begins(name, label) {
         let rest = &name[label.len()..];
-        if rest.iter().all(|w| is_state(w)) {
+        if rest.len() <= 3 && rest.iter().all(|w| is_state(w)) {
             return SAME_NAME - 2;
         }
         return if name.len() <= label.len() + 8 { BEGINS } else { INSIDE };
@@ -507,7 +531,7 @@ impl Label {
     fn fits(&self, name: &str) -> i32 {
         let n = words_of(name);
         let own = fit(&n, &self.words);
-        if own >= OTHER_NAME || self.other.is_empty() {
+        if own >= BEGINS || self.other.is_empty() {
             return own;
         }
         let whole = n.concat();
@@ -517,7 +541,11 @@ impl Label {
         own
     }
     fn control(&self, c: &Control) -> i32 {
-        let mut best = self.fits(&c.name) - if c.from >= NameFrom::Id { 6 } else { 0 };
+        let mut best = match self.fits(&c.name) {
+            0 => 0,
+            f if c.from >= NameFrom::Id => f - 6,
+            f => f,
+        };
         for a in &c.also {
             let f = self.fits(a);
             if f >= INSIDE {
@@ -617,7 +645,7 @@ fn pick(target: &str, act: &Act, r: &Reading, before: &Before) -> Choice {
     match best {
         Some((score, Choice::One(h))) if score < SURE => Choice::Unsure(h),
         Some((_, c)) => c,
-        None => by_sound(target, act, r).unwrap_or_else(|| Choice::Nothing(similar(target, r))),
+        None => by_sound(target, act, r).or_else(|| by_letters(target, act, r)).unwrap_or_else(|| Choice::Nothing(similar(target, r))),
     }
 }
 
@@ -674,6 +702,45 @@ fn by_sound(target: &str, act: &Act, r: &Reading) -> Option<Choice> {
     None
 }
 
+/// How many letters have to change to make one word from the other.
+fn letters_apart(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut before = i;
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let change = before + usize::from(x != *y);
+            before = row[j + 1];
+            row[j + 1] = change.min(before + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+/// The same words with a letter or two written differently ("shiping", "bill gate's"). Always asked about first.
+fn by_letters(target: &str, act: &Act, r: &Reading) -> Option<Choice> {
+    let near = |said: &[String], name: &[String]| {
+        name.len() >= said.len()
+            && name.len() <= said.len() + 2
+            && said.iter().zip(name).all(|(a, b)| a == b || a.len() >= 5 && letters_apart(a, b) <= 1 + a.len() / 9)
+    };
+    for w in ways(target).iter().filter(|w| w.rel.is_empty() && w.corner.is_none() && w.nth.is_none() && !w.label.is_empty()).rev() {
+        let mut hits: Vec<Hit> = Vec::new();
+        for (i, c) in r.controls.iter().enumerate().filter(|(_, c)| c.enabled && !c.secret && may_be(act, c)) {
+            if near(&w.label, &words_of(&c.name)) {
+                hits.push(Hit::Control(i));
+            }
+        }
+        match without_doubles(r, hits).as_slice() {
+            [] => {}
+            [one] => return Some(Choice::Unsure(*one)),
+            more => return Some(Choice::Ask(more.to_vec())),
+        }
+    }
+    None
+}
+
 fn gap(a: &Area, b: &Area) -> (i32, i32) {
     let dx = (b.x - a.right()).max(a.x - b.right()).max(0);
     let dy = (b.y - a.bottom()).max(a.y - b.bottom()).max(0);
@@ -686,7 +753,7 @@ fn one_line(a: &Area, b: &Area) -> bool {
 }
 
 fn one_column(a: &Area, b: &Area) -> bool {
-    a.right().min(b.right()) - a.x.max(b.x) > 0
+    (a.right().min(b.right()) - a.x.max(b.x)) * 3 > a.w.min(b.w)
 }
 
 /// How far something is in the direction asked for; `None` when it is not there at all.
@@ -697,7 +764,7 @@ fn away(rel: Rel, anchor: &Area, c: &Area, same_row: bool) -> Option<f64> {
     let (dx, dy) = (f64::from(dx), f64::from(dy));
     Some(match rel {
         Rel::NextTo => {
-            let far = if one_line(anchor, c) { dx } else if one_column(anchor, c) { 12.0 + dy * 1.6 } else { 24.0 + 1.8 * dx.hypot(dy) };
+            let far = if one_line(anchor, c) { dx } else if one_column(anchor, c) { 30.0 + dy * 2.5 } else { 24.0 + 1.8 * dx.hypot(dy) };
             if same_row { far * 0.3 } else { far }
         }
         Rel::LeftOf if cx < ax && c.right() <= anchor.x + anchor.w / 2 => if one_line(anchor, c) { dx } else { 200.0 + 3.0 * dx.hypot(dy) },
@@ -816,12 +883,13 @@ fn follow(w: &Want, act: &Act, r: &Reading, before: &Before) -> Option<(i32, Cho
             continue;
         }
         let kind = if w.noun.is_none() || w.noun == Some("thing") {
-            0
-        } else if want.contains(&c.role) {
+            // a box called "Search products" before a button called "Search"
+            if w.whole && name >= SAME_NAME - 3 { 15 } else { 0 }
+        } else if want.contains(&c.role) || c.twin.is_some_and(|t| want.contains(&t)) {
             30
         } else if okay.contains(&c.role) && !bare {
             10
-        } else if bare && !(okay.contains(&c.role) && w.color.is_some()) || name < OTHER_NAME {
+        } else if bare && !(okay.contains(&c.role) && w.color.is_some()) || name < SAME_NAME - 10 {
             continue;
         } else {
             0
@@ -850,6 +918,13 @@ fn follow(w: &Want, act: &Act, r: &Reading, before: &Before) -> Option<(i32, Cho
             }
         }
     }
+    // "the third button" of a web page counts the page, not the browser around it
+    if bare && (w.nth.is_some() || w.corner.is_some()) && w.rel.is_empty() {
+        let on_page = |h: &Hit| control(r, *h).is_some_and(|c| c.parts.iter().any(|p| p == "Document"));
+        if fits.iter().any(|(_, h)| on_page(h)) {
+            fits.retain(|(_, h)| on_page(h));
+        }
+    }
     narrow(w, act, r, before, fits)
 }
 
@@ -866,7 +941,7 @@ fn narrow(w: &Want, act: &Act, r: &Reading, before: &Before, mut fits: Vec<(i32,
         fits.retain(|(_, h)| control(r, *h).is_some_and(|c| c.color == Some(color)));
     }
     let seen = |h: Hit| control(r, h).is_none_or(|c| c.in_view);
-    let mut lost = 0;
+    let mut lost = w.lost;
     let places: Vec<&(Rel, String)> = w.rel.iter().collect();
     for (rel, said) in &places {
         fits.retain(|(_, h)| seen(*h));
@@ -890,29 +965,35 @@ fn narrow(w: &Want, act: &Act, r: &Reading, before: &Before, mut fits: Vec<(i32,
             return None;
         }
         lost += (SAME_NAME - sure).max(0) / 4 + 2;
+        // "that one below" after a Reply is the next Reply, after a tick box the next tick box
+        if let (true, None, Some((area, Some(role), name))) = (w.like_last && last, w.noun, &before.last) {
+            fits.retain(|(_, h)| r.area_of(*h) != *area);
+            let there: Vec<(i32, Hit)> = fits.iter().copied().filter(|(_, h)| away(*rel, area, &r.area_of(*h), false).is_some() && (one_column(area, &r.area_of(*h)) || !matches!(rel, Rel::Above | Rel::Below))).collect();
+            let alike: Vec<(i32, Hit)> = there.iter().copied().filter(|(_, h)| control(r, *h).is_some_and(|c| c.role == *role)).collect();
+            let namesake: Vec<(i32, Hit)> = alike.iter().copied().filter(|(_, h)| !name.is_empty() && words_of(r.name_of(*h)) == words_of(name)).collect();
+            if !namesake.is_empty() {
+                fits = namesake;
+            } else if !alike.is_empty() {
+                fits = alike;
+            }
+        }
         fits = place(*rel, said, &marks, r, w, fits);
     }
     if let Some(at) = w.corner {
         lost += 2;
         fits = in_corner(at, r, w, fits);
     }
-    if w.like_last && w.noun.is_none() {
-        // "that one below" after a tick box is the next tick box, when there is one
-        if let Some((area, role, _)) = &before.last {
-            fits.retain(|(_, h)| r.area_of(*h) != *area);
-            let _ = role;
-        }
-    }
     let best = fits.iter().filter(|(_, h)| seen(*h)).map(|(f, _)| *f).max();
     let hidden = fits.iter().filter(|(_, h)| !seen(*h)).map(|(f, _)| *f).max();
     // the very name is out of view, and what is in view only has it inside
     if let Some(far) = hidden.filter(|far| best.is_none_or(|b| *far >= b + 18)) {
-        let mut all: Vec<Hit> = fits.iter().filter(|(f, h)| *f == far && !seen(*h)).map(|(_, h)| *h).collect();
-        let first = all.remove(0);
-        let name = r.name_of(first).to_string();
-        let Hit::Control(i) = first else { return None };
-        let _ = (all, name);
-        return Some((far - lost - 4, Choice::Away(i)));
+        let all = without_doubles(r, fits.iter().filter(|(f, h)| *f == far && !seen(*h)).map(|(_, h)| *h).collect());
+        return match (all.as_slice(), w.nth) {
+            ([Hit::Control(i)], _) if !r.controls[*i].enabled => Some((far - lost - 4, Choice::Grey(*i))),
+            ([Hit::Control(i)], _) => Some((far - lost - 4, Choice::Away(*i))),
+            ([], _) | (_, Some(_)) => None,
+            _ => Some((far - lost - 4, Choice::Ask(all))),
+        };
     }
     let best = best?;
     // "the second reply" counts the replies; when too few are called just that, those that begin with it count too
@@ -1002,7 +1083,9 @@ fn without_doubles(r: &Reading, hits: Vec<Hit>) -> Vec<Hit> {
                 (Some(x), Some(y)) => {
                     let links = matches!((x.role, y.role), (Role::Link, Role::Link) | (Role::Link, Role::Image) | (Role::Image, Role::Link));
                     let row = x.row.is_some() && x.row == y.row;
-                    same && links && (row || dx <= 8 && dy <= 16)
+                    // one under the other in a list are two; a picture is a good deal higher than its line of words
+                    let picture = a.h.max(b.h) * 2 >= a.h.min(b.h) * 3;
+                    same && links && (row && (picture || one_line(&a, &b)) || dx <= 8 && dy <= 16 && picture)
                 }
                 // the words on a control
                 _ => same && (a.holds(b.center()) || b.holds(a.center())),
@@ -1024,7 +1107,9 @@ fn place(rel: Rel, said: &str, marks: &[(Area, Option<Hit>)], r: &Reading, w: &W
     let mark_hits: Vec<Hit> = marks.iter().filter_map(|(_, h)| *h).collect();
     // what is named as the landmark is not what is asked for, unless there is nothing else
     let others: Vec<(i32, Hit)> = fits.iter().copied().filter(|(_, h)| !mark_hits.contains(h)).collect();
-    let fits = if others.is_empty() { fits } else { others };
+    // "the box for budget 2027" is itself called "Select Budget 2027"
+    let named_so = rel == Rel::For && w.label.is_empty() && others.len() < fits.len();
+    let fits = if others.is_empty() || named_so { fits } else { others };
     match rel {
         Rel::In => {
             let label = Label::new(&words_of(article(said)));
@@ -1049,7 +1134,7 @@ fn place(rel: Rel, said: &str, marks: &[(Area, Option<Hit>)], r: &Reading, w: &W
             let in_name: Vec<(i32, Hit)> = fits
                 .iter()
                 .copied()
-                .filter(|(_, h)| control(r, *h).is_some_and(|c| holds(&words_of(&c.name), &label.words) || c.also.iter().any(|a| holds(&words_of(a), &label.words))))
+                .filter(|(f, h)| *f >= best - 3 && control(r, *h).is_some_and(|c| holds(&words_of(&c.name), &label.words) || c.also.iter().any(|a| holds(&words_of(a), &label.words))))
                 .collect();
             if !in_name.is_empty() && in_name.len() < fits.len() || in_name.len() == 1 {
                 return in_name;
@@ -1060,7 +1145,7 @@ fn place(rel: Rel, said: &str, marks: &[(Area, Option<Hit>)], r: &Reading, w: &W
             let own_row: Vec<Option<usize>> = marks.iter().map(|(_, h)| h.and_then(|h| r.row_of(h))).collect();
             let mut far: Vec<(f64, Hit)> = Vec::new();
             for (f, h) in &fits {
-                if *f < best - 20 {
+                if *f < best - 12 {
                     continue;
                 }
                 let area = r.area_of(*h);
@@ -1160,17 +1245,21 @@ fn end_of(s: &str) -> String {
 }
 
 /// Does a phrase name a kind of control ("... button", "... box"), or say where one is?
-fn sounds_like_control(p: &str) -> bool {
+fn sounds_like_control(p: &str, clicked: bool) -> bool {
     static WHERE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(?:next to|beside|left of|right of|above|below|underneath|under)\b").expect("where"));
     let p = article(p);
     let head = RELATIONS.iter().take_while(|(_, r)| *r != Rel::In).find_map(|(s, _)| p.find(&format!(" {s} ")).map(|i| &p[..i])).unwrap_or(p);
-    let kind = |p: &str| noun_at_end(p).is_some_and(|(n, _)| !matches!(n, "entry" | "thing" | "text" | "row" | "column" | "picture"));
-    kind(p) || kind(head) || WHERE.is_match(p)
+    // "open my shopping list" is no control
+    let kind = |p: &str| p.ends_with("column header") || noun_at_end(p).is_some_and(|(n, _)| !matches!(n, "entry" | "thing" | "text" | "row" | "column" | "picture")) && (!p.ends_with(" list") || p.ends_with("down list"));
+    let pushed = clicked && (p.ends_with(" list") || p.starts_with("list "));
+    let kind = |p: &str| kind(p) || clicked && ["entry", "item", "row", "column", "result"].iter().any(|w| p.strip_suffix(w).is_some_and(|r| r.ends_with(' ')) || p.starts_with(&format!("{w} ")));
+    let front = noun_in_front(p).is_some_and(|(n, _)| !matches!(n, "text")) && !p.starts_with("list ");
+    kind(p) || kind(head) || front || pushed || WHERE.is_match(p)
 }
 
 /// What the sentence asks for, or nothing. `text` is the request without the words around it, in lower case.
 pub fn parse(text: &str) -> Option<Request> {
-    static FILL_WITH: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:fill|fill in|fill out) (.+?) (?:with|as) (.+)$").expect("fill"));
+    static FILL_WITH: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:fill in|fill out|fill) (.+?) (?:with|as) (.+)$").expect("fill"));
     static PUT_IN: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"^(?:put|enter|insert|type|write|fill|fill in|add) (.+) (?:in|into|in to|inside|on) (?:the |my |this |that )?(.+? (?:field|box|text box|textbox|text field|input|input field|search bar|bar)|address bar|search box|search bar)$").expect("put"));
     static SET_TO: Lazy<Regex> = Lazy::new(|| Regex::new(r"^set (?:the )?(.+? (?:field|box|text box|text field|input|slider)) to (.+)$").expect("set"));
@@ -1258,7 +1347,7 @@ pub fn parse(text: &str) -> Option<Request> {
         if let Some(rest) = t.strip_prefix(verb) {
             // "press enter" is a key, "open settings" a program: these verbs count only with the word for a control
             let nth = nth_in_front(article(rest)).is_some_and(|(_, rest)| !rest.is_empty()) && !matches!(verb, "open " | "press " | "use " | "activate ");
-            if sounds_like_control(rest) || nth || matches!(verb, "press on " | "hit " | "push ") && nth_in_front(article(rest)).is_some() {
+            if sounds_like_control(rest, matches!(verb, "press on " | "press " | "hit " | "push " | "select ")) || nth || matches!(verb, "press on " | "hit " | "push ") && nth_in_front(article(rest)).is_some() {
                 return ask(Act::Press, rest);
             }
             return None;
