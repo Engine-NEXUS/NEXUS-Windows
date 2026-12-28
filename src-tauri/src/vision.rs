@@ -852,13 +852,12 @@ async fn locate_groq_with_image(
             "max_tokens": 64,
             "temperature": 0.0,
         });
-        let resp = match client
+        let mut ai_use = crate::ai_usage::call("groq", model, "screen").text(prompt.len());
+        let request = client
             .post("https://api.groq.com/openai/v1/chat/completions")
             .bearer_auth(api_key)
-            .json(&body)
-            .send()
-            .await
-        {
+            .json(&body);
+        let resp = match ai_use.send(request).await {
             Ok(r) => r,
             Err(_) => continue,
         };
@@ -877,6 +876,7 @@ async fn locate_groq_with_image(
             Ok(j) => j,
             Err(_) => continue,
         };
+        ai_use.reply(&json);
         let text = json["choices"][0]["message"]["content"]
             .as_str()
             .unwrap_or("");
@@ -910,13 +910,12 @@ async fn locate_gemini_with_image(
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         );
-        let resp = match client
+        let mut ai_use = crate::ai_usage::call("gemini", model, "screen").text(prompt.len());
+        let request = client
             .post(&url)
             .header("x-goog-api-key", api_key)
-            .json(&body)
-            .send()
-            .await
-        {
+            .json(&body);
+        let resp = match ai_use.send(request).await {
             Ok(r) => r,
             Err(_) => continue,
         };
@@ -941,6 +940,7 @@ async fn locate_gemini_with_image(
             Ok(j) => j,
             Err(_) => continue,
         };
+        ai_use.reply(&json);
         let text: String = json["candidates"][0]["content"]["parts"]
             .as_array()
             .map(|parts| {
@@ -2322,13 +2322,12 @@ async fn spatial_groq_with_image(
         "max_tokens": 2048,
         "temperature": 0.2,
     });
-    let resp = match client
+    let mut ai_use = crate::ai_usage::call("groq", GROQ_VISION_MODELS[0], "screen").text(prompt.len());
+    let request = client
         .post("https://api.groq.com/openai/v1/chat/completions")
         .bearer_auth(api_key)
-        .json(&body)
-        .send()
-        .await
-    {
+        .json(&body);
+    let resp = match ai_use.send(request).await {
         Ok(r) => r,
         Err(_) => return SpatialStep::Miss,
     };
@@ -2348,6 +2347,7 @@ async fn spatial_groq_with_image(
         Ok(j) => j,
         Err(_) => return SpatialStep::Miss,
     };
+    ai_use.reply(&json);
     let text = json["choices"][0]["message"]["content"]
         .as_str()
         .unwrap_or("");
@@ -2499,13 +2499,12 @@ pub(crate) async fn gemini_json_with_image<T>(
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         );
-        let resp = match client
+        let mut ai_use = crate::ai_usage::call("gemini", model, "screen").text(prompt.len());
+        let request = client
             .post(&url)
             .header("x-goog-api-key", api_key)
-            .json(&body)
-            .send()
-            .await
-        {
+            .json(&body);
+        let resp = match ai_use.send(request).await {
             Ok(r) => r,
             Err(e) => {
                 if e.is_connect() || e.is_timeout() || e.is_request() {
@@ -2548,6 +2547,7 @@ pub(crate) async fn gemini_json_with_image<T>(
                 continue;
             }
         };
+        ai_use.reply(&json);
         let text: String = json["candidates"][0]["content"]["parts"]
             .as_array()
             .map(|parts| {

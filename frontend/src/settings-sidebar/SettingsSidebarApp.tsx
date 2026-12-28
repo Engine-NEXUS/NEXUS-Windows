@@ -33,6 +33,7 @@ import { MemoryPage } from "./hub/MemoryPage";
 import { WAKE_SOUNDS, clampWakeVolume, normalizeWakeSound } from "./wakeSounds";
 import { ActionsPage } from "./hub/ActionsPage";
 import { AlertsPage } from "./hub/AlertsPage";
+import { AiCostPage } from "./hub/AiCostPage";
 import { DeviceLinksPage } from "./hub/DeviceLinksPage";
 import { ActivityManagerPage } from "./hub/ActivityManagerPage";
 import { useAccounts, useInsights } from "./hub/useHubData";
@@ -284,6 +285,7 @@ const DEFAULT_SETTINGS: Settings = {
 const PAGE_TITLES: Record<HubPage, string> = {
   home: "Command Hub",
   keys: "API Keys",
+  "ai-cost": "AI Use & Cost",
   features: "Features",
   memory: "Memory",
   actions: "Actions & Permissions",
@@ -502,6 +504,7 @@ export function SettingsSidebarApp({ onDock: _onDock = () => {} }: { onDock?: (d
             <HubHome acc={acc} insights={insights} themeMode={themeMode} onTheme={handleTheme} onOpen={setPage} />
           )}
           {page === "keys" && <ApiKeysPage onChanged={() => setInsightsKey((k) => k + 1)} />}
+          {page === "ai-cost" && <AiCostPage />}
           {page === "features" && <FeaturesPage />}
           {page === "memory" && <MemoryPage onFlagChanged={(flag, on) => update(flag, on)} />}
           {page === "actions" && <ActionsPage />}

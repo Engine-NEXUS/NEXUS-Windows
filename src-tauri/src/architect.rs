@@ -1218,10 +1218,9 @@ async fn do_enrich_phase1(
         .build()
         .map_err(|e| format!("http client: {e}"))?;
 
-    let resp = client
-        .post(&worker_url)
-        .json(&payload)
-        .send()
+    let mut ai_use = crate::ai_usage::server_call(&payload);
+    let resp = ai_use
+        .send(client.post(&worker_url).json(&payload))
         .await
         .map_err(|e| format!("Worker request failed: {e}"))?;
 
@@ -1231,6 +1230,7 @@ async fn do_enrich_phase1(
 
     let body: serde_json::Value = resp.json().await
         .map_err(|e| format!("Failed to parse Worker response: {e}"))?;
+    ai_use.reply(&body);
 
     let reply_text = body["reply_text"].as_str().unwrap_or("");
     if reply_text.is_empty() {

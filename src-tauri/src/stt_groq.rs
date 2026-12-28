@@ -329,12 +329,15 @@ async fn transcribe_plain(
     let start = std::time::Instant::now();
 
     crate::usage_counter::bump(counter);
-    let resp = client
+    let purpose = if counter == "stt_interim" { "captions" } else { "command" };
+    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
+    let request = client
         .post(stt_url())
         .bearer_auth(api_key)
         .multipart(form)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
+        .timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("Groq STT request failed: {}", e))?;
 
@@ -400,12 +403,15 @@ pub async fn transcribe_bytes_with_groq(
     let start = std::time::Instant::now();
 
     crate::usage_counter::bump("stt");
-    let resp = client
+    // the length of a compressed voice note is not known here
+    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, fields.model, "voice note");
+    let request = client
         .post(GROQ_STT_URL)
         .bearer_auth(api_key)
         .multipart(form)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
+        .timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("Groq STT request failed: {}", e))?;
 
@@ -489,7 +495,7 @@ pub async fn transcribe_with_groq_verbose(
     client: &Client,
     prompt: Option<&'static str>,
 ) -> Result<(String, Vec<GroqSegment>), String> {
-    transcribe_with_groq_verbose_model(samples, api_key, client, prompt, GROQ_MODEL).await
+    transcribe_verbose(samples, api_key, client, prompt, GROQ_MODEL, "wake").await
 }
 
 /// [`transcribe_with_groq_verbose`] with an explicit model id (command turns, evaluator A/B).
@@ -499,6 +505,17 @@ pub async fn transcribe_with_groq_verbose_model(
     client: &Client,
     prompt: Option<&'static str>,
     model: &'static str,
+) -> Result<(String, Vec<GroqSegment>), String> {
+    transcribe_verbose(samples, api_key, client, prompt, model, "command").await
+}
+
+async fn transcribe_verbose(
+    samples: &[i16],
+    api_key: &str,
+    client: &Client,
+    prompt: Option<&'static str>,
+    model: &'static str,
+    purpose: &'static str,
 ) -> Result<(String, Vec<GroqSegment>), String> {
     if api_key.is_empty() {
         return Err("No Groq API key provided".to_string());
@@ -511,12 +528,14 @@ pub async fn transcribe_with_groq_verbose_model(
     let form = groq_transcription_form(wav_bytes, &fields)?;
 
     crate::usage_counter::bump("stt");
-    let resp = client
+    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
+    let request = client
         .post(GROQ_STT_URL)
         .bearer_auth(api_key)
         .multipart(form)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
+        .timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("Groq STT request failed: {}", e))?;
 
@@ -600,6 +619,24 @@ mod tests {
         assert!(r.contains(GROQ_MODEL_LARGE), "the interim request asks for the large model");
         assert!(!r.contains(GROQ_MODEL), "and never the turbo model");
         assert!(r.contains("multipart/form-data"), "audio goes as a multipart upload");
+    }
+
+    #[tokio::test]
+    async fn speech_requests_are_recorded_with_their_length() {
+        let _g = MOCK_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _recording = crate::ai_usage::tests::recording();
+        let (base, _requests, stop) =
+            crate::memcore::test_http::start_mock_server(|_| (200, vec![], r#"{"text":"open the command hub"}"#.to_string()));
+        *TEST_STT_URL.lock().unwrap() = Some(format!("{base}/x"));
+        let caption = transcribe_interim_with_groq(&tiny_audio(), "gsk_test_key", &client()).await;
+        let command = transcribe_in_language(&tiny_audio(), "gsk_test_key", &client(), "hi").await;
+        *TEST_STT_URL.lock().unwrap() = None;
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(caption.is_ok() && command.is_ok());
+        assert_eq!(
+            crate::ai_usage::tests::recorded(),
+            ["groq whisper-large-v3 captions: 0 in, 0 out, 50 ms, Answered", "groq whisper-large-v3 command: 0 in, 0 out, 50 ms, Answered"]
+        );
     }
 
     #[tokio::test]

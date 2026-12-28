@@ -49,6 +49,9 @@ mod device_grounding;
 pub(crate) mod foreground_review;
 pub(crate) mod rea_browser;
 pub(crate) mod usage_counter;
+pub(crate) mod ai_prices;
+pub(crate) mod ai_usage;
+pub(crate) mod ai_usage_page;
 pub(crate) mod api_keys;
 pub(crate) mod brand_logo;
 pub(crate) mod github_profile;
@@ -1001,6 +1004,7 @@ pub fn run() {
             // Boot-time housekeeping (Phase B–D modules).
             if let Ok(app_data) = app.path().app_data_dir() {
                 usage_counter::init(&app_data);
+                ai_usage::init(&app_data);
                 tts::init_disk_cache(&app_data); // persisted stock voice lines (instant acks, no re-render per boot)
                 diary::log_boot_rollup(&app_data);
                 // Last session's resume points, captured BEFORE the recorder
@@ -1577,6 +1581,8 @@ pub fn run() {
             commands::start_stt_capture,
             directed::directed_gate,
             usage_counter::get_usage_stats,
+            ai_usage_page::ai_usage_summary,
+            ai_usage_page::ai_usage_clear,
             api_keys::api_keys_list,
             api_keys::api_key_set,
             api_keys::api_key_test,

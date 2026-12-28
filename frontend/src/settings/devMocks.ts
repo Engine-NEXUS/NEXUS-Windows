@@ -4,6 +4,8 @@
  * with realistic live state for accounts, API keys, MCP, insights, and device settings.
  */
 
+import { aiUseMock } from "./aiUseMock";
+
 export function initBrowserDevMocks() {
   if (typeof window === "undefined" || typeof (window as any).__TAURI_INTERNALS__ !== "undefined") {
     return;
@@ -171,6 +173,9 @@ export function initBrowserDevMocks() {
         const saved = localStorage.getItem(mockKeysStorageKey);
         const list = saved ? JSON.parse(saved) : defaultApiKeys;
         return list.filter((k: any) => k.has_key).length;
+      }
+      if (cmd === "ai_usage_summary") {
+        return aiUseMock(JSON.parse(localStorage.getItem(mockStorageKey) ?? "{}").aiPaidSince);
       }
       if (cmd === "get_usage_stats") {
         return {

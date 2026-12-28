@@ -4444,9 +4444,10 @@ ask_free: bool,
     // hiccup) — burning the whole turn for it is worse than one extra
     // quick attempt. Total-timeout attempts get NO retry (a second
     // 30s wait past the spoken apology is dead time, not loyalty).
+    let mut ai_use = crate::ai_usage::server_call(&payload);
     let resp = loop {
         let attempt_started = std::time::Instant::now();
-        let send_result = client
+        let request = client
             .post(&worker_url)
             .json(&payload)
             .headers({
@@ -4457,10 +4458,8 @@ ask_free: bool,
                     }
                 }
                 h
-            })
-            .send()
-            .await;
-        match send_result {
+            });
+        match ai_use.send(request).await {
             Ok(resp) => break Ok(resp),
             Err(e) if attempt_started.elapsed() < Duration::from_secs(3) && e.is_connect() =>
             {
@@ -4486,7 +4485,7 @@ ask_free: bool,
                     }
                     h
                 });
-                break retried.send().await.map_err(|e2| {
+                break ai_use.send(retried).await.map_err(|e2| {
                     let message = format!("worker request (retry): {e2}");
                     record_failure(&message);
                     message
@@ -4528,6 +4527,8 @@ ask_free: bool,
             record_failure(&message);
             message
         })?;
+    ai_use.reply(&data);
+    drop(ai_use);
 
     let reply_text = data["reply_text"]
         .as_str()
@@ -10339,15 +10340,12 @@ async fn run_screen_analysis<R: Runtime>(
                     crate::vision::GEMINI_VISION_MODEL
                 );
 
-                if let Ok(resp) = client
-                    .post(&url)
-                    .header("x-goog-api-key", &gemini_key)
-                    .json(&body)
-                    .send()
-                    .await
-                {
+                let mut ai_use = crate::ai_usage::call("gemini", crate::vision::GEMINI_VISION_MODEL, "screen").text(vlm_prompt.len());
+                let request = client.post(&url).header("x-goog-api-key", &gemini_key).json(&body);
+                if let Ok(resp) = ai_use.send(request).await {
                     if resp.status().is_success() {
                         if let Ok(json) = resp.json::<serde_json::Value>().await {
+                            ai_use.reply(&json);
                             let content: String = json["candidates"][0]["content"]["parts"]
                                 .as_array()
                                 .map(|parts| {
