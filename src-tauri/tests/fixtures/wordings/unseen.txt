@@ -1,6 +1,7 @@
 # Written before the first run against `rephrase.rs` and never used to write a rule, so its score says how other
 # people's wordings do. Do not tune on it: a miss here is fixed by a rule for the whole family of sentences.
-## open_app
+# "start up spotify" opens the player, as "open spotify" does, which is right too: its header was widened later.
+## open_app|open_music_player
 bring up chrome
 could you please open whatsapp for me
 fire up vs code

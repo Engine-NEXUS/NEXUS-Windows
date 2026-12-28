@@ -88,7 +88,8 @@ fn count(ws: &[String], list: &[&str]) -> i32 {
 }
 
 fn has_stem(ws: &[String], stems: &[&str]) -> bool {
-    ws.iter().any(|w| stems.iter().any(|s| w.starts_with(s)))
+    // "i used cursor for the whole project" tells about the past
+    ws.iter().any(|w| !matches!(w.as_str(), "used" | "user" | "users" | "useful" | "useless") && stems.iter().any(|s| w.starts_with(s)))
 }
 
 fn phrase(joined: &str, p: &str) -> bool {

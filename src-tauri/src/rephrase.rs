@@ -12,6 +12,15 @@
 use once_cell::sync::Lazy;
 use regex::{Captures, Regex};
 
+mod closed;
+mod files;
+mod heard;
+mod mention;
+mod named;
+mod sent;
+mod shape;
+mod when;
+
 /// Lower case, one spelling, short forms written out, no punctuation at the ends.
 pub(crate) fn norm(text: &str) -> String {
     const SHORT: &[(&str, &str)] = &[
@@ -19,7 +28,7 @@ pub(crate) fn norm(text: &str) -> String {
         ("don't", "do not"), ("dont", "do not"), ("can't", "cannot"), ("let's", "let us"), ("lets", "let us"), ("who's", "who is"), ("where's", "where is"),
         ("how's", "how is"), ("when's", "when is"), ("that's", "that is"), ("there's", "there is"), ("wanna", "want to"), ("isn't", "is not"),
         ("we're", "we are"), ("they're", "they are"), ("wi-fi", "wifi"), ("e-mail", "email"), ("e-mails", "emails"),
-        ("centre", "center"), ("minimise", "minimize"), ("maximise", "maximize"), ("analyze", "analyse"), ("summarise", "summarize"),
+        ("centre", "center"), ("minimise", "minimize"), ("maximise", "maximize"), ("minimising", "minimizing"), ("maximising", "maximizing"), ("minimised", "minimized"), ("maximised", "maximized"), ("analyze", "analyse"), ("summarise", "summarize"),
     ];
     let lower = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     // "... in what's up" is how speech-to-text writes WhatsApp
@@ -27,9 +36,8 @@ pub(crate) fn norm(text: &str) -> String {
     lower
         .replace('%', " percent")
         .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| matches!(c, ',' | '!' | '?' | ';' | ':' | '"' | '(' | ')')))
-        .map(|w| w.strip_suffix('.').unwrap_or(w))
-        .filter(|w| !w.is_empty())
+        .map(|w| w.trim_start_matches(|c: char| matches!(c, ',' | '!' | '?' | ';' | ':' | '"' | '(' | ')')).trim_end_matches(|c: char| matches!(c, ',' | '!' | '?' | ';' | ':' | '"' | '(' | ')' | '.')))
+        .filter(|w| !w.is_empty() && *w != "-")
         .map(|w| SHORT.iter().find(|(s, _)| *s == w).map_or(w, |(_, long)| long))
         .collect::<Vec<_>>()
         .join(" ")
@@ -38,43 +46,113 @@ pub(crate) fn norm(text: &str) -> String {
 /// Words in front of a request that change nothing about it.
 const LEADS: &[&str] = &[
     "hey nexus ", "nexus ", "yes ", "yeah ", "yep ", "okay ", "ok ", "alright ", "so ", "now ", "well ", "um ", "uh ", "hey ", "sir ", "please ", "kindly ",
-    "just ", "actually ", "also ", "then ", "and ", "but ", "go ahead and ", "can you ", "could you ", "would you ", "will you ", "can u ", "are you able to ",
-    "i want you to ", "i need you to ", "i would like you to ", "i would love you to ", "you can ", "you should ", "you need to ", "why do not you ", "try to ",
-    "quickly ", "help me to ", "would you mind ", "do me a favor and ", "now please ",
+    "just ", "simply ", "directly ", "straight away ", "actually ", "also ", "then ", "and ", "but ", "go ahead and ", "can you ", "could you ", "would you ", "will you ", "can u ", "are you able to ",
+    "i want you to ", "i need you to ", "i would like you to ", "i'd like you to ", "i would love you to ", "you can ", "you should ", "you need to ", "why do not you ", "why don't you ", "try to ",
+    "quickly ", "help me to ", "do me a favor and ", "now please ",
+    // how people begin in India and elsewhere
+    "do one thing ", "one thing ", "one more thing ", "one minute ", "one second ", "one sec ", "arre ", "arey ", "are yaar ", "bhai ", "bhaiya ", "yaar ", "boss ", "bro ", "mate ", "dude ", "buddy ", "hello ", "hi ", "can ya ", "could ya ",
+    "would ya ", "you please ", "if possible ", "if you can ", "once you are free ", "when you are free ", "when you get a chance ", "when you have time ", "is it possible to ", "is it possible for you to ", "be so kind as to ", "be a dear and ", "do me a favour and ",
+    "do the needful and ", "quick ", "real quick ", "excuse me ", "friend ", "i request you to ", "i am asking you to ", "may i ask you to ", "you have to ", "you must ", "you may ", "gimme a hand and ", "ah ", "oh ", "hmm ", "accha ", "acha ", "ek kaam karo ", "zara ", "suno ",
 ];
+/// ... and the same before an order to a computer only: "see, open chrome" but not "see my point".
+const BEFORE_AN_ORDER: &[&str] = &["see ", "listen ", "look ", "right ", "first ", "firstly ", "man ", "you ", "do ", "ma'am ", "madam ", "let us have you ", "right then "];
 /// ... and in front of something the speaker may just as well do without NEXUS ("i want to learn rust"): taken off
 /// only before a verb that is an order to a computer.
-const WISHES: &[&str] = &["i want to ", "i need to ", "i would like to ", "i wish to ", "let us ", "can we ", "could we ", "shall we ", "can i ", "could i ", "let me ", "it is time to ", "time to "];
+const WISHES: &[&str] = &[
+    "i want to ", "i need to ", "i would like to ", "i'd like to ", "i wish to ", "let us ", "can we ", "could we ", "shall we ", "can i ", "could i ", "let me ", "it is time to ", "time to ", "may i ", "i would love to ", "i am wanting to ", "how about we ",
+];
+/// After these the verb is said as "opening": "would you mind opening chrome".
+const POLITE: &[&str] = &["would you mind ", "do you mind ", "mind ", "how about ", "what about ", "do you mind if i ask you about ", "can you try ", "try "];
 static COMPUTER_VERB: Lazy<Regex> = Lazy::new(|| {
     Regex::new(concat!(
         r"^(?:open|launch|close|quit|shut|restart|reboot|power|switch|turn|search|google|look up|type|dictate|pause|resume|unpause|skip|mute|unmute|lock",
         r"|minimize|maximize|scroll|merge|analyse|review|set|cancel|stop|exit|leave|enter|activate|enable|disable|start|track|monitor|send|message|whatsapp|text",
-        r"|see my|see the|check|read my|listen to|hear|go to|chat with|change (?:your|the|my)|play (?:some|a|my)|use my hands?|control|take a screenshot|navigate|reopen|restore)\b",
+        r"|see my|see the|check|read my|listen to|hear|go to|chat with|change (?:your|the|my)|play (?:some|a|my)|use my hands?|control|take a screenshot|navigate|reopen|restore",
+        r"|increase|decrease|reduce|raise|lower|approve|delete the|rename|create a (?:new )?folder|snap|hide|unmute|schedule|copy the|move (?:the|this|my)|find (?:the|my)|show|add|see (?:my|all|what)|talk to|remove the)\b",
     ))
     .expect("computer verbs")
 });
+/// The verbs of `COMPUTER_VERB` and the ones that need a word like "see," in front of them to be sure.
+static ORDER: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(concat!(
+        r"^(?:increase|decrease|reduce|raise|lower|play|show|tell|remind|find|create|make|put|keep|add|schedule|book|delete|rename|move|copy|ask|get|give|bring|take|call|wake|dim|analyse|summarize|explain|read|check|open|close|do|",
+        r"please|kindly|can you|could you|snap|hide|navigate|go|what is|what's|how|when|is|any|which|suggest|run|drop|fix|approve|list|draft|write|shift|translate|note|look|see|let|ping|buzz|volume|brightness|music|",
+        r"display|load|execute|alert|notify|inform|text|message|focus|use|remove|cancel|end|finish|leave|kill|quit|exit|timer|alarm|reminders?|sound|audio|screen|song|songs|spotify|window|weather|directions|route|dictation|less|more|max|maximum|full|half|hold|halt|stick|bring|pull|fire|boot|execute|describe|scan|locate|instruct|assign|hand|continue|resume|pause|dismiss|let me|could|would|will)\b",
+    ))
+    .expect("orders")
+});
+/// Words behind a request that change nothing about it, whatever it says.
 const TAILS: &[&str] = &[
     " please", " for me", " right now", " at the moment", " now", " sir", " nexus", " thanks", " thank you", " will you", " would you", " can you", " okay", " ok", " quickly",
-    " real quick", " immediately", " right away", " if you can", " once",
+    " real quick", " immediately", " right away", " if you can", " once", " na", " yaar", " bro", " mate", " ji", " da", " boss", " bhai", " would ya", " will ya", " can ya", " could you", " if possible", " fast fast", " for a second", " for a sec", " as soon as possible", " asap", " it is urgent", " urgently",
+    " when you can", " when you get a chance", " ma'am", " madam", " dude", " buddy", " if you do not mind",
 ];
+/// ... and the ones that may belong to a name or a message ("iron man", "yes or no"): taken off only where a rule for
+/// the whole sentence reads what is left.
+const LOOSE_TAILS: &[&str] = &[" no", " only", " itself", " man", " fast", " first", " then", " also", " too", " again please", " no no", " ya", " ha", " haan", " alright", " soon", " okay then", " na please", " completely", " totally"];
+
+/// "Listen, ...", "so do one thing, ...", "right, ...": what is said for attention only, with a comma behind it.
+fn after_call(text: &str) -> &str {
+    const CALL: &[&str] = &[
+        "listen", "see", "look", "right", "first", "firstly", "ok", "okay", "so", "hey", "hi", "hello", "nexus", "sir", "madam", "ma'am", "boss", "bhai", "bhaiya", "yaar", "please", "now", "one", "more", "last", "thing", "do", "minute", "second", "sec", "moment", "actually", "also", "well",
+        "yes", "yeah", "yep", "no", "sorry", "man", "dude", "bro", "mate", "buddy", "arre", "arey", "acha", "accha", "suno", "dekho", "excuse", "me", "quick", "question", "alright", "then", "and", "um", "uh", "hmm", "oh", "ah", "fine", "good", "great", "cool", "thanks", "thank", "you", "morning", "evening",
+        "afternoon", "ji", "a", "just", "favour", "favor", "friend", "here", "again", "anyway", "next", "today", "my", "dear", "to", "there", "wait", "ek", "kaam", "karo",
+    ];
+    let mut t = text.trim();
+    while let Some((head, rest)) = t.split_once(',') {
+        let head = norm(head);
+        if head.is_empty() || head.split(' ').count() > 5 || rest.trim().is_empty() || !head.split(' ').all(|w| CALL.contains(&w)) {
+            break;
+        }
+        t = rest.trim();
+    }
+    t
+}
 
 /// The request without the words around it. Pure.
 pub(crate) fn bare(text: &str) -> String {
-    let t = norm(text);
-    let mut s = t.as_str();
+    let t = norm(after_call(text));
+    let s = unwrapped(&t, TAILS);
+    s.strip_prefix("read out ").map_or_else(|| s.to_string(), |rest| format!("read {rest}"))
+}
+
+/// `t` without what stands around the request; a verb after "would you mind" becomes an order.
+fn unwrapped(t: &str, tails: &[&str]) -> String {
+    let mut s = t.to_string();
     loop {
-        let before = s;
-        if let Some(rest) = LEADS.iter().find_map(|l| s.strip_prefix(l)) {
-            s = rest;
-        } else if let Some(rest) = WISHES.iter().find_map(|l| s.strip_prefix(l)).filter(|r| COMPUTER_VERB.is_match(r)) {
-            s = rest;
-        } else if let Some(rest) = TAILS.iter().find_map(|l| s.strip_suffix(l)) {
-            s = rest;
-        }
-        if s == before {
-            return s.strip_prefix("read out ").map_or_else(|| s.to_string(), |rest| format!("read {rest}"));
+        let cut = |s: &str| -> Option<String> {
+            if let Some(rest) = LEADS.iter().find_map(|l| s.strip_prefix(l)) {
+                return Some(rest.to_string());
+            }
+            if let Some(rest) = BEFORE_AN_ORDER.iter().find_map(|l| s.strip_prefix(l)).filter(|r| COMPUTER_VERB.is_match(r) || ORDER.is_match(r) || shape::is_verb(r.split(' ').next().unwrap_or(""))) {
+                return Some(rest.to_string());
+            }
+            if let Some(rest) = WISHES.iter().find_map(|l| s.strip_prefix(l)).filter(|r| COMPUTER_VERB.is_match(r)) {
+                return Some(rest.to_string());
+            }
+            if let Some(rest) = POLITE.iter().find_map(|l| s.strip_prefix(l)) {
+                let (first, after) = rest.split_once(' ').unwrap_or((rest, ""));
+                if let Some(verb) = shape::from_ing(first) {
+                    return Some(format!("{verb} {after}").trim_end().to_string());
+                }
+                if s.starts_with("would you mind ") {
+                    return Some(rest.to_string());
+                }
+            }
+            // "the open prs in nexus": here it is the name of a repository
+            let named = |rest: &str, tail: &str| tail == " nexus" && matches!(rest.rsplit(' ').next(), Some("in" | "on" | "of" | "for" | "to" | "from" | "at" | "into" | "the" | "called"));
+            tails.iter().find_map(|l| s.strip_suffix(l).filter(|rest| !named(rest, l))).map(str::to_string)
+        };
+        match cut(&s) {
+            Some(rest) => s = rest,
+            None => return s,
         }
     }
+}
+
+/// Is `word` one of the words of `t`?
+fn has_word(t: &str, word: &str) -> bool {
+    t.split(' ').any(|w| w == word)
 }
 
 /// What a rule's name must be before the rule counts.
@@ -102,8 +180,17 @@ const SITES: &[&str] = &[
     "stack overflow", "google drive", "google docs", "google maps", "hotstar", "prime video", "x",
 ];
 
+/// Apps many people use, by the name they are called. Only so that "tally kholo" or "phonepe needs to be opened" is known to
+/// be about an app; whether it is installed is found out when it is opened.
+const COMMON_APPS: &[&str] = &[
+    "tally", "tally prime", "tata neu", "phonepe", "phone pe", "paytm", "google pay", "gpay", "zerodha kite", "zerodha", "kite", "groww", "upstox", "swiggy", "zomato", "ola", "uber", "irctc", "flipkart", "amazon", "myntra", "meesho", "jiocinema", "hotstar", "sharechat",
+    "canva", "anydesk", "teamviewer", "android studio", "postman", "docker", "docker desktop", "microsoft teams", "microsoft word", "microsoft excel", "microsoft powerpoint", "ms word", "ms excel", "onenote", "access", "publisher", "control panel", "snipping tool", "adobe reader", "acrobat",
+    "acrobat reader", "premiere pro", "after effects", "illustrator", "lightroom", "capcut", "davinci resolve", "obs", "obs studio", "audacity", "blender", "autocad", "matlab", "eclipse", "intellij", "pycharm", "jupyter", "sublime text", "notepad++", "github desktop", "winrar", "signal", "messenger", "skype",
+    "google meet", "webex", "trello", "asana", "jira", "evernote", "todoist", "epic games", "valorant", "roblox", "opera", "tor browser", "command prompt", "cmd", "powershell", "registry editor", "device manager", "camera", "photos", "calculator app", "clock app", "microsoft store", "arc", "linear", "unity",
+];
+
 fn is_app(name: &str) -> bool {
-    !matches!(name, "help" | "support" | "website" | "documentation" | "time" | "more") && (crate::desktop_keys::is_switchable(name) || crate::app_registry::is_exact_name(name))
+    !matches!(name, "help" | "support" | "website" | "documentation" | "time" | "more") && (crate::desktop_keys::is_switchable(name) || COMMON_APPS.contains(&name) || crate::app_registry::is_exact_name(name))
 }
 
 impl Only {
@@ -332,14 +419,113 @@ fn first(rules: &[Rule], t: &str) -> Option<String> {
 
 /// The sentence a rule knows for this one, or nothing. Pure but for the list of installed apps.
 pub(crate) fn known(text: &str) -> Option<String> {
+    exact(text).or_else(|| by_rule(text))
+}
+
+/// The rules of this file alone.
+fn by_rule(text: &str) -> Option<String> {
     if text.split_whitespace().count() > 40 {
         return None;
     }
     // a message keeps its own spelling: only the words around the request are taken off
-    let as_said = text.trim().to_lowercase().replace('\u{2019}', "'").replace(',', "");
-    let as_said = as_said.trim_end_matches(['.', '!', '?']);
-    let as_said = LEADS.iter().find_map(|l| as_said.strip_prefix(l)).unwrap_or(as_said);
-    first(&MESSAGES, as_said).or_else(|| first(&RULES, &bare(text)))
+    let as_said = as_spelled(text);
+    let t = bare(text);
+    first(&MESSAGES, &as_said).or_else(|| first(&RULES, &t)).or_else(|| Some(short(&t)).filter(|s| *s != t).and_then(|s| first(&RULES, &s)))
+}
+
+/// A bare sentence without the words that could also belong to a name: "keep playing itself", "open github no".
+pub(crate) fn short(bare: &str) -> String {
+    unwrapped(bare, &[TAILS, LOOSE_TAILS].concat())
+}
+
+fn as_spelled(text: &str) -> String {
+    let as_said = after_call(text).to_lowercase().replace(['\u{2019}', '\u{2018}'], "'").replace([',', ';', ':'], "").replace("whats app", "whatsapp").replace("what's app", "whatsapp");
+    unwrapped(as_said.trim_end_matches(['.', '!', '?']), &[" please"])
+}
+
+/// A request that is clear as a whole, in whatever words and order (`closed`, `named`, `sent`): asked before the grammars,
+/// which read some of these as something else ("type as i talk" typed "as i talk"). None for "don't ...".
+pub(crate) fn exact(text: &str) -> Option<String> {
+    let n = text.split_whitespace().count();
+    if n == 0 || n > 40 || refused(text) && sent::no_reminder(&bare(text)).is_none() {
+        return None;
+    }
+    whole(text, &bare(text))
+}
+
+/// The same with the command words spelled as usual ("volumn", "whether in pune"): only for a sentence nothing understood.
+pub(crate) fn exact_misheard(text: &str) -> Option<String> {
+    if text.split_whitespace().count() > 30 || refused(text) {
+        return None;
+    }
+    let usual = heard::usual(&norm(after_call(text)))?;
+    whole(&usual, &bare(&usual)).or_else(|| by_rule(&usual)).or(Some(usual).filter(|u| heard::whole_order(u)))
+}
+
+/// "Don't open chrome": the sentence asks for nothing to be done.
+pub(crate) fn refused(text: &str) -> bool {
+    sent::refused(&bare(text))
+}
+
+/// The sentence has a command word in it but asks for nothing: "whatsapp was down yesterday", "the bus stop is near my
+/// house", "don't start ghost mode". `feature` is what a grammar made of it.
+pub(crate) fn only_mentions(text: &str, feature: &crate::intent_parser::ParsedIntent) -> bool {
+    mention::only(&bare(text), feature, refused(text))
+}
+
+fn whole(text: &str, bare: &str) -> Option<String> {
+    let known = in_order(text, bare)?;
+    // "open windows settings", "start settings": a page of the Windows settings, not those of NEXUS
+    if known == "open settings" {
+        if let Some(page) = crate::windows_settings::spoken_request(bare) {
+            return Some(format!("open {page}"));
+        }
+    }
+    Some(known)
+}
+
+/// The rules for whole sentences, the surest first.
+fn in_order(text: &str, bare: &str) -> Option<String> {
+    let short = short(bare);
+    let spelled = as_spelled(text);
+    if crate::typing_request::is_typing_request(text) || crate::typing_request::is_typing_request(&short) {
+        return Some("type for me".into());
+    }
+    if let Some(known) = named::nexus_repo(&norm(text)) {
+        return Some(known);
+    }
+    let one = |t: &str| closed::known(t).or_else(|| named::known(t));
+    closed::known(&short)
+        .or_else(|| sent::no_reminder(&short))
+        .or_else(|| sent::reminder_after(bare))
+        .or_else(|| sent::reminder(bare))
+        .or_else(|| sent::alarm(&short))
+        .or_else(|| sent::message(&spelled))
+        .or_else(|| sent::chat(&short))
+        .or_else(|| sent::event(bare))
+        .or_else(|| named::known(&short))
+        .or_else(|| (short != bare).then(|| named::known(bare)).flatten())
+        // the same words in another order: "chrome should be closed"
+        .or_else(|| shape::turned(&short).iter().find_map(|t| one(t).or_else(|| sent::chat(t)).or_else(|| t.strip_prefix("play ").filter(|song| Only::Song.holds(song) && crate::intent_parser::is_music_title(song)).map(|_| t.clone()))))
+        .or_else(|| (has_word(&norm(text), "please") && short == "music").then(|| "play some music".into()))
+        // an app by its name alone is a request with "please"
+        .or_else(|| has_word(&norm(text), "please").then(|| short.strip_suffix(" app").unwrap_or(&short)).filter(|a| is_app(a)).map(|a| format!("open {a}")))
+        .or_else(|| shape::work_in(text).and_then(|t| named::about_app(&t)))
+        // "my ears are paining, lower the volume": only what needs no name, so that nothing is made of half a story
+        .or_else(|| shape::after_reason(text).map(|order| self::short(&self::bare(order))).and_then(|order| closed::known(&order).or_else(|| named::about_app(&order)).or_else(|| named::known(&order).filter(|k| k.starts_with("find a ")))))
+        .or_else(|| shape::without_reason(&short).and_then(closed::known))
+}
+
+/// What a clear request leaves open, as a question. "Merge pull request 12" does not say where, and a reminder can be set for
+/// today or tomorrow only: "on monday at 5" used to become today at 5.
+pub(crate) fn asks_back(known: &str) -> Option<String> {
+    static WEEKDAY: Lazy<Regex> = Lazy::new(|| Regex::new(r"^remind me to (.+) (on (?:mon|tues|wednes|thurs|fri|satur|sun)day(?: at .+)?)$").expect("weekday"));
+    if let Some(c) = WEEKDAY.captures(known) {
+        return Some(format!("I can only remind you today or tomorrow, sir. To put it in your calendar, say: \"add {} {} to my calendar\".", &c[1], &c[2]));
+    }
+    static NO_REPO: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(merge|approve|close) pr (\d+)$").expect("no repo"));
+    let c = NO_REPO.captures(known)?;
+    Some(format!("In which repository, sir? Say, for example, \"{} pull request {} in nexus\".", &c[1], &c[2]))
 }
 
 /// "Please note that my locker number is 4274", "don't forget that ...": as the memory grammar knows it, with the
@@ -384,6 +570,27 @@ mod tests {
         for same in ["i want to learn rust", "let us play cricket", "i need to sleep", "can we be friends"] {
             assert_eq!(bare(same), same);
         }
+    }
+
+    /// The pages are opened on Windows only, so the wordings test cannot see a wrong rule here on Linux.
+    #[test]
+    fn a_page_of_the_windows_settings_stays_that_page() {
+        use crate::windows_settings::{page_for, spoken_request, PAGES};
+        let mut wrong = Vec::new();
+        let names = PAGES.iter().flat_map(|p| p.aliases).copied().chain(["windows", "pc", "computer", "system"]);
+        for name in names {
+            for said in [format!("open {name} settings"), format!("open the {name} settings"), format!("show me {name} settings"), format!("take me to {name} settings"), format!("{name} settings"), format!("open {name}"), format!("yeah. open {name} settings")] {
+                let Some(page) = spoken_request(&said).as_deref().and_then(page_for) else { continue };
+                for made in [exact(&said), known(&said)].into_iter().flatten() {
+                    if spoken_request(&made).as_deref().and_then(page_for).map(|p| p.uri) != Some(page.uri) {
+                        wrong.push(format!("{said:?} is {} and became {made:?}", page.uri));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} go wrong:\n{}", wrong.len(), wrong.join("\n"));
+        assert_eq!(exact("taskbar settings kholo").as_deref(), Some("open taskbar settings"));
+        assert_eq!(exact("could you get the settings open").as_deref(), Some("open settings"));
     }
 
     #[test]

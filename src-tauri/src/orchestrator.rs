@@ -9579,9 +9579,14 @@ async fn run_calendar_agenda<R: Runtime>(app: AppHandle<R>, day: String) -> Resu
     if google_io::primary_account(google_io::can_use_calendar).is_none() {
         return say_and_finish(&app, request_id, not_connected_line("calendar"));
     }
-    let offset = if day == "tomorrow" { 1 } else { 0 };
-    let items = match tokio::time::timeout(std::time::Duration::from_secs(10), google_io::agenda_for(offset)).await {
-        Ok(Ok(items)) => items,
+    let (first, last, day) = agenda::days_meant(&day, chrono::Datelike::weekday(&chrono::Local::now()).num_days_from_monday());
+    let items = match tokio::time::timeout(std::time::Duration::from_secs(10), google_io::agenda_between(first, last)).await {
+        Ok(Ok(mut items)) => {
+            if last > first {
+                agenda::with_days(&mut items);
+            }
+            items
+        }
         Ok(Err(crate::google::types::GoogleError::AuthRequired)) => {
             return say_and_finish(&app, request_id, "Google needs you to sign in again before I can read your calendar, sir.".into());
         }

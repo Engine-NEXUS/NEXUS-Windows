@@ -83,11 +83,12 @@ fn show() {
 /// Every sentence of the list reaches its feature, and side talk reaches none.
 #[test]
 fn every_wording_reaches_its_feature() {
-    // the wordings themselves, two sets written before their first run, and sentences that only mention a command word
+    // the wordings themselves, two sets written before their first run, part of a very large one, and sentences that only mention a command word
     let files = [
         include_str!("../tests/fixtures/wordings/wordings.txt"),
         include_str!("../tests/fixtures/wordings/unseen.txt"),
         include_str!("../tests/fixtures/wordings/unseen-2.txt"),
+        include_str!("../tests/fixtures/wordings/bulk.txt"),
         include_str!("../tests/fixtures/wordings/mentions.txt"),
     ];
     let wrong: Vec<String> = files

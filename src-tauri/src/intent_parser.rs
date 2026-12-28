@@ -654,11 +654,30 @@ fn strip_wake_prefix(text: &str) -> Option<String> {
 }
 
 pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
+    parse_request(transcript).filter(|r| !crate::rephrase::only_mentions(transcript, &r.intent))
+}
+
+fn parse_request(transcript: &str) -> Option<ParseResult> {
     // The laptop's own volume, brightness, clock, battery ...: whole sentences no other grammar has.
     if let Some(slots) = crate::laptop::parse(&crate::rephrase::bare(transcript)) {
+        // "cut the sound" was a little less of it
+        let slots = crate::rephrase::exact(transcript).and_then(|t| crate::laptop::parse(&t)).unwrap_or(slots);
         return Some(local_label(crate::laptop::LABEL, slots));
     }
     let as_said = parse_as_said(transcript);
+    // "take all windows down" is no shutdown of Windows
+    if matches!(as_said.as_ref().map(|r| &r.intent), Some(ParsedIntent::PowerAction { .. })) && crate::rephrase::exact(transcript).as_deref() == Some("show desktop") {
+        return parse_known("show desktop");
+    }
+    if as_said.as_ref().is_some_and(|r| !is_loose(&r.intent) && !takes_any_words(&r.intent)) {
+        return as_said;
+    }
+    // A request that is clear as a whole, whatever its words and their order (`rephrase::exact`).
+    if let Some(result) = crate::rephrase::exact(transcript).and_then(|t| parse_known(&t)) {
+        // the way there was understood already, with "by bus" or as a question
+        let same_way = matches!((as_said.as_ref().map(|r| &r.intent), &result.intent), (Some(ParsedIntent::Directions { destination: a, .. }), ParsedIntent::Directions { destination: b, .. }) if a == b);
+        return if same_way { as_said } else { Some(result) };
+    }
     if as_said.as_ref().is_some_and(|r| !is_loose(&r.intent)) {
         return as_said;
     }
@@ -669,13 +688,27 @@ pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
     }
     // Without the words around it: "close this tab please" was an app called "this tab please".
     let bare = crate::rephrase::bare(transcript);
+    let mut loose = None;
     if bare != crate::rephrase::norm(transcript) {
-        if let Some(result) = parse_as_said(&bare).filter(|r| as_said.is_none() || !is_loose(&r.intent)) {
+        match parse_as_said(&bare) {
+            Some(result) if !is_loose(&result.intent) => return Some(result),
+            other => loose = other,
+        }
+    }
+    // "Open github please, no?": the same without the words behind it that could be part of a name.
+    let short = crate::rephrase::short(&bare);
+    if short != bare && short.contains(' ') {
+        if let Some(result) = parse_as_said(&short).filter(|r| !is_loose(&r.intent)) {
             return Some(result);
         }
     }
-    if as_said.is_some() {
-        return as_said;
+    // The same with a misheard command word: "increase the volumn", "opan the calender".
+    let named = as_said.or(loose);
+    if let Some(result) = crate::rephrase::exact_misheard(transcript).and_then(|t| parse_known(&t)).filter(|r| named.is_none() || !is_loose(&r.intent)) {
+        return Some(result);
+    }
+    if named.is_some() {
+        return named;
     }
     // Nothing understood it. If it asks NEXUS to type, start typing: the chat model it would go to cannot.
     crate::typing_request::looks_like_typing_request(transcript).then(|| ParseResult {
@@ -683,6 +716,17 @@ pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
         confidence: 0.8,
         source: "deterministic-dictation".to_string(),
     })
+}
+
+/// A sentence `rephrase` made: the laptop's own commands, a question it leaves open, then the grammars.
+fn parse_known(known: &str) -> Option<ParseResult> {
+    if let Some(slots) = crate::laptop::parse(known) {
+        return Some(local_label(crate::laptop::LABEL, slots));
+    }
+    if let Some(prompt) = crate::rephrase::asks_back(known) {
+        return Some(ParseResult { intent: ParsedIntent::NeedMoreInfo { prompt }, confidence: 0.95, source: "deterministic".to_string() });
+    }
+    parse_as_said(known)
 }
 
 /// "So you have to list", "show me the list": what speech-to-text makes of "show me the PR list".
@@ -705,6 +749,22 @@ fn is_loose(intent: &ParsedIntent) -> bool {
             | ParsedIntent::Search { .. } | ParsedIntent::PlayMusic { .. } | ParsedIntent::AnalyseRepo { .. }
             | ParsedIntent::PlaceInfo { .. }
     )
+}
+
+/// Grammars that find their word anywhere, or take what follows as it is ("type as i talk" typed "as i talk"): a sentence
+/// that is clear as a whole goes first.
+fn takes_any_words(intent: &ParsedIntent) -> bool {
+    match intent {
+        ParsedIntent::NluResult { intent, .. } => intent == "type_text" || intent == "press_key",
+        ParsedIntent::BlockContact { .. } | ParsedIntent::SendWhatsAppMessage { .. } | ParsedIntent::NeedMoreInfo { .. } | ParsedIntent::AiReviewThis | ParsedIntent::OrderFood { .. } | ParsedIntent::Briefing | ParsedIntent::FileAction { .. } => true,
+        ParsedIntent::CodingAgentTask { agent, .. } => agent == "unsure",
+        ParsedIntent::CheckBranch { author, .. } => author.is_none(),
+        // the time is still in the task: "call mom an hour from now"
+        ParsedIntent::VoiceReminders { cmd: crate::voice_reminders::Cmd::Remind { in_secs: None, at_min: None, .. } } => true,
+        ParsedIntent::WhatsappRead { .. } | ParsedIntent::WhatsappChat { .. } | ParsedIntent::OpenMusicPlayer { .. } => true,
+        ParsedIntent::EnterGhostControl | ParsedIntent::ExitGhostControl | ParsedIntent::TimetableAdd { .. } | ParsedIntent::TimetableClear | ParsedIntent::TimetableShow => true,
+        _ => false,
+    }
 }
 
 /// The grammars, for the sentence as it is.
@@ -4168,8 +4228,7 @@ fn parse_mail_calendar_command(text: &str) -> Option<ParseResult> {
     // "What is a calendar year" is a question about the word
     let own = !t.contains("a calendar") && !t.contains("calendar year") && !t.contains("calendar month");
     if (t.contains("agenda") && (asks || t.split_whitespace().count() <= 3)) || (t.contains("calendar") && own && asks) {
-        let day = if has("tomorrow") { "tomorrow" } else { "today" };
-        return mk(ParsedIntent::CalendarAgenda { day: day.to_string() });
+        return mk(ParsedIntent::CalendarAgenda { day: crate::memcore::agenda::day_asked(&t) });
     }
     None
 }
@@ -4255,6 +4314,10 @@ fn parse_timetable_command(text: &str) -> Option<ParseResult> {
 
     if let Some(p) = parse_study_pref(&t) {
         return mk(p);
+    }
+    // "move the exam timetable file to documents" is about the file
+    if (has("timetable") || has("table")) && (has("file") || has("pdf") || has("document")) {
+        return None;
     }
     // Commit the slots read from the last image (no noun needed).
     if matches!(
@@ -4789,9 +4852,11 @@ fn parse_reverse_engineer_command(text: &str) -> Option<ParseResult> {
         let domain = format!(r"{host_only}(?:/\S*)?");
         // "github.com" is a website here, not a repository command: the code-word check ignores the bare site name
         // (a path such as /user/repo is kept, so "reverse engineer github.com/user/repo" still goes to the repo handler).
-        let without_site = match regex::Regex::new(&host_only) {
-            Ok(re) => re.replace_all(&trimmed, " site ").into_owned(),
-            Err(_) => trimmed.clone(),
+        // Compiled once: doing it for every sentence was half of the time the whole parser took.
+        static HOST: once_cell::sync::OnceCell<Option<regex::Regex>> = once_cell::sync::OnceCell::new();
+        let without_site = match HOST.get_or_init(|| regex::Regex::new(&host_only).ok()) {
+            Some(re) => re.replace_all(&trimmed, " site ").into_owned(),
+            None => trimmed.clone(),
         };
         if regex_captures(
             &without_site,
