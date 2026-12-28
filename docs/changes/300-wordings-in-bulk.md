@@ -124,7 +124,9 @@ calendar days were tested as date calculations only, never against a real calend
 | ci-local --fast: Rust compile checks and dead-code list | 4 of 4 fail | the same 4 fail |
 
 The four Rust checks of `ci-local.mjs` are made for Windows: on Linux the code that only Windows uses counts as unused, and
-`dev_tools/ocr_probe.rs` needs the Windows crate. The list of unused code is the same on both branches, line for line.
+`dev_tools/ocr_probe.rs` needs the Windows crate. The full list of unused code has 866 entries on Linux and is the same on both branches.
+The first push still failed the Windows job on GitHub: `day_bounds` in `agenda.rs` had become unused. `ci-local.mjs` shows only
+the end of that list, so the comparison here had missed it. The function is removed.
 
 The full test run found two mistakes of this work that the sentence set had missed: "play bohemian rhapsody on spotify"
 searched for "play bohemian rhapsody" and forgot Spotify, and "check the latest branch of servx" listed all branches. Both
