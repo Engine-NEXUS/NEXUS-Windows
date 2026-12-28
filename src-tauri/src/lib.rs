@@ -88,6 +88,8 @@ mod action_chooser;
 #[cfg(test)]
 mod owner_sentences;
 #[cfg(test)]
+mod heard_commands;
+#[cfg(test)]
 mod wordings;
 mod hold_audio;
 mod text_target;
