@@ -1,0 +1,163 @@
+# name TAB program and arguments divided by |
+notepad	notepad.exe
+notepad-file	notepad.exe|C:\Windows\win.ini
+calculator	calc.exe
+calculator-old	win32calc.exe
+paint	mspaint.exe
+wordpad	C:\Program Files\Windows NT\Accessories\wordpad.exe
+charmap	charmap.exe
+taskmgr	taskmgr.exe
+regedit	regedit.exe
+msinfo	msinfo32.exe
+resmon	resmon.exe
+perfmon	perfmon.exe
+cleanmgr	cleanmgr.exe
+dxdiag	dxdiag.exe
+magnify	magnify.exe
+osk	osk.exe
+snip	SnippingTool.exe
+odbc	odbcad32.exe
+msconfig	msconfig.exe
+winver	winver.exe
+steps	psr.exe
+ise	powershell_ise.exe
+explorer-c	explorer.exe|C:\
+explorer-windows	explorer.exe|C:\Windows
+explorer-public	explorer.exe|C:\Users\Public
+explorer-pc	explorer.exe|shell:MyComputerFolder
+explorer-programs	explorer.exe|C:\Program Files
+explorer-bin	explorer.exe|shell:RecycleBinFolder
+explorer-fonts	explorer.exe|shell:Fonts
+control	control.exe
+control-programs	control.exe|appwiz.cpl
+control-display	control.exe|desk.cpl
+control-mouse	control.exe|main.cpl
+control-sound	control.exe|mmsys.cpl
+control-time	control.exe|timedate.cpl
+control-region	control.exe|intl.cpl
+control-internet	control.exe|inetcpl.cpl
+control-network	control.exe|ncpa.cpl
+control-power	control.exe|powercfg.cpl
+control-system	control.exe|sysdm.cpl
+control-firewall	control.exe|firewall.cpl
+control-security	control.exe|wscui.cpl
+control-joy	control.exe|joy.cpl
+control-keyboard	control.exe|keyboard
+control-folders	control.exe|folders
+control-users	control.exe|/name|Microsoft.UserAccounts
+control-access	control.exe|/name|Microsoft.EaseOfAccessCenter
+control-tools	control.exe|admintools
+control-devices	control.exe|/name|Microsoft.DevicesAndPrinters
+control-credentials	control.exe|/name|Microsoft.CredentialManager
+control-indexing	control.exe|/name|Microsoft.IndexingOptions
+services	services.msc
+devices	devmgmt.msc
+computer	compmgmt.msc
+events	eventvwr.msc
+policy	gpedit.msc
+tasks	taskschd.msc
+disks	diskmgmt.msc
+certificates	certmgr.msc
+firewall	wf.msc
+users	lusrmgr.msc
+secpolicy	secpol.msc
+servermanager	ServerManager.exe
+settings-home	ms-settings:
+settings-display	ms-settings:display
+settings-nightlight	ms-settings:nightlight
+settings-sound	ms-settings:sound
+settings-sounddevices	ms-settings:sound-devices
+settings-volume	ms-settings:apps-volume
+settings-notifications	ms-settings:notifications
+settings-focus	ms-settings:quiethours
+settings-power	ms-settings:powersleep
+settings-storage	ms-settings:storagesense
+settings-storagepolicy	ms-settings:storagepolicies
+settings-multitasking	ms-settings:multitasking
+settings-about	ms-settings:about
+settings-clipboard	ms-settings:clipboard
+settings-remote	ms-settings:remotedesktop
+settings-developers	ms-settings:developers
+settings-bluetooth	ms-settings:bluetooth
+settings-printers	ms-settings:printers
+settings-mouse	ms-settings:mousetouchpad
+settings-typing	ms-settings:typing
+settings-pen	ms-settings:pen
+settings-autoplay	ms-settings:autoplay
+settings-usb	ms-settings:usb
+settings-network	ms-settings:network
+settings-ethernet	ms-settings:network-ethernet
+settings-vpn	ms-settings:network-vpn
+settings-proxy	ms-settings:network-proxy
+settings-dialup	ms-settings:network-dialup
+settings-personalization	ms-settings:personalization
+settings-background	ms-settings:personalization-background
+settings-colors	ms-settings:colors
+settings-lockscreen	ms-settings:lockscreen
+settings-themes	ms-settings:themes
+settings-fonts	ms-settings:fonts
+settings-start	ms-settings:personalization-start
+settings-taskbar	ms-settings:taskbar
+settings-apps	ms-settings:appsfeatures
+settings-defaultapps	ms-settings:defaultapps
+settings-optional	ms-settings:optionalfeatures
+settings-startup	ms-settings:startupapps
+settings-video	ms-settings:videoplayback
+settings-yourinfo	ms-settings:yourinfo
+settings-email	ms-settings:emailandaccounts
+settings-signin	ms-settings:signinoptions
+settings-workplace	ms-settings:workplace
+settings-otherusers	ms-settings:otherusers
+settings-date	ms-settings:dateandtime
+settings-region	ms-settings:regionformatting
+settings-language	ms-settings:regionlanguage
+settings-speech	ms-settings:speech
+settings-access	ms-settings:easeofaccess-display
+settings-magnifier	ms-settings:easeofaccess-magnifier
+settings-colorfilter	ms-settings:easeofaccess-colorfilter
+settings-contrast	ms-settings:easeofaccess-highcontrast
+settings-narrator	ms-settings:easeofaccess-narrator
+settings-audio	ms-settings:easeofaccess-audio
+settings-captions	ms-settings:easeofaccess-closedcaptioning
+settings-keyboard	ms-settings:easeofaccess-keyboard
+settings-easemouse	ms-settings:easeofaccess-mouse
+settings-privacy	ms-settings:privacy
+settings-location	ms-settings:privacy-location
+settings-camera	ms-settings:privacy-webcam
+settings-microphone	ms-settings:privacy-microphone
+settings-contacts	ms-settings:privacy-contacts
+settings-calendar	ms-settings:privacy-calendar
+settings-diagnostics	ms-settings:privacy-feedback
+settings-activity	ms-settings:privacy-activityhistory
+settings-update	ms-settings:windowsupdate
+settings-updatehistory	ms-settings:windowsupdate-history
+settings-updateoptions	ms-settings:windowsupdate-options
+settings-recovery	ms-settings:recovery
+settings-activation	ms-settings:activation
+settings-security	ms-settings:windowsdefender
+settings-troubleshoot	ms-settings:troubleshoot
+edge-new	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|about:blank
+edge-settings	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://settings/profiles
+edge-privacy	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://settings/privacy
+edge-appearance	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://settings/appearance
+edge-downloads	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://downloads/all
+edge-history	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://history/all
+edge-favorites	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://favorites
+edge-extensions	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://extensions
+edge-flags	msedge.exe|--no-first-run|--new-window|--force-renderer-accessibility|edge://flags
+sevenzip	C:\Program Files\7-Zip\7zFM.exe
+firefox	C:\Program Files\Mozilla Firefox\firefox.exe|-no-remote|about:preferences
+gitgui	C:\Program Files\Git\cmd\git-gui.exe
+libre-start	C:\Program Files\LibreOffice\program\soffice.exe
+libre-writer	C:\Program Files\LibreOffice\program\soffice.exe|--writer|--norestore
+libre-calc	C:\Program Files\LibreOffice\program\soffice.exe|--calc|--norestore
+libre-impress	C:\Program Files\LibreOffice\program\soffice.exe|--impress|--norestore
+libre-draw	C:\Program Files\LibreOffice\program\soffice.exe|--draw|--norestore
+libre-math	C:\Program Files\LibreOffice\program\soffice.exe|--math|--norestore
+libre-base	C:\Program Files\LibreOffice\program\soffice.exe|--base|--norestore
+code	C:\Program Files\Microsoft VS Code\Code.exe|--force-renderer-accessibility|--new-window
+thunderbird	C:\Program Files\Mozilla Thunderbird\thunderbird.exe
+gimp	C:\Program Files\GIMP 3\bin\gimp-3.exe
+vlc	C:\Program Files\VideoLAN\VLC\vlc.exe|--no-qt-privacy-ask
+audacity	C:\Program Files\Audacity\Audacity.exe
+notepadpp	C:\Program Files\Notepad++\notepad++.exe
