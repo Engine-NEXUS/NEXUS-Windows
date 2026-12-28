@@ -51,12 +51,7 @@ pub fn items_from_events(events: &[CalendarEvent]) -> Vec<AgendaItem> {
         .collect()
 }
 
-/// RFC 3339 bounds (local midnight → next local midnight) for today + offset.
-pub fn day_bounds(now: DateTime<Local>, day_offset: i64) -> (String, String) {
-    days_bounds(now, day_offset, day_offset)
-}
-
-/// The same from the first to the last of several days.
+/// RFC 3339 bounds (local midnight → next local midnight) from the first to the last day, both counted from today.
 pub fn days_bounds(now: DateTime<Local>, first: i64, last: i64) -> (String, String) {
     let start = local_midnight(now.date_naive() + Duration::days(first));
     let end = local_midnight(now.date_naive() + Duration::days(last + 1));
@@ -671,7 +666,7 @@ mod tests {
 
     #[test]
     fn day_bounds_span_a_local_day() {
-        let (a, b) = day_bounds(now(), 0);
+        let (a, b) = days_bounds(now(), 0, 0);
         let (sa, sb) = (
             crate::google::calendar::CalendarService::parse_iso_to_epoch(&a).unwrap(),
             crate::google::calendar::CalendarService::parse_iso_to_epoch(&b).unwrap(),
