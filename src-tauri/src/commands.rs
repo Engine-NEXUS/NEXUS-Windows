@@ -1822,6 +1822,10 @@ pub struct NexusSettings {
     /// Empty = the built-in mapping. Unknown ids are ignored by the frontend.
     #[serde(default)]
     pub orb_designs: std::collections::HashMap<String, String>,
+    /// AI services the user pays for although they have a free plan ("groq", "gemini"), with the time since when (Unix
+    /// seconds). Only the "AI use and cost" page reads it. Empty = the free plans.
+    #[serde(default)]
+    pub ai_paid_since: std::collections::HashMap<String, u64>,
     /// Gemini API key for Google Gemini models.
     /// When empty, Gemini features are unavailable.
     #[serde(default)]
@@ -2573,6 +2577,7 @@ impl Default for NexusSettings {
             orb_wing_glow_spread: default_orb_wing_glow_spread(),
             orb_stiffness: default_orb_stiffness(),
             orb_designs: std::collections::HashMap::new(),
+            ai_paid_since: std::collections::HashMap::new(),
             gemini_api_key: String::new(),
             cerebras_api_key: String::new(),
             deepgram_api_key: String::new(),
@@ -5015,6 +5020,17 @@ mod nexus_settings_tests {
         assert_eq!(parsed.follow_up_window_secs, 6);
         let reserialized = serde_json::to_value(&parsed).expect("serialization should succeed");
         assert_eq!(reserialized.get("followUpWindowSecs"), Some(&serde_json::json!(6)));
+    }
+
+    #[test]
+    fn ai_paid_since_defaults_empty_and_round_trips() {
+        let mut raw = serde_json::to_value(NexusSettings::default()).unwrap();
+        raw.as_object_mut().unwrap().remove("aiPaidSince");
+        let old: NexusSettings = serde_json::from_value(raw).expect("settings from before this field load");
+        assert!(old.ai_paid_since.is_empty());
+        let patch = serde_json::json!({ "aiPaidSince": { "groq": 1_798_416_000u64 } });
+        let merged = super::apply_settings_patch(&old, patch.as_object().unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&merged).unwrap()["aiPaidSince"]["groq"], 1_798_416_000u64);
     }
 
     #[test]
