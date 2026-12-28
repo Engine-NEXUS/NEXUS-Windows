@@ -118,6 +118,6 @@ The normal test run does 12,000 tasks. More, or others:
    every `End`. Only `End::Done` may be reported as done.
 5. Then ten set tasks on a real screen, before any rating changes.
 
-**Why it is a `pub mod`.** `AGENTS.md` asks for `#[expect(dead_code)]` on unused code, but `scripts/dead-code-audit.mjs` builds with
-`--force-warn dead_code`, which ignores it, and the Windows check would fail. So the module is public, listed in
+**Why it is a `pub mod`.** `AGENTS.md` asked for `#[expect(dead_code)]` on unused code, but `scripts/dead-code-audit.mjs` builds with
+`--force-warn dead_code`, which ignores it, and the Windows check would fail. The rule in `AGENTS.md` is corrected. So the module is public, listed in
 `scripts/baselines/external-api.txt`, and used from outside by the simulator. Whatever is not public inside it is still checked.
