@@ -118,7 +118,7 @@ calendar days were tested as date calculations only, never against a real calend
 
 | Check | This branch | Unchanged base |
 |---|---|---|
-| Rust library tests | 4,435 pass, 0 fail, 54 ignored | 4,417 pass, 0 fail, 54 ignored |
+| Rust library tests | 4,436 pass, 0 fail, 54 ignored | 4,417 pass, 0 fail, 54 ignored |
 | Rust integration tests | 21 pass, 0 fail, 7 ignored | 21 pass, 0 fail, 7 ignored |
 | ci-local --fast: frontend, worker, voice, python, desktop, agents, setup | 41 of 41 pass | 41 of 41 pass |
 | ci-local --fast: Rust compile checks and dead-code list | 4 of 4 fail | the same 4 fail |
@@ -127,6 +127,11 @@ The four Rust checks of `ci-local.mjs` are made for Windows: on Linux the code t
 `dev_tools/ocr_probe.rs` needs the Windows crate. The full list of unused code has 866 entries on Linux and is the same on both branches.
 The first push still failed the Windows job on GitHub: `day_bounds` in `agenda.rs` had become unused. `ci-local.mjs` shows only
 the end of that list, so the comparison here had missed it. The function is removed.
+
+The second push ran the Windows tests: 4,482 passed and 1 failed, and it was right. "Open windows settings", "open display
+settings" and "open taskbar settings" opened the settings of NEXUS instead of those of Windows. The pages of the Windows
+settings are recognised on Windows only, and the wordings test leaves them out on Linux, so nothing here had shown it. The
+page now wins, and a new test that runs on every system tries every page of the table in seven wordings.
 
 The full test run found two mistakes of this work that the sentence set had missed: "play bohemian rhapsody on spotify"
 searched for "play bohemian rhapsody" and forgot Spotify, and "check the latest branch of servx" listed all branches. Both
