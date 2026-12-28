@@ -1,0 +1,618 @@
+# Part of a set of 9,900 sentences written before anybody looked at the rules (docs/changes/300-wordings-in-bulk.md): of each
+# feature some that went wrong before the change. Names of people are made up. The last group only mentions a command.
+## agent_hook_command
+bhai how is claude doing
+Kiro status no
+arre how far is gemini
+## analyse_latest_pr
+Review the newest pull requests of attendance app
+have a look at the last pr in attendance app na
+## analyse_pr
+show pull requests 7 of portfolio
+take a look at pr 61 in windows
+Open pull request 12 in payment gateway.
+## analyse_repo
+mate go through the ecommerce site repository
+ok scan the portfolio repo
+one minute, analyze todo app repository fast.
+check the todo app repo
+do an analysis of the portfolio repo?
+look into the ecommerce site repository would ya
+## analyse_this_email
+Tell me what this mail says
+Is this mail important now
+Look at this email quickly
+give me the gist of this email
+First summarise this mail real quick
+## approve_pr
+give approval for pr 132 in nexus papers
+## brightness
+First less brightness okay
+raise the brightness by ten would ya
+Brightness decrease karo
+i want the screen less bright
+put brightness less.
+hey give me more brightness.
+more brightness
+Could you please keep the brightness more
+one more thing, put the brightness to half
+reduce the screen light
+put the bright ness on 30
+put the brightness to maximum no, please
+reduce the brightness of the scream.
+dim my scream
+hi, turn the brightness all the way up
+The screen is too bright na
+Decrease the display brightness for a second
+hello increase brightness.
+now increase the brightness of the screen
+Keep brightness 75 only right now
+cut down the brightness
+boost the britness
+Right, turn the brightness up
+one more thing, make the brightness full.
+## calendar_add
+Fix one meeting this afternoon at 5 pm with suresh.
+So can we schedule a mom's birthday dinner today at half past four
+so calendar mein badminton match daal do tonight at two thirty pm
+hello note mom's birthday dinner in my calendar on saturday at two thirty pm
+Schedule a dentist appointment on monday at 6 pm
+Keep a lunch with priya today evening at noon in my calendar
+do one thing, fix a meeting with lakshmi on monday at two thirty pm?
+keep badminton match in my calendar on monday at half past four
+Would you mind adding client call to my calendar on monday at 10:30 am?
+## calendar_agenda
+what's on my calendar this week please
+What do i have on on friday
+yaar what's my next meeting
+would you mind checking my calendar for on friday mate
+do i have anything next monday
+my calendar for next monday nexus
+do i have any meeting tonight
+arre yaar show my schedule for on monday
+Is there any meeting this week sir?
+how does my calender look on monday?
+am i free next monday na
+check if i am free tonight na.
+Am i busy today evening now
+Will you please give me on wednesday's schedule
+Read out my calendar for on friday.
+## close_app
+Excel should be closed
+i don't need tally anymore, close it na
+I want teams closed.
+close my spotify app
+shut telegram down na
+## coding_agent_task
+once you are free fix the login bug using antigravity
+could codex review the code in this project ji
+do one thing, tell cloud to clean up the database code
+cursor has to upgrade the dependencies please
+can ya start cursor and ask it to find why the app is slow
+can ya hand this to codex: fix the failing build?
+would you mind asking codex to upgrade the dependencies nexus
+Hey nexus i need gemini to review the code in this project
+do one thing, ask gemini to update the readme
+## directions
+how to go to india gate no
+one minute, how should i go to cubbon park.
+Whitefield how far
+One minute, way to connaught place.
+how is the traffic to secunderabad station bro?
+i have to reach lulu mall, give me the route
+listen, how much time will it take to bandra.
+Dude get me directions to phoenix mall no
+listen, I need to go to the office, show me the route
+Which is the best route to the airport no
+open the route to secunderabad station on google maps
+Tell me how to reach whitefield
+how is the traffic on the way to howrah bridge
+can I get directions to secunderabad station
+which way to marine drive
+do one thing, put direction to gachibowli
+one minute, how much time does it take to reach the office by bike
+## enter_ghost_control
+Boss would you mind turning on ghost mode
+go ghost
+Put ghost mode thanks.
+turn the ghost mode on
+I need the gost mode on
+Get gost mode running
+hey set ghost mode on quickly
+ghost mode shuru karo
+i want to start gost mode
+ghost mode on yaar.
+time for ghost mode
+go ahead and put ghost mode on
+on the ghost mode no.
+fire up ghost mode.
+## exit_ghost_control
+Disable gost mode
+kill ghost mode fast fast
+Wrap up gost mode
+Would you please get out from ghost mode
+come out from ghost mode
+deactivate gost mode
+ghost mode band karo.
+put gost mode off.
+i don't need ghost mode now.
+drop ghost mode
+## file_action
+if possible search for my salary slip file on my laptop
+move the salary slip file to the recycle bin.
+hey nexus do one thing, copy the rent agreement file to desktop.
+Move my exam timetable file to desktop.
+make a copy of the exam timetable file in desktop
+i need you to delete aadhaar card from the desktop itself
+copy my offer letter file to videos.
+Show me the exam timetable file for a second
+find the file called exam timetable.
+so do one thing, create a folder called client work
+copy the project report file to my pictures folders
+college naam ka folder banao immediately
+can you open my exam timetable file for me
+mate make one folder projects on the desktop.
+I want the offer letter file in documents yaar.
+change the name of the thesis file to notes would ya.
+where is my offer letter file bro?
+would you shift invoice to videos
+salary slip file ko music mein move karo fast fast
+please put project report in downloads folder
+find and open my exam timetable file
+Take the exam timetable file and put it in documents can you
+## file_undo
+put the file back where it was
+## list_branches
+Yaar what branches are there in nexus
+## list_prs
+check the prs in nexus
+bhai how many pull requests are open in ecommerce site.
+is there any pull request in weather app
+Okay any new pull requests in attendance app
+## list_releases
+what is the latest release of ecommerce site now?
+## list_workflow_runs
+check the build of payment gateway man
+## mail_digest
+uh I want a summary of my emails
+Yaar run through my inbox
+who emailed me today
+can we go through my emails please
+mail check karo
+one minute, did any mail come
+new mails
+what do my emails say
+um how many mails have come
+would you mind reading my emails sir
+what all males have come
+What emails have come today no
+I want to know my new mails yaar
+hello unread emails.
+One minute, go through my mails
+let me know my new mails
+One minute, did i get any emails
+anything in my male
+dude tell me my mails
+## media_next
+move to the next song da
+I don't want this songs, skip it.
+ok so put the next song
+## media_play_pause
+Boss let the music continue
+see, resume will you.
+Um hit pause
+Resume the song fast fast
+pause karo.
+would you mind pausing the music mate
+## media_previous
+previous gaana for a second
+I want the previous song now
+## media_stop
+Song band karo
+Hello turn off the music.
+stop the songs no, please.
+Kindly please turn the music off
+off the music
+## merge_pr
+get pull request ninety merged in todo app
+## open_app
+open up notepad thank you
+I need powerpoint up no.
+One minute, pop open task manager
+nexus get that anydesk open for me
+Be so kind as to open vlc yaar
+dude bring up firefox
+Bhai notion kholo
+is it possible to open telegram sir
+Will you open paint I have to see something?
+if possible pull up postman
+chrome, open it.
+how about opening anydesk ji
+Actually anydesk must be opened now.
+chrome i want.
+open excel software
+can i get edge
+Word I need to open
+Dude boot up visual studio code
+Activate notepad right away
+okay i want to see my pictures folder.
+hey nexus do one thing, go to word window.
+## open_github_dashboard
+uh any github issues for me
+any pull requests for me
+okay any notifications on github
+go to my get hub
+## places_search
+show me restaurants in jubilee hills for me.
+go ahead and find a bakery in bandra
+do one thing, find a salon near me?
+nexus tell me a good atm near me
+any gym is there nearby ji?
+find biryani place nearby mate
+find me one good medical shop nearby can you
+## play_music
+apna bana le song lagao
+put some diljit dosanjh songs immediately
+turn on some music
+start senorita song
+gaana bajao
+Listen, play my favourite songs
+how about some music
+start the songs again
+## screen_analysis
+what is written here on the scream
+do one thing, look at my screen?
+Meri screen check karo sir.
+sir observe my screen thank you
+do one thing, analyse my scream
+scream pe kya hai.
+describe what is on my scream.
+on the scream what is written
+do one thing, look at this
+listen, do you know what is on my screen
+nexus tell me what you see on my screen
+screen analysis please
+hello talk me through this screen
+screen analyse karo no?
+I don't understand this screen, explain it.
+see, see this screen and explain for me
+look at my scream.
+see, explain this page
+Summarise my scream.
+On my screen what is there.
+See my screen once and tell
+Do you see what is on my screen
+nexus this screen what is it
+summarise the page I am on if you can
+## search
+tell me if it will rain tomorrow morning
+weather today mate
+let me know the weather on sunday
+is it cold outside
+give me the weather update once
+how is the wether
+Can ya give me the weather in pune
+is it hot outside?
+check today's weather please.
+how hot is it in hyderabad?
+Weather forecast
+Okay I want to know the weather this evening
+temperature in pune
+will there be rain tomorrow morning
+How is the wether in mumbai
+um get me the weather for now
+check the temperature of ahmedabad sir
+would you mind checking if it will rain tomorrow morning nexus?
+whether forecast for this evening.
+in london is it raining bro
+what's the temperature outside bro
+is it good weather for a walk ji?
+hello what's the weather going to be like tonight.
+nexus, can you tell me the temperature
+## send_whatsapp_message
+mate send one whatsapp to my brother that the client has agreed
+rohan ko bolo the report is done
+nexus amit should know that i will call later, message him.
+reply to rohan that the train is delayed.
+send one message to my brother saying the client has agreed
+put one message to amit on whatsapp that i can't come today.
+Go ahead and put a message to ananya that the meeting is moved to four
+ok msg ananya that i am stuck in traffic.
+Hey write to neha gupta on whatsapp that please call me back.
+kindly shoot mom a message saying bring the charger
+hey on whatsapp send deepak i will call later.
+on whatsapp tell rohan that I will call later
+## start_dictation
+put it in dictation mode
+put dictation mode on only
+One minute, i will tell, you type.
+convert my speech to text
+listen and write it down.
+yaar can I dictate
+kick off dictation
+switch to dictation mode
+transcribe what i say quickly.
+Put on dictation
+bhai resume dictation
+hello would you mind taking dictation
+type for me what i say.
+diction please
+## stop_dictation
+dictation over
+off the dictation will you
+if possible stop voice typing
+wind up the dictation
+close dictation mode immediately
+dictation off
+enough typing
+stop typing now no?
+come out of dictations.
+Finish dictations
+## system_desktop_key
+Hi, clear the screen.
+kindly send this window to the left half man
+Nexus please put all windows down
+get rid of this win dough
+arre yaar this window band karo.
+Close my current window thank you.
+hey let me see my desktop
+nexus I want to see the desktop
+bhai do one thing, put this window left side
+Will you please make the window normal size
+I want this windows closed
+flip to the previous window for me
+Chuck this window on the right.
+restore this windows
+stick this window on the left.
+you please snap the window right
+## system_maximize_window
+do one thing, maximise this window please
+bhai full screen this window
+Okay this window should be full screen.
+expand the window to full screen
+## system_minimize_window
+boss minimize it
+this window minimize karo
+yaar would you mind minimising this window.
+## voice_reminders
+Give me remainder of the meeting at 9 am tomorrow.
+do one thing, remind me I have to pick up the kids at 6:30 pm
+also read out all the reminders.
+tomorrow at 8 am remind me about the interview.
+hello make sure I recharge my phone after two hours
+remind me about the electricity bill after two hours no ok?.
+Give me a nudge in the evening to submit the assignment
+right, tell me my reminders
+gimme a reminder at 9 am tomorrow to collect the parcel quickly.
+Set a remainder for the assignment in ten minutes
+do remind me to fill the attendance form tonight at 9 right away?
+uh remind me tonight at 9 that i need to fill the attendance form mate
+Bhai let me know at 6:30 pm to send the report
+Actually are there any reminders for me
+can we set a reminder at 6:30 pm for the medicine ji
+ok so schedule a reminder tomorrow morning to feed the dog
+uh reminder to join the standup at noon
+can I get a remainder at half past six to water the plants
+give me a reminder in the evening to buy milk sir
+um i need to go for a walk after 15 minutes, remind me
+i have the doctor appointment after two hours, remind me.
+arre how many reminders do I have
+set one reminder after half an hour to recharge my phone
+what is on my remainder list
+timer half an hour
+ring an alarm at six in the morning
+how much time is remaining
+i want an alarm at 6 am
+boss set a countdown for 25 minutes
+so put three minutes on the clock
+would you mind setting a timer for 90 seconds bro
+arre kill the timer.
+right, off the alarm.
+end the timer quickly
+What is the timer at ji
+sir alarm band karo.
+don't let me sleep past 7:15 am.
+begin a twelve minute countdown
+i am up, turn off the alarm no
+I need you to ping me after 20 minutes
+keep a 90 second timer
+make me get up at half past six sir.
+alright, snooze it fast
+check the timer mate
+how many minutes left in the timer
+I want you to remind me after 45 minutes
+keep alarm half past six.
+i am awake, stop the alarm
+## volume
+nexus please whack the volume up right now
+Mute karo would ya.
+dial down the volume
+actually volume should be less.
+Sound band karo once
+Arre yaar increase the volume little bit
+i want the volum higher
+put volume low
+put the volume less right now
+Do one thing, mute the laptop
+Get the volume down
+volume 35 karo
+soften the sound for me please
+my ears are paining, lower the volume.
+awaaz kam karo.
+Sound is not coming properly, increase it
+hey i want the sound back
+quickly volume little down.
+the sound is too low, raise it
+would you mind turning up the volume
+Cut down the volume for me please
+volume little more ok?
+would you mind turning down the volume ji?
+nexus make the laptop silent
+## watch_agent_task
+also remind me when cursor is done.
+After claude finishes inform me
+do one thing, track cursor
+dude notify me when codex is done
+let me know when antigravity is done na
+i want to know when kiro is done.
+right, when claude code is done let me know right away
+first tell me once claude code is done itself
+keep an eye on gemini and tell me when it finishes yaar
+keep a watch on claude code would ya
+once you are free tell me when antigravity is over
+listen, watch cursor.
+## whatsapp_chat
+I want to chat with deepak no
+open whatsapp and go to farhan.
+can you ayesha ka chat kholo
+open my conversation with suresh man
+See, go to my chat with suresh.
+## whatsapp_read
+what did manoj say on whatsapp no
+did anybody whatsapp me nexus?
+any message from kavya ji
+read out my unread whatsapp messages bro
+um what did suresh send
+listen, anything new on whatsapp.
+did arjun message me no
+## none
+Is github free yaar?
+what is the message of this book
+The pull request was rejected last week I think
+the trash was not collected today
+Karthik never replies to my messages
+zoya merged my pull request yesterday really
+hey nexus knowledge is power.
+Rohan told me that i will call later bro
+tell me a joke
+Okay i locked the door and left
+Listen how do i merge two pdf files.
+Our family whatsapp group is very noisy yaar
+when is the next iphone release
+Rohan never replies to my messages.
+yaar what happens if i merge without a review
+the email that arjun sent was funny no
+he trashed my idea in the meeting really
+The branch of the tree fell down yaar
+Don't close pull request 33
+how do i send money to aditya
+um the match had to be restarted
+So tell me about bangalore
+the lockdown was a hard time right
+Hey nexus kavya cancelled his plan
+the shop is clearing old stock right
+um who approved pull request 12
+Listen is that clear
+the merger of wipro and infosys is big news
+the merger of tcs and swiggy is big news actually
+should i merge pull request 45 or wait you know.
+why was pull request 208 closed really
+the flight got cancelled yesterday
+what is the difference between merge and rebase
+By the way why does my pc restart again and again
+I think whatsapp has a new feature for groups
+okay what is a ghost kitchen.
+you know i used cursor for the whole project.
+thank you for reminding me right
+the weather in mumbai was lovely last week
+my cousin told me to reduce the volume
+don't add anything to my calendar na.
+my umbrella broke yesterday na
+which laptop has the best screen
+hey nexus climate change is a serious problem
+how can I maximise my savings actually
+actually when did kiro come out
+the road to dubai is very bad
+I broke my window yesterday
+we should minimise plastic use right
+my neighbour broke the tv screen.
+honestly when was shape of you released
+Tell me a ghost story
+The alarm went off in the building
+see my wife broke the tv screen
+when was hitech city built na
+my cousin works at a police station no
+What is the brightness of the sun
+The desktop computer at my office is old I think
+it is about time we met no
+don't ask copilot to do anything
+my brother always reminds me to drink water
+my mother uses claude code at work
+don't open discord na
+bhai how can i maximise my savings
+why are meetings so boring.
+the deleted scenes were better than the movie.
+my phone was on mute the whole meeting.
+actually my phone was on mute the whole meeting
+bhai that sounds good to me
+listen what is a timer interrupt in embedded systems
+they shut down the shop
+the build quality is poor
+lower your expectations
+i deleted my childhood memories
+the calendar on the wall is old
+time flies
+has ravi grown taller
+the last song was sad
+is codex better than claude
+dictation was my worst subject
+the screen of my phone is cracked
+say sorry to your sister
+the volume of the box is ten litres
+screen time is bad for kids
+notify the police about the theft
+the file is on the table
+the team is loyal to rohan
+i am awake
+petrol is costly
+people remind me of home
+my teacher gave us dictation
+rain was heavy last week
+the restaurant near my house closed down
+paint the wall blue
+i remember my grandmother
+ghost mode was on yesterday
+let me know what you think
+the issue is money
+winter is the best season
+typing lessons are boring
+the mail man was late
+who made claude
+slack rope walking is hard
+my heart needs a restart
+he is in the word business
+the noise near the station is terrible
+he plays the violin
+they play cricket every sunday
+social distance was the rule
+i lost my keys near the gym
+i hate the traffic near the airport
+the start was slow
+the paper route paid well
+the writing is on the wall
+my trip to goa was fun
+he committed a crime
+how far have we come as a nation
+the journey to the top was hard
+a pull over in winter is nice
+the review of the film was bad
+the bus stop is far
+the atm near the gate ate my card
+clone wars is a series
+which way the wind blows
+the bus route was cancelled
+she likes ghost mode in the racing game
+she works in a hospital
+my father owns a petrol pump
+the release of the movie was delayed
+the shop around the corner sells old books
+the distance between us has grown
+the map of india hangs in class
+ask your mother
+he ran a long distance race
+the search went on for days
+the play button is green
+the flight to dubai was cancelled
+he opened a restaurant in pune
+commit to your goals
+the ghost mode in the game is fun
