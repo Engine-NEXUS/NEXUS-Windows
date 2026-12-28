@@ -540,7 +540,8 @@ impl GitHubExecutable for GitHubCommand {
             GitHubCommand::CreatePr { .. } => false,
             GitHubCommand::UpdateBranch { .. } => false,
             GitHubCommand::ListPrFiles { .. } => false,
-            GitHubCommand::CommentPr { .. } => false,
+            // Posted under the owner's name, and a slip in the spoken name can pick another project.
+            GitHubCommand::CommentPr { .. } => true,
             GitHubCommand::ListCollaborators { .. } => false,
             GitHubCommand::ListOrgMembers { .. } => false,
             GitHubCommand::ListOutsideCollaborators { .. } => false,
@@ -573,6 +574,10 @@ impl GitHubExecutable for GitHubCommand {
             GitHubCommand::ClosePr { repo, pr_number } => Some(format!(
                 "Are you sure you want to close PR #{} in {}? Say yes to confirm.",
                 pr_number, repo
+            )),
+            GitHubCommand::CommentPr { repo, pr_number, body } => Some(format!(
+                "Shall I comment \"{}\" on PR #{} in {}? Say yes to confirm.",
+                body, pr_number, repo
             )),
             GitHubCommand::RevertPr { repo, pr_number, .. } => Some(format!(
                 "Are you sure you want to revert PR #{} in {}? This will create a new PR that undoes the changes. Say yes to confirm.",
@@ -3009,14 +3014,18 @@ mod tests {
         assert!(!cmd.is_destructive());
     }
 
-    #[test]
-    fn test_comment_pr_is_not_destructive() {
-        let cmd = GitHubCommand::CommentPr {
-            repo: "owner/repo".into(),
-            pr_number: 1,
-            body: "Nice work".into(),
-        };
-        assert!(!cmd.is_destructive());
+    #[tokio::test]
+    async fn a_comment_is_read_back_and_waits_for_a_yes() {
+        *GITHUB_TOKEN.write().await = Some(CachedToken {
+            token: "not-a-real-token".into(),
+            expires_at: chrono::Utc::now().timestamp() as f64 + 3600.0,
+        });
+        let cmd = GitHubCommand::CommentPr { repo: "owner/repo".into(), pr_number: 5, body: "looks good to me".into() };
+        let result = execute_command("", "", &cmd, false).await;
+        clear_github_token().await;
+        let GitHubResult::NeedsConfirmation { prompt, command } = result else { panic!("posted without asking: {result:?}") };
+        assert_eq!(prompt, "Shall I comment \"looks good to me\" on PR #5 in owner/repo? Say yes to confirm.");
+        assert!(matches!(command, GitHubCommand::CommentPr { pr_number: 5, ref body, .. } if body == "looks good to me"));
     }
 
     #[test]
