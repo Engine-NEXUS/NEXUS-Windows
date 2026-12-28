@@ -84,6 +84,11 @@ pub(crate) fn parse_with(text: &str, active: bool) -> Option<Cmd> {
 }
 
 pub(crate) fn parse(text: &str) -> Option<Cmd> {
+    // "the left one", after "which one, sir?"
+    let asked = shown().as_ref().filter(|s| s.then.is_some() && Instant::now() < s.until).map(|s| s.targets.len());
+    if let Some(number) = asked.and_then(|n| crate::click_run::answer(text, n)) {
+        return Some(Cmd::Click { number });
+    }
     parse_with(text, active())
 }
 
@@ -159,6 +164,8 @@ pub(crate) fn layout(items: &[UiElement], width: i32, height: i32, scale: f64) -
 }
 
 struct Shown {
+    /// These numbers ask "which one?" for a spoken request (`click_run`): what to do with the one that is said.
+    then: Option<crate::click_target::Act>,
     window: isize,
     targets: Vec<UiElement>,
     until: Instant,
@@ -198,6 +205,36 @@ pub(crate) fn front() -> isize {
     }
 }
 
+/// Draws the numbers and takes them away when their time is over.
+async fn put_up<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: isize, badges: Vec<Badge>, targets: Vec<UiElement>, then: Option<crate::click_target::Act>) -> Result<(), String> {
+    if let Err(e) = crate::stage::stage_show(app.clone()).await {
+        tracing::warn!("numbers: the stage did not open: {e}");
+        return Err("I couldn't draw on the screen, sir.".into());
+    }
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    *shown() = Some(Shown { then, window, targets, until: Instant::now() + LIFETIME, id });
+    draw(app, &badges);
+    let later = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LIFETIME).await;
+        if shown().as_ref().is_some_and(|s| s.id == id) {
+            clear(&later);
+        }
+    });
+    Ok(())
+}
+
+/// Numbers on just these places, for "which one, sir?". Whether they could be drawn.
+pub(crate) async fn ask_which<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: isize, places: Vec<UiElement>, act: crate::click_target::Act) -> bool {
+    use tauri::Manager;
+    clear(app);
+    let (w, h) = crate::screen::primary_monitor_size().unwrap_or((1920, 1080));
+    let scale = app.get_webview_window("stage").and_then(|s| s.scale_factor().ok()).unwrap_or(1.0);
+    let (badges, targets) = layout(&places, w, h, scale);
+    // a number missing on one of them would hide the one that was meant
+    targets.len() == places.len() && put_up(app, window, badges, targets, Some(act)).await.is_ok()
+}
+
 async fn show<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     crate::needs_yes::get_ready(); // for the "click 12" that follows
     use tauri::Manager;
@@ -226,27 +263,19 @@ async fn show<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     if targets.is_empty() {
         return "I see nothing to click in this window, sir.".into();
     }
-    if let Err(e) = crate::stage::stage_show(app.clone()).await {
-        tracing::warn!("numbers: the stage did not open: {e}");
-        return "I couldn't draw on the screen, sir.".into();
-    }
-    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let count = targets.len();
-    *shown() = Some(Shown { window, targets, until: Instant::now() + LIFETIME, id });
-    draw(app, &badges);
-    let later = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(LIFETIME).await;
-        if shown().as_ref().is_some_and(|s| s.id == id) {
-            clear(&later);
-        }
-    });
+    if let Err(why) = put_up(app, window, badges, targets, None).await {
+        return why;
+    }
     tracing::info!("[NUMBERS] {count} of {} controls numbered in {} ms", items.len(), started.elapsed().as_millis());
     "Which number, sir?".into()
 }
 
 /// The press the owner said yes to: only if that window is still in front and that button is still there. Blocking.
 pub(crate) fn press_after_yes(name: &str, x: i32, y: i32, window: isize) -> String {
+    if let Some(line) = crate::click_run::after_yes(name, x, y, window) {
+        return line;
+    }
     let check = || match front() == window && window != 0 {
         true => Ok(()),
         false => Err("Another window came to the front, so I pressed nothing, sir.".to_string()),
@@ -273,6 +302,17 @@ async fn click<R: tauri::Runtime>(app: &tauri::AppHandle<R>, n: usize) -> String
     let target = if Instant::now() < list.until && n > 0 { list.targets.get(n - 1).cloned() } else { None };
     let Some(target) = target else { return "I don't see that number, sir. Say show numbers again.".into() };
     let window = list.window;
+    if let Some(act) = list.then {
+        let _armed = crate::ghost_guard::Armed::new();
+        return match tokio::task::spawn_blocking(move || crate::click_run::after_number(&act, &target, window)).await {
+            Ok(crate::click_run::Out::Say(line)) => line,
+            Ok(crate::click_run::Out::Confirm { what, question }) => {
+                crate::memcore::offer::set(crate::memcore::offer::Offer::Request { what }, true);
+                question
+            }
+            _ => "I couldn't click that, sir.".into(),
+        };
+    }
     match crate::needs_yes::press(&[target.name.as_str()], &[]) {
         crate::needs_yes::Press::Leave { .. } => return "That button sends or deletes something, so I leave it to you, sir.".into(),
         crate::needs_yes::Press::Ask { name, cost } if !crate::ghost::session_active() => {

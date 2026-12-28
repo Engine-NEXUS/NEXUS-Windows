@@ -1832,6 +1832,9 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
             }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
+                return Box::pin(run_click_target(app, slots.clone())).await;
+            }
             ParsedIntent::NluResult { intent, slots, .. } if intent == "system_click_element" || intent == "click_element" => {
                 let name = slots.get("name").and_then(|v| v.as_str())
                     .or_else(|| slots.get("element").and_then(|v| v.as_str()))
@@ -2361,6 +2364,9 @@ async fn process_transcript_inner<R: Runtime>(
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
+                return Box::pin(run_click_target(app, slots.clone())).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == "system_click_element" || intent == "click_element" => {
                 let name = slots.get("name").and_then(|v| v.as_str())
@@ -10906,6 +10912,41 @@ async fn run_screen_point<R: Runtime>(app: AppHandle<R>, slots: serde_json::Valu
     say_and_finish(&app, request_id, line)
 }
 
+/// "Click the blue button next to search", "tick the second box" (`click_run`). What neither the program nor the text on
+/// the screen names goes the older way, which may ask a picture model.
+async fn run_click_target<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
+    use crate::click_run::Out;
+    let Ok(request) = serde_json::from_value::<crate::click_target::Request>(slots) else {
+        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+        return say_and_finish(&app, request_id, "I didn't get that, sir.".into());
+    };
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let asked = request.clone();
+    let out = {
+        // Esc twice stops it, for as long as this runs
+        let _armed = crate::ghost_guard::Armed::new();
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || crate::click_run::carry_out(&app, &asked)).await.unwrap_or_else(|_| Out::Say("I couldn't do that, sir.".into()))
+    };
+    match out {
+        Out::Say(line) => say_and_finish(&app, request_id, line),
+        Out::Confirm { what, question } => {
+            clear_active_request(&request_id);
+            ask_first(&app, what, question)
+        }
+        Out::Which { act, question, window, places } => {
+            let drawn = crate::screen_numbers::ask_which(&app, window, places, act).await;
+            let line = if drawn { question } else { format!("{question} Tell me more about it, for example what is next to it.") };
+            say_and_finish(&app, request_id, line)
+        }
+        Out::NotFound if request.act == crate::click_target::Act::Press && !was_cancelled(&request_id) => {
+            clear_active_request(&request_id);
+            run_click_element(app, request.target).await
+        }
+        Out::NotFound => say_and_finish(&app, request_id, format!("I don't see {} in this window, sir.", request.target)),
+    }
+}
+
 /// "Forget those steps", "what steps do you remember" (`remembered_steps`). Local, no network.
 async fn run_remembered_steps<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
@@ -10927,7 +10968,7 @@ fn change_of(intent: &ParsedIntent, risk: crate::action_kernel::Risk) -> crate::
         // Restarting an app or typing is an action, whatever risk it has; looking something up is not.
         ParsedIntent::OpenApp { .. } | ParsedIntent::CloseApp { .. } | ParsedIntent::GhostAction { .. } | ParsedIntent::StartDictation => Change::Other,
         ParsedIntent::NluResult { intent, .. }
-            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element"].contains(&intent.as_str()) =>
+            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element", crate::click_target::LABEL].contains(&intent.as_str()) =>
         {
             Change::Other
         }

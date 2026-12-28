@@ -901,6 +901,10 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     if let Some(cmd) = crate::screen_point::parse(&text) {
         return Some(local_label(crate::screen_point::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
+    // "Click the blue button next to search", "tick the second box": a control in the window in front.
+    if let Some(cmd) = crate::click_target::parse(&crate::rephrase::bare(&text)) {
+        return Some(local_label(crate::click_target::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
+    }
     if let Some(cmd) = crate::remembered_steps::parse(&text) {
         return Some(local_label(crate::remembered_steps::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }

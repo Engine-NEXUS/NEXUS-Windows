@@ -240,6 +240,11 @@ fn color_word(w: &str) -> Option<Color> {
     COLORS.iter().find(|(n, _)| *n == w).map(|(_, c)| *c)
 }
 
+/// Does the request name a colour? Only then is a picture of the window taken.
+pub fn names_a_color(target: &str) -> bool {
+    target.split(' ').any(|w| color_word(w).is_some())
+}
+
 const ORDINALS: &[&str] = &["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
 
 /// The number a phrase begins with ("second reply", "3rd", "last but one", "very first"), and the rest.

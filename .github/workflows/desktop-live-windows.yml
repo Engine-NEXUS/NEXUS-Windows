@@ -93,6 +93,13 @@ jobs:
       - name: Read them
         working-directory: scripts/clicking-harness
         run: ./target/debug/harvest.exe programs.txt "$env:RUNNER_TEMP\windows"
+      # a cloud session can read the log of a job, not its files
+      - name: Print them
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\windows" | Where-Object { $_.Length -gt 600KB } | Remove-Item
+          tar -czf "$env:RUNNER_TEMP\windows.tgz" -C "$env:RUNNER_TEMP\windows" .
+          $all = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:RUNNER_TEMP\windows.tgz"))
+          for ($i = 0; $i -lt $all.Length; $i += 8000) { "DATA " + $all.Substring($i, [Math]::Min(8000, $all.Length - $i)) }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

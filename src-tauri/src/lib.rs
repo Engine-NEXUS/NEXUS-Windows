@@ -293,6 +293,13 @@ pub(crate) mod early_words;
 pub(crate) mod window_actions;
 pub(crate) mod screen_numbers;
 pub(crate) mod screen_point;
+pub(crate) mod control_tree;
+pub(crate) mod click_target;
+pub(crate) mod click_run;
+#[cfg(test)]
+mod click_wordings;
+#[cfg(target_os = "windows")]
+pub(crate) mod desktop_hands;
 pub(crate) mod remembered_steps;
 pub(crate) mod needs_yes;
 pub(crate) mod latency;
