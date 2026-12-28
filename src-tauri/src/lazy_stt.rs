@@ -99,6 +99,9 @@ pub(crate) fn stt_child_env() -> Vec<(String, String)> {
     vec![
         ("MOONSHINE_MODEL".to_string(), read_moonshine_model()),
         ("MOONSHINE_LANG".to_string(), "en".to_string()),
+        // The engine starts one thread per core by default, and they slow each other down: a short command took 1.9 s on
+        // 16 cores and 0.4 s on one, with the same words (docs/changes/286).
+        ("MOONSHINE_ORT_SINGLE_THREAD".to_string(), "1".to_string()),
     ]
 }
 
@@ -560,6 +563,19 @@ mod tests {
         assert!(!is_python_312(&places[0]), "a path that is gone is never taken");
         assert_eq!(managed_pythons(Some(gone), Some(&script), true).len(), 1, "a contributor copy never borrows another Python");
         assert_eq!(managed_pythons(None, None, false).len(), 0);
+    }
+
+    /// 2026-12-27: with a thread on each of 16 cores "power off the laptop" took 2 to 5 s to be heard.
+    #[test]
+    fn the_local_engine_runs_on_one_thread() {
+        let env: HashMap<String, String> = stt_child_env().into_iter().collect();
+        assert_eq!(env.get("MOONSHINE_ORT_SINGLE_THREAD").map(String::as_str), Some("1"));
+        for copy in [include_str!("../../server/stt_server.py"), include_str!("../resources/server/stt_server.py")] {
+            let set = copy.find("os.environ.setdefault(\"MOONSHINE_ORT_SINGLE_THREAD\", \"1\")").expect("set in both copies of the server");
+            assert!(set < copy.find("from moonshine_voice import").unwrap(), "before the engine is loaded");
+            // stt.rs keeps an idle connection for 90 s; a server that closes it earlier costs every command 300 ms
+            assert!(copy.contains("timeout_keep_alive=120"));
+        }
     }
 
     #[test]

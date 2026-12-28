@@ -351,7 +351,7 @@ pub(crate) async fn try_fill_slot<R: Runtime>(app: &AppHandle<R>, transcript: &s
 /// flow descriptions are sent; the reply is checked against the user's words before anything is used.
 async fn cloud_choose<R: Runtime>(app: &AppHandle<R>, transcript: &str) -> Option<(String, BTreeMap<String, String>)> {
     let keys = crate::router::read_provider_keys(app);
-    if keys.groq.is_empty() && keys.gemini.is_empty() && keys.cerebras.is_empty() {
+    if keys.none() {
         return None;
     }
     let client = crate::stt::shared_client();

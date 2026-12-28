@@ -1,14 +1,14 @@
 {
- "updated": "2026-12-26",
+ "updated": "2026-12-28",
  "features": [
   {
    "feature": "Wake word \"NEXUS\" (openWakeWord, own model)",
    "area": "Voice front end",
-   "stars": 2,
+   "stars": 3,
    "evidence": "live",
    "tests": 108,
-   "note": "First 1.5 h (12:24-13:55): 6 stage-1 candidates, all suppressed, 0 uncalled wakes; 4 were room talk the check heard ('but it is 10 months and then why'), 2 timed out at 0.78-0.79 and were refused because room talk was heard minutes earlier. Copilot key woke once with no double press. No spoken 'Nexus' calls in the log to measure recall; the mic went silent for ~8 min at 13:22 and NEXUS restarted at 13:32.",
-   "lastTested": "2026-12-18",
+   "note": "Three calls in the other runs were missed; computer voices, not the owner's",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -57,6 +57,30 @@
      "evidence": "live",
      "what": "Rebuilt the daily copy (06681cc7) with the wake fixes: 0.90 floor for unchecked calls, quiet room needs no room speech for 15 min, Copilot double press ignored, unheard lone calls no longer count as room noise, second call wakes while Groq is used up, local engine kept warm with 2.5 s to answer.",
      "saw": "First 1.5 h (12:24-13:55): 6 stage-1 candidates, all suppressed, 0 uncalled wakes; 4 were room talk the check heard ('but it is 10 months and then why'), 2 timed out at 0.78-0.79 and were refused because room talk was heard minutes earlier. Copilot key woke once with no double press. No spoken 'Nexus' calls in the log to measure recall; the mic went silent for ~8 min at 13:22 and NEXUS restarted at 13:32."
+    },
+    {
+     "date": "2026-12-27",
+     "from": 2,
+     "to": 2,
+     "evidence": "live",
+     "what": "Second check reads the whole word (silence added, second reading with later sound), quiet voices pass the first gate; in the test copy only (docs/changes/287)",
+     "saw": "Daily copy before the change: 1 of the owner's 10 calls woke. Test copy after: 9 of 10 computer-voice calls, 0 of 12 other words. Rating stays until the owner's voice is counted."
+    },
+    {
+     "date": "2026-12-27",
+     "from": 2,
+     "to": 3,
+     "evidence": "live",
+     "what": "both wake gates repaired (287); a call right after a command no longer hangs (288)",
+     "saw": "owner on the daily copy: woke on every call; test copy: 8 of 8 quick call-and-close rounds"
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3,
+     "to": 3,
+     "evidence": "live",
+     "what": "Repeated: 10 of 10 calls woke it, down to very quiet ones; 0 of 12 similar words",
+     "saw": "Three calls in the other runs were missed; computer voices, not the owner's"
     }
    ]
   },
@@ -109,11 +133,11 @@
   {
    "feature": "Local STT fallback (Moonshine)",
    "area": "Voice front end",
-   "stars": 2.5,
+   "stars": 3.5,
    "evidence": "live",
    "tests": 9,
-   "note": "33 of 33 words right, but 2.2 to 2.6 s per command warm: accurate on clean speech and too slow for the wake check. Clean synthetic speech is easier than your voice.",
-   "lastTested": "2026-12-06",
+   "note": "7 spoken commands, computer voice",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -130,6 +154,38 @@
      "evidence": "live",
      "what": "Ran the real local speech engine on six spoken commands made with a Windows voice.",
      "saw": "33 of 33 words right, but 2.2 to 2.6 s per command warm: accurate on clean speech and too slow for the wake check. Clean synthetic speech is easier than your voice."
+    },
+    {
+     "date": "2026-12-27",
+     "from": 2.5,
+     "to": 3,
+     "evidence": "live",
+     "what": "One thread instead of 16, and the connection stays open: a short command is heard in about 0.7 s instead of 2 to 5 s, same words (change 286). Still 29 percent wrong words on the owner's voice",
+     "saw": "Isolated full app: 8 of 8 spoken commands (computer voice) understood; owner recordings outside the app: 30 of 30 same words"
+    },
+    {
+     "date": "2026-12-27",
+     "from": 3,
+     "to": 3,
+     "evidence": "live",
+     "what": "Reads the command during the pause after it (change 292)",
+     "saw": "Four commands: words known about 0.2 s sooner, same words in 36 of 36 recordings; computer voice only"
+    },
+    {
+     "date": "2026-12-27",
+     "from": 3,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Reads the command while it is being spoken (change 293): words known 0.58 to 1.34 s after speech instead of 0.92 to 1.64 s before change 292",
+     "saw": "test copy, computer voice: close it 0.58/0.60/0.65 s, volume 0.77/0.79 s, corner 0.71/0.73 s, battery 1.10 to 1.34 s; same words in 36 of 36 recordings; the owner's own voice not tested"
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3.5,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Repeated: words known 0.41 to 0.62 s after speech (0.6 to 1.3 s the day before)",
+     "saw": "7 spoken commands, computer voice"
     }
    ]
   },
@@ -323,8 +379,8 @@
    "stars": 3.5,
    "evidence": "live",
    "tests": 200,
-   "note": "Said 'Nexus, stop' during a one-sentence answer: speech cut 0.88 s after your voice started (8 of 27 words heard). It only caught 'Nexus.', so it then answered 'Yes sir, I'm here' instead of just stopping. Earlier test failed, so one pass of one try; the long four-sentence case still goes to the sidebar.",
-   "lastTested": "2026-12-06",
+   "note": "test copy: 4.0 to 4.1 s instead of 17.5 s, 11 closes seen moving for 216 to 250 ms",
+   "lastTested": "2026-12-27",
    "history": [
     {
      "date": "2026-12-06",
@@ -357,6 +413,14 @@
      "evidence": "live",
      "what": "Interruption retest after the loudness and diagnostic changes (build e2b3d51e).",
      "saw": "Said 'Nexus, stop' during a one-sentence answer: speech cut 0.88 s after your voice started (8 of 27 words heard). It only caught 'Nexus.', so it then answered 'Yes sir, I'm here' instead of just stopping. Earlier test failed, so one pass of one try; the long four-sentence case still goes to the sidebar."
+    },
+    {
+     "date": "2026-12-27",
+     "from": 3.5,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "a silent call is answered after 4 s without the orb leaving (288); closing is visible (289)",
+     "saw": "test copy: 4.0 to 4.1 s instead of 17.5 s, 11 closes seen moving for 216 to 250 ms"
     }
    ]
   },
@@ -502,10 +566,10 @@
    "feature": "9Router (Cerebras > Groq > Gemini > Worker)",
    "area": "Understanding",
    "stars": 3,
-   "evidence": "tests",
+   "evidence": "live",
    "tests": 47,
-   "note": "47 automated tests pass. Not run live.",
-   "lastTested": "2026-12-06",
+   "note": "Test copy with a stand-in service: first words after 0.09 and 0.19 s, the free services took over after 2.7 s; no real paid service was tried",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -514,6 +578,14 @@
      "evidence": "tests",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "47 automated tests pass. Not run live."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3,
+     "to": 3,
+     "evidence": "live",
+     "what": "Any of 13 AI services can do the thinking (change 303); before, that choice in the settings did nothing",
+     "saw": "Test copy with a stand-in service: first words after 0.09 and 0.19 s, the free services took over after 2.7 s; no real paid service was tried"
     }
    ]
   },
@@ -523,8 +595,8 @@
    "stars": 3,
    "evidence": "live",
    "tests": 46,
-   "note": "0 of 7 were rescued by the normaliser; 7 unique real utterances, none understood afterwards.",
-   "lastTested": "2026-12-06",
+   "note": "4 of 4 requests with a question open, two mumbles asked again",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -541,6 +613,14 @@
      "evidence": "live",
      "what": "Replayed your real log of unrecognised commands through it.",
      "saw": "0 of 7 were rescued by the normaliser; 7 unique real utterances, none understood afterwards."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3,
+     "to": 3,
+     "evidence": "live",
+     "what": "Change 297: a request after an open question is carried out instead of 'was that a yes or a no?' (62 of 62 sentences, before 12); GitHub commands heard wrong are mended",
+     "saw": "4 of 4 requests with a question open, two mumbles asked again"
     }
    ]
   },
@@ -550,8 +630,8 @@
    "stars": 3.5,
    "evidence": "live",
    "tests": 41,
-   "note": "Entered and left twice. Mouse control itself was not tested.",
-   "lastTested": "2026-12-06",
+   "note": "test copy with a stand-in for the front window: replay of opening an app; clicks and shortcuts in a replay not tested",
+   "lastTested": "2026-12-27",
    "history": [
     {
      "date": "2026-12-06",
@@ -560,6 +640,14 @@
      "evidence": "live",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "Entered and left twice. Mouse control itself was not tested."
+    },
+    {
+     "date": "2026-12-27",
+     "from": 3.5,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Steps that worked are remembered and run again without a model; queued requests no longer nest (change 294)",
+     "saw": "test copy with a stand-in for the front window: replay of opening an app; clicks and shortcuts in a replay not tested"
     }
    ]
   },
@@ -657,9 +745,9 @@
    "area": "Desktop control",
    "stars": 4,
    "evidence": "live",
-   "tests": 101,
-   "note": "Created a folder, listed Downloads and undid it. The folder was gone afterwards.",
-   "lastTested": "2026-12-06",
+   "tests": 5,
+   "note": "26 of 26 right: asked, no pressed nothing, yes pressed exactly that button, a changed button or window pressed nothing. Not seen: other programs' windows, GitHub questions.",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -668,6 +756,22 @@
      "evidence": "live",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "Created a folder, listed Downloads and undid it. The folder was gone afterwards."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 4,
+     "to": 4,
+     "evidence": "live",
+     "what": "One place now rates every command (needs_yes, change 295): 40 of 40 risky requests are held, before 22; forgetting, blocking, cancelling several and new GitHub actions ask first; the record says asked, confirmed or declined.",
+     "saw": "Test copy: no kept it, yes and a spoken yes carried it out, planned presses on Subscribe and Leave without saving refused. Not seen: a question before a real button."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 4,
+     "to": 4,
+     "evidence": "live",
+     "what": "Questions before real buttons tried on the owner's screen (change 295), against a window whose buttons only count presses.",
+     "saw": "26 of 26 right: asked, no pressed nothing, yes pressed exactly that button, a changed button or window pressed nothing. Not seen: other programs' windows, GitHub questions."
     }
    ]
   },
@@ -766,11 +870,11 @@
   {
    "feature": "Window tiling + display off",
    "area": "Desktop control",
-   "stars": 2.5,
+   "stars": 3.5,
    "evidence": "live",
    "tests": 30,
-   "note": "No voice command: it only runs after agents finish. \"Tidy up\" gives generic Windows tips.",
-   "lastTested": "2026-12-06",
+   "note": "Every one right, voice after 0.06 to 0.08 s, 0.44 s when a program has to start",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -779,6 +883,22 @@
      "evidence": "live",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "No voice command: it only runs after agents finish. \"Tidy up\" gives generic Windows tips."
+    },
+    {
+     "date": "2026-12-27",
+     "from": 2.5,
+     "to": 3,
+     "evidence": "live",
+     "what": "Close it, close all windows, close the others, and corners, halves, thirds by voice (change 290)",
+     "saw": "Test copy, Character Map windows: every one of the sentences did the right thing, closing several asked first"
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "All window commands of change 290 repeated: close, open again, corner, undo, redo, close all, close the others",
+     "saw": "Every one right, voice after 0.06 to 0.08 s, 0.44 s when a program has to start"
     }
    ]
   },
@@ -1294,10 +1414,10 @@
    "feature": "GitHub commands (PRs, merge, review)",
    "area": "Integrations",
    "stars": 3,
-   "evidence": "tests",
+   "evidence": "live",
    "tests": 146,
-   "note": "146 automated tests pass. Not run live.",
-   "lastTested": "2026-12-06",
+   "note": "No command that changes GitHub was ever confirmed with yes",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -1306,6 +1426,14 @@
      "evidence": "tests",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "146 automated tests pass. Not run live."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3,
+     "to": 3,
+     "evidence": "live",
+     "what": "Live for the first time: list branches, releases and pull requests answered; approve and close asked and were cancelled by a spoken no",
+     "saw": "No command that changes GitHub was ever confirmed with yes"
     }
    ]
   },
@@ -1613,11 +1741,11 @@
   {
    "feature": "GitHub by voice without owner (repo, PR list, PR number search)",
    "area": "Integrations",
-   "stars": 2.5,
-   "evidence": "tests",
+   "stars": 3.5,
+   "evidence": "live",
    "tests": 23,
-   "note": "23 automated tests pass. Not run live.",
-   "lastTested": "2026-12-06",
+   "note": "Live with 134 real projects, reading only: number, name and no after 'Which one?', four misheard commands, find pr, unknown name refused",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -1626,6 +1754,22 @@
      "evidence": "tests",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "23 automated tests pass. Not run live."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 2.5,
+     "to": 3,
+     "evidence": "live",
+     "what": "Project names of several words are understood in every GitHub command (change 296).",
+     "saw": "Test copy: nexus win and nexus papers found in 7 of 7 commands, changes asked first, a spoken no cancelled. Not seen: a yes, the owner's own voice."
+    },
+    {
+     "date": "2026-12-28",
+     "from": 3,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Change 298: any user's projects (77,780 public names tested, 98 % right from text; 79 % of 62 unused accented recordings), all projects read instead of 300, 'Which one?' can be answered",
+     "saw": "Live with 134 real projects, reading only: number, name and no after 'Which one?', four misheard commands, find pr, unknown name refused"
     }
    ]
   },
@@ -1653,6 +1797,25 @@
      "evidence": "used",
      "what": "Corrected my own mistake: successes were never logged, so \"6 of 6 failed\" was wrong. Failures now log their whole cause and a success is logged.",
      "saw": "Real success rate not yet measured; deploy watchers still have no token."
+    }
+   ]
+  },
+  {
+   "feature": "Where is it: marks on the screen (point, circle, underline)",
+   "area": "Desktop control",
+   "stars": 4,
+   "evidence": "live",
+   "tests": 11,
+   "note": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s",
+   "lastTested": "2026-12-28",
+   "history": [
+    {
+     "date": "2026-12-28",
+     "from": null,
+     "to": 4,
+     "evidence": "live",
+     "what": "New (change 299): rings, circles, underlines and arrows on the control or text that was asked for; it never clicks",
+     "saw": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s"
     }
    ]
   }

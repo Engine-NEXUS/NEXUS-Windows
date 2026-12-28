@@ -24,7 +24,7 @@
       "max_gain": 15.0,
       "floor_gain": 1.0
     },
-    "dsp_spec_sha256": "9e11903bd888aada888d85a314814cd76f9d489a2da10efcae31b565816eae17"
+    "dsp_spec_sha256": "691f8ce6cc010ff2b580de395a61924c30955aef2f59cd57d15b377fe8a53280"
   },
   "models": [
     {

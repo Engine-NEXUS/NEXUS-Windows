@@ -324,6 +324,18 @@ fn quit_now(idle: bool, waited: std::time::Duration) -> bool {
     idle || waited >= QUIT_IDLE_WAIT
 }
 
+/// Is the owner being listened to or answered? A quit then would take the orb off the screen in one frame. The open
+/// microphone of Ghost mode does not count: it stays open for the whole session.
+fn in_a_turn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    use tauri::Manager;
+    crate::orchestrator::has_active_request()
+        || crate::turn_pending::is_pending()
+        || (crate::wakeword_oww::stt_capturing() && !crate::ghost::session_active())
+        || app
+            .try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>()
+            .is_some_and(|m| m.tts_playing.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 fn spawn_quit_watcher<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     let _ = std::thread::Builder::new().name("quit-for-update".into()).spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -331,8 +343,11 @@ fn spawn_quit_watcher<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
             continue;
         }
         let started = std::time::Instant::now();
-        while !quit_now(!crate::orchestrator::has_active_request(), started.elapsed()) {
+        // idle for a whole second: the orb of a turn that just ended has then left the screen by itself
+        let mut idle_checks = 0;
+        while !quit_now(idle_checks >= 4, started.elapsed()) {
             std::thread::sleep(std::time::Duration::from_millis(250));
+            idle_checks = if in_a_turn(&app) { 0 } else { idle_checks + 1 };
         }
         tracing::info!("webhook: quitting for an update (waited {} ms)", started.elapsed().as_millis());
         crate::volume::force_restore_volume();

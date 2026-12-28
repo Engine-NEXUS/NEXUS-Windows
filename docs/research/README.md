@@ -2,6 +2,11 @@
 
 All research documents organized by topic.
 
+## NEXUS and its rivals (2026-12-28)
+
+- [Stars out of 5](nexus-and-its-rivals-2026-12-28.md) — NEXUS before and now against Skydive, Benson, opensky, OpenUltron, three projects called Jarvis, and others.
+- [All test results](../testing/test-results-2026-12-28.md) — what was tested, with how much data, and what was not.
+
 ## Background tasks (2026-12-25)
 
 - [Overview](background-tasks-2026-12-25/README.md) — what Windows, Spotify and WhatsApp allow, who has done it, what does not work.

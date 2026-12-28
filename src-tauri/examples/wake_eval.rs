@@ -4,7 +4,7 @@
 //!       --manifest eval_set/manifest.jsonl --root eval_set \
 //!       [--threshold 0.68] [--kinds wake,negative,room] [--stage2] \
 //!       [--resources <dir containing oww/>] [--out wake_results.jsonl]
-//!       [--dsp legacy|aligned]    front-end chain (default legacy = shipped behaviour)
+//!       [--dsp legacy|aligned|quiet]    front-end chain (default legacy; the app runs quiet while a second check reads the words)
 //!       [--sweep 0.5,0.6,0.68,0.75]   also evaluate every clip at each threshold (for wake_calibrate.py)
 //!
 //!   cargo run --release --example wake_eval -- --selftest

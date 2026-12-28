@@ -25,6 +25,7 @@ Environment:
   MOONSHINE_MODEL  — model architecture name (default: medium_streaming)
                      Options: tiny_streaming, small_streaming, medium_streaming
   MOONSHINE_LANG   — language code (default: en)
+  MOONSHINE_ORT_SINGLE_THREAD — "1" (default here): one thread instead of one per core
 
 Models (CPU, ONNX Runtime):
   - tiny_streaming:   34M params,  12.00% WER, ~69ms on Linux x86
@@ -45,7 +46,7 @@ import array
 import asyncio
 import json
 
-from fastapi import FastAPI, UploadFile, File, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, UploadFile, File, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 log = logging.getLogger("NEXUS.stt")
@@ -57,6 +58,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 DEFAULT_MODEL = "medium_streaming"
 MODEL_ARCH_NAME = os.getenv("MOONSHINE_MODEL", DEFAULT_MODEL)
 LANGUAGE = os.getenv("MOONSHINE_LANG", "en")
+
+# One thread instead of one per core: on a 16-core laptop the threads slowed each other down (1.9 s instead of 0.4 s for a
+# short command, same words; docs/changes/286). NEXUS sets this too; this line is for a server started by hand.
+os.environ.setdefault("MOONSHINE_ORT_SINGLE_THREAD", "1")
 
 app = FastAPI(title="NEXUS STT (Moonshine)", version="0.3.0")
 
@@ -211,6 +216,60 @@ async def transcribe(audio: UploadFile = File(...)) -> JSONResponse:
     return JSONResponse({"text": text})
 
 
+# The command that is being spoken now: (turn, stream, samples received). One at a time, like the microphone.
+_heard: tuple[int, object, int] | None = None
+# The words need silence after them, or the last one is lost ("have left" came back as "have").
+_LISTEN_CLOSING = [0.0] * 8000
+
+
+def _forget_heard() -> None:
+    global _heard
+    if _heard is not None:
+        _heard[1].close()
+        _heard = None
+
+
+@app.post("/listen")
+async def listen(request: Request, turn: int, at: int, last: bool = False) -> JSONResponse:
+    """Read a command while it is still being spoken.
+
+    The body is the next piece of raw 16-bit LE mono PCM @ 16kHz; `at` is how many samples of this turn were sent
+    before it. The engine keeps what it has already worked out, so the piece that carries `last` only has the rest to
+    do, and its answer is {"text": ...} for the whole turn. 409: this turn is not known here (the engine was restarted,
+    a piece got lost); the caller then sends the whole recording to /transcribe.
+    """
+    global _heard
+    body = await request.body()
+    if len(body) % 2:
+        return JSONResponse({"error": "not 16-bit audio"}, status_code=400)
+    if at == 0:
+        _forget_heard()
+        stream_handle = _get_transcriber().create_stream(update_interval=1e9)  # reads only when told to, below
+        stream_handle.start()
+        _heard = (turn, stream_handle, 0)
+    if _heard is None or _heard[0] != turn or _heard[2] != at:
+        return JSONResponse({"error": "unknown turn"}, status_code=409)
+    stream_handle = _heard[1]
+    samples = [s / 32768.0 for s in array.array("h", body)]
+    started = time.monotonic()
+    try:
+        stream_handle.add_audio(samples, 16000)
+        if last:
+            stream_handle.add_audio(_LISTEN_CLOSING, 16000)
+        transcript = stream_handle.update_transcription(stream_handle._transcriber.MOONSHINE_FLAG_FORCE_UPDATE)
+    except Exception as e:
+        log.error("listen: failed: %s", e)
+        _forget_heard()
+        return JSONResponse({"error": str(e)}, status_code=500)
+    _heard = (turn, stream_handle, at + len(samples))
+    if not last:
+        return JSONResponse({"ok": True})
+    text = " ".join(line.text for line in transcript.lines).strip()
+    log.info("listen: %d samples, the last %d read in %.2fs", _heard[2], len(samples), time.monotonic() - started)
+    _forget_heard()
+    return JSONResponse({"text": text})
+
+
 @app.websocket("/stream")
 async def stream(websocket: WebSocket) -> None:
     """Live partial-transcript stream (plan Phase 4 — additive, best-effort).
@@ -362,4 +421,6 @@ if __name__ == "__main__":
         sys.exit(0)
     import uvicorn
     port = int(os.environ.get("NEXUS_STT_PORT", "39217"))
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    # NEXUS keeps its connection for 90 s. With the usual 5 s it was closed here first: the first try of nearly every command
+    # failed, and NEXUS slept 300 ms before the next one (docs/changes/286).
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=120)

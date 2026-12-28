@@ -901,6 +901,22 @@ pub fn pick_to_cancel(items: &[ReminderEvent], kind: &str, all: bool, text: &str
     }
 }
 
+/// How many a "cancel all" would take, and what they are called. `None` = it is not one, or an alarm rings (then it means
+/// "stop it", which never waits for an answer).
+pub(crate) fn would_cancel(cmd: &Cmd) -> Option<(usize, &'static str)> {
+    let Cmd::Cancel { kind, all: true, text } = cmd else { return None };
+    if kind != "timer" && kind != "reminder" && crate::alarm_ring::ringing() {
+        return None;
+    }
+    let items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
+    let n = match pick_to_cancel(&items, kind, true, text) {
+        Pick::Several(ids) => ids.len(),
+        Pick::One(_) => 1,
+        _ => 0,
+    };
+    Some((n, match kind.as_str() { "timer" => "timer", "alarm" => "alarm", _ => "reminder" }))
+}
+
 // ── state, files, firing ────────────────────────────────────────────────────
 
 static ITEMS: Mutex<Vec<ReminderEvent>> = Mutex::new(Vec::new());

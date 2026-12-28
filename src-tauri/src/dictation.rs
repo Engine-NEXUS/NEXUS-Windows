@@ -57,11 +57,17 @@ pub fn refusal(t: &Target) -> Option<String> {
 /// Terminals: a line break there runs the line, typed or pasted.
 const TERMINALS: &[&str] = &["windowsterminal", "cmd.exe", "powershell", "pwsh", "conhost", "wezterm", "alacritty", "mintty"];
 
+/// A window where Enter runs what stands there.
+pub(crate) fn is_terminal(process: &str) -> bool {
+    let p = process.to_lowercase();
+    TERMINALS.iter().any(|name| p.starts_with(name))
+}
+
 /// Heuristic: targets that take one line (Enter submits). Chat boxes, search/address fields and terminals.
 pub fn single_line_target(t: &Target) -> bool {
     let p = t.process.to_lowercase();
     let title = t.title.to_lowercase();
-    TERMINALS.iter().any(|name| p.starts_with(name))
+    is_terminal(&p)
         || p.contains("whatsapp")
         || p.contains("telegram")
         || p.contains("discord")

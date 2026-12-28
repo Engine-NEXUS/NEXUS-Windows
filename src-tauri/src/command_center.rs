@@ -796,7 +796,8 @@ pub(crate) async fn execute_step<R: Runtime>(
                 crate::github_cmd::GitHubResult::MergeConflict { message, .. } => {
                     StepOutcome::Done(mk(StepStatus::Failed, message.clone(), Some(message)))
                 }
-                crate::github_cmd::GitHubResult::Error { message, .. } => {
+                crate::github_cmd::GitHubResult::Error { message, .. }
+                | crate::github_cmd::GitHubResult::WhichProject { question: message, .. } => {
                     StepOutcome::Done(mk(StepStatus::Failed, message.clone(), Some(message)))
                 }
             }

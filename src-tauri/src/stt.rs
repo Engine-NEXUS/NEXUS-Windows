@@ -29,6 +29,25 @@ pub fn shared_client() -> &'static reqwest::Client {
     })
 }
 
+/// Run a request of `shared_client()` from an ordinary thread and wait for it, on the app's own runtime. The client keeps
+/// its connections open, and each one is driven by the runtime that opened it. With a private runtime per thread, a wake
+/// check got the connection of the command before it, whose runtime sleeps between commands: no answer until the time limit,
+/// and the call was refused (test copy 2026-12-27, both calls that followed a command).
+pub(crate) fn wait_for_request<F: std::future::Future>(work: F) -> F::Output {
+    tauri::async_runtime::block_on(work)
+}
+
+/// "Nexus, open Chrome" in one breath: the end of the name is in the recording, and the local engine writes it as the
+/// number of a list ("6. Open Chrome.", 5 of 24 on 2026-12-27). Nobody starts a command like that. Pure.
+pub(crate) fn without_list_number(text: &str) -> &str {
+    let t = text.trim_start();
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+    match t[digits..].strip_prefix(". ").map(str::trim_start) {
+        Some(rest) if (1..=2).contains(&digits) && rest.starts_with(char::is_alphabetic) => rest,
+        _ => text,
+    }
+}
+
 /// Non-blocking wake-time warmup for `shared_client()` (rate-limited by `router::WARM_MIN_GAP_MS`).
 /// Opens TLS to Groq on a background task while the user speaks so the first STT upload pays no handshake cost.
 pub fn prewarm<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -69,6 +88,7 @@ impl SttState {
 }
 
 const STT_URL: &str = "http://127.0.0.1:39217/transcribe";
+const LISTEN_URL: &str = "http://127.0.0.1:39217/listen";
 
 /// Turn-packet markers (approach A): which STT path ran + whether the
 /// hallucination filter rewrote the text. Written at every branch of
@@ -644,6 +664,58 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
     Ok(filtered)
 }
 
+/// Does a command go to the engine on this computer first right now? (Privacy mode, no cloud key, or the cloud refuses.)
+pub(crate) fn reads_locally<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    let deepgram = !crate::commands::read_api_key(app, "deepgram").is_empty() && !deepgram_refused(app);
+    let groq = !crate::commands::read_groq_api_key(app).is_empty() && !commands_refused(app);
+    choose_route(crate::commands::read_local_stt_only(app), deepgram, groq).first() == Some(&SttEngine::Local)
+}
+
+/// `early_words`: this computer's reading of a recording that may still go on. It ends in silence like the finished one.
+pub(crate) async fn read_early(samples: &[i16]) -> Result<String, String> {
+    local_raw(&with_closing_silence(samples), shared_client()).await
+}
+
+/// `early_words`: the next piece of a command that is still being spoken, for this computer's engine. `at`: how many
+/// samples of this turn it has already. The answer to the `last` piece is the whole text.
+pub(crate) async fn listen(turn: u64, at: usize, piece: &[i16], last: bool) -> Result<String, String> {
+    crate::lazy_stt::start_stt().map_err(|why| format!("the local speech engine cannot start: {why}"))?;
+    crate::lazy_stt::mark_stt_request();
+    let client = shared_client();
+    if at == 0 {
+        wait_for_local(client).await?;
+    }
+    let body: Vec<u8> = piece.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let resp = client
+        .post(format!("{LISTEN_URL}?turn={turn}&at={at}&last={last}"))
+        .timeout(std::time::Duration::from_secs(4))
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("the speech engine answered {}", resp.status()));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json["text"].as_str().unwrap_or("").trim().to_string())
+}
+
+/// Is there anything to read in this recording?
+pub(crate) fn worth_reading(samples: &[i16]) -> bool {
+    matches!(check_audio_pre_gate(samples), AudioPreGate::Pass)
+}
+
+/// The words of `early_words` go the way of every other local command: same filter, same notes for Settings.
+pub(crate) fn accept_early<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &str) -> String {
+    mark_path(if crate::commands::read_local_stt_only(app) { 4 } else { 2 });
+    heard_by("local");
+    note_weaker_engine(app);
+    let filtered = filter_transcript_counted(text);
+    mark_filtered(text, &filtered);
+    tracing::info!("stt: local transcript, read early: '{}'", loggable(&filtered));
+    filtered
+}
+
 /// The words as the speech engine wrote them, from the configured route (Deepgram, then Groq, then the local engine),
 /// with the engine's name. Nothing is judged here: each caller applies its own filter.
 async fn raw_transcript<R: tauri::Runtime>(
@@ -1111,7 +1183,7 @@ pub async fn transcribe_samples_verbose<R: tauri::Runtime>(
     }
 
     // Fallback: local sidecar returns plain text (no segment metadata).
-    match transcribe_local(samples, client).await {
+    match transcribe_local(&with_closing_silence(samples), client).await {
         // already filtered by `transcribe_local`
         Ok(text) => Ok((text, Vec::new())),
         Err(e) => {
@@ -1119,6 +1191,20 @@ pub async fn transcribe_samples_verbose<R: tauri::Runtime>(
             Err(e)
         }
     }
+}
+
+/// Silence added after a wake call before the local engine reads it: 0.5 s.
+const CLOSING_SILENCE: usize = 8_000;
+
+/// The local engine drops or guesses the last word when the sound stops right at its end, and a wake call IS its last word:
+/// the wake model fires while it is still being spoken. Measured 2026-12-27 on 29 computer-voice calls cut where the wake
+/// model fired: the name was read in 1 as sent before, in 27 with this silence. Real silence costs waiting; this does not.
+/// Pure.
+fn with_closing_silence(samples: &[i16]) -> Vec<i16> {
+    let mut out = Vec::with_capacity(samples.len() + CLOSING_SILENCE);
+    out.extend_from_slice(samples);
+    out.resize(samples.len() + CLOSING_SILENCE, 0);
+    out
 }
 
 /// Pure: would a transcription use the local sidecar? (privacy mode, or no
@@ -1785,6 +1871,18 @@ mod tests {
         let src = include_str!("stt.rs");
         let command_route = src.split("pub async fn transcribe_local(").nth(1).unwrap().split("async fn local_raw(").next().unwrap();
         assert!(command_route.contains("filter_transcript_counted(&text)"), "the command route filters local output");
+    }
+
+    /// The wake check's local reading must end in silence, or the engine loses the name (1 of 29 read).
+    #[test]
+    fn a_wake_call_ends_in_silence_for_the_local_engine() {
+        let out = super::with_closing_silence(&[7, -7, 7]);
+        assert_eq!((&out[..3], out.len()), (&[7i16, -7, 7][..], 3 + super::CLOSING_SILENCE));
+        assert!(out[3..].iter().all(|s| *s == 0));
+        assert!(super::CLOSING_SILENCE >= 16 * 400);
+        let src = include_str!("stt.rs").replace("\r\n", "\n");
+        let check = src.split("pub async fn transcribe_samples_verbose<").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(check.contains("transcribe_local(&with_closing_silence(samples), client)"), "the wake check uses it");
     }
 
     #[test]
@@ -2687,6 +2785,51 @@ mod tests {
         ] {
             assert_eq!(apply_hallucination_filter(junk), "", "'{junk}' must filter");
         }
+    }
+
+    #[test]
+    fn a_list_number_before_a_command_is_the_end_of_the_name() {
+        for (heard, command) in [
+            ("6. Open Chrome.", "Open Chrome."), ("10. What time is it?", "What time is it?"), (" 6. shut down the laptop", "shut down the laptop"),
+            ("6 30", "6 30"), ("10.", "10."), ("2.5 times 4", "2.5 times 4"), ("7. 30", "7. 30"), ("100. Go", "100. Go"), ("Open Chrome.", "Open Chrome."), ("", ""),
+        ] {
+            assert_eq!(super::without_list_number(heard), command, "{heard}");
+        }
+    }
+
+    /// Test copy, 2026-12-27: every wake check after a spoken command waited in vain for the speech engine. The connection it
+    /// was given belonged to the thread of the command, which was asleep.
+    #[test]
+    fn a_connection_of_a_waiting_thread_still_answers() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/health", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in server.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let (mut stream, mut buf) = (stream, [0u8; 2048]);
+                    while stream.read(&mut buf).is_ok_and(|n| n > 0) {
+                        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                    }
+                });
+            }
+        });
+        let client = reqwest::Client::new();
+        let ask = move |client: &reqwest::Client| {
+            super::wait_for_request(async { client.get(&url).timeout(std::time::Duration::from_secs(2)).send().await.unwrap().text().await.unwrap() })
+        };
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let (c, a) = (client.clone(), ask.clone());
+        let (first, answered) = std::sync::mpsc::channel();
+        let command = std::thread::spawn(move || {
+            first.send(a(&c)).unwrap();
+            let _ = wait.recv(); // the thread of the commands, waiting for the next one
+        });
+        assert_eq!(answered.recv().unwrap(), "ok");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(std::thread::spawn(move || ask(&client)).join().expect("the wake check gets its answer"), "ok");
+        done.send(()).unwrap();
+        command.join().unwrap();
     }
 
     fn normalized(s: &str) -> String {

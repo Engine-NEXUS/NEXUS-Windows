@@ -24,7 +24,7 @@ pub const EXACT: &[&str] = &["nexus"];
 /// doubled-letter spellings).
 pub const NEAR_WORDS: &[&str] = &[
     "lexus", "nexis", "nixus", "nixis", "nexas", "nexuss", "nekus", "lexis",
-    "nexat", "nexo", "nexos", "nex", "knex", "mexus", "mexis", "nexxus",
+    "nexat", "nexo", "nexos", "nex", "knex", "knexus", "mexus", "mexis", "nexxus",
     "nexes", "nixes",
 ];
 

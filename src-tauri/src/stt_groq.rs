@@ -54,13 +54,13 @@ pub const GROQ_COMMAND_MODEL: &str = GROQ_MODEL_LARGE;
 pub const NEXUS_VOCABULARY: &str = "Ghost mode. Ghost control. Exit ghost mode. \
 Open WhatsApp. Open Chrome. Open VS Code. Open Spotify. Open Discord. \
 Open Brave. Open YouTube. Open settings. Open architecture mapper. \
-Open my chat with Mummy in WhatsApp. Chat with Amma. \
-Analyse Servx. Analyse Zync. GitHub pull request. Merge pull request. \
+Open my chat with Mom in WhatsApp. \
+Analyse the project. GitHub pull request. Merge pull request. \
 List pull requests. Search for. Play pause. Next track. Previous track. \
 Memory audit. Forget everything. Take the mouse. Control my cursor. \
 Type this. Press enter. Click the button. \
 Ghostwriter. Take a letter. Order food. Send message. \
-Deepgram Groq Supabase Eesha Prem Lakshya Congi Shopkart NEXUS \
+Deepgram Groq Supabase NEXUS \
 Shut down my laptop. Restart my laptop. Lock my laptop. \
 Practice unattended shutdown. Allow unattended shutdown. Turn off unattended shutdown. \
 Hook up Antigravity. Hook up OpenCode. \
@@ -722,10 +722,9 @@ mod tests {
         // fails, trim terms — never raise the cap.
         let words = NEXUS_VOCABULARY.split_whitespace().count();
         assert!(words <= 140, "vocabulary too long: {words} words");
-        // Every entity the alias map rescues must be seeded upstream.
+        // Product words only: no names of people or of anybody's projects.
         for term in [
-            "servx", "zync", "eesha", "nexus", "github", "whatsapp",
-            "prem", "lakshya", "congi", "shopkart",
+            "nexus", "github", "whatsapp", "ghostwriter",
         ] {
             assert!(
                 NEXUS_VOCABULARY.to_lowercase().contains(term),
@@ -941,9 +940,11 @@ mod tests {
 
     #[test]
     fn test_command_vocabulary_is_generic_and_small() {
-        // No private names from the owner prompt.
-        for private in ["Servx", "Zync", "Eesha", "Prem", "Lakshya", "Congi", "Shopkart", "Supabase"] {
-            assert!(!COMMAND_VOCABULARY.contains(private), "{private}");
+        // No names of people or projects: inside a sentence only these well-known apps may have a capital letter.
+        for sentence in COMMAND_VOCABULARY.split('.') {
+            for word in sentence.split_whitespace().skip(1).filter(|w| w.starts_with(char::is_uppercase)) {
+                assert!(["Chrome", "WhatsApp", "Spotify"].contains(&word), "{word}");
+            }
         }
         // Whisper's prompt window is 224 tokens; stay far below (≈ 1.5 tokens/word).
         assert!(COMMAND_VOCABULARY.split_whitespace().count() * 2 < 224);

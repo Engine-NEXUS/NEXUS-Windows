@@ -33,6 +33,25 @@ pub(crate) fn init(app: tauri::AppHandle<tauri::Wry>) {
     imp::init(app)
 }
 
+/// A picture of `region` without NEXUS's own windows (BGRA), for reading the text in it.
+pub(crate) fn capture_without_nexus<R: tauri::Runtime>(app: &tauri::AppHandle<R>, region: crate::ghost_locate::Rect) -> Option<Vec<u8>> {
+    let hidden = crate::stage::set_capture_excluded(app, true);
+    if hidden {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let bgra = crate::screen::capture_bgra(region.x, region.y, region.w, region.h);
+    if hidden {
+        crate::stage::set_capture_excluded(app, false);
+    }
+    bgra
+}
+
+/// Where a picture model sees `label` (screen pixels): the local one if it is on, then the cloud one if `cloud`. A guess;
+/// it is shown, never clicked.
+pub(crate) fn point_by_picture(label: &str, region: crate::ghost_locate::Rect, bgra: Vec<u8>, cloud: bool) -> Option<(i32, i32)> {
+    imp::point_by_picture(label, region, bgra, cloud)
+}
+
 #[cfg(target_os = "windows")]
 mod imp {
     use super::*;
@@ -198,6 +217,21 @@ mod imp {
         located
             .map(|t| crate::live::commands::mouse::element_center(&t.el))
             .ok_or_else(|| "The vision model could not find it either.".into())
+    }
+
+    pub(super) fn point_by_picture(label: &str, r: Rect, bgra: Vec<u8>, cloud: bool) -> Option<(i32, i32)> {
+        if locate::label(label).is_err() {
+            return None;
+        }
+        let frame = Frame { region: crate::screen_context::Region { x: r.x, y: r.y, w: r.w, h: r.h }, bgra };
+        if let Ok(p) = AppHost.local_point(label, &frame) {
+            return Some(p);
+        }
+        if !cloud {
+            return None;
+        }
+        // The cloud model sees the whole screen; a point outside the window is not an answer.
+        vision_point(label).ok().filter(|p| r.near(*p, 0))
     }
 
     /// Is a small, named, clickable control under `p` whose name has nothing to do with `label`?
@@ -573,6 +607,9 @@ mod imp {
     use super::*;
     pub(super) fn fallback_click(_: &str, _: &AtomicBool) -> Result<(Route, Outcome, String), String> {
         Err("Looking at the screen for a control requires Windows.".into())
+    }
+    pub(super) fn point_by_picture(_: &str, _: crate::ghost_locate::Rect, _: Vec<u8>, _: bool) -> Option<(i32, i32)> {
+        None
     }
     pub(super) fn cancel() {}
     pub(super) fn init(_: tauri::AppHandle<tauri::Wry>) {}

@@ -239,6 +239,11 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
             }
             return None;
         }
+        // "list prs in docs": things of a GitHub project, never files
+        let github = ["pr", "prs", "pull", "branches", "releases", "workflows", "workflow", "collaborators"];
+        if object.split_whitespace().any(|w| github.contains(&w)) {
+            return None;
+        }
         return Some(ParsedIntent::FileAction { verb: "list".into(), object: strip_articles(&object), folder, dest: None });
     }
     // a file by its name, wherever it is (`rephrase`)

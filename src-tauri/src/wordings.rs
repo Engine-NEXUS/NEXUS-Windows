@@ -20,6 +20,9 @@ pub(crate) fn result(said: &str) -> (String, String) {
                 Some("minimize") => "window".to_string(),
                 _ => "fact".to_string(),
             },
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::window_actions::LABEL && slots["act"] == "place" => {
+                "window".to_string()
+            }
             ParsedIntent::NluResult { intent, .. } => intent.clone(),
             // tells when an agent is done and does nothing else: never to be mixed up with the plan that shuts down
             ParsedIntent::WatchThenPower { track_only: true, .. } => "only tells".to_string(),
@@ -90,8 +93,6 @@ fn every_wording_reaches_its_feature() {
     let wrong: Vec<String> = files
         .into_iter()
         .flat_map(groups)
-        // a page of the Windows settings is opened only on Windows ("check for windows updates"); the CI also runs on Linux
-        .filter(|(_, said)| cfg!(windows) || crate::windows_settings::spoken_request(said).is_none())
         .filter_map(|(wanted, said)| {
             let (got, _) = result(said);
             (!right(&wanted, &got)).then(|| format!("{said:?}: wanted {}, got {got}", wanted.join(" or ")))

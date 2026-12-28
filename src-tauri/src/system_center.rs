@@ -16,6 +16,10 @@ pub const ACTIONS: &[&str] = &[
     "system_maximize_window",
     "system_desktop_key",
     "system_laptop",
+    "system_window_action",
+    "system_screen_numbers",
+    "system_screen_point",
+    "system_remembered_steps",
     "system_inspect_window",
     "system_click_element",
 ];

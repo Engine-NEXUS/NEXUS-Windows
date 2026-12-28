@@ -1,11 +1,18 @@
 {
   "version": 1,
-  "doc": "Wake-word front-end (high-pass, gate, AGC) parameter sets. ONE source of truth: Rust (src/wake_dsp.rs, compiled in with include_str!) and scripts/train_local_wakeword.py both read this file. 'legacy' reproduces the runtime as shipped before B7 (uses the per-device acoustic_profile for gate, high-pass and a minimum gain). 'aligned' is exactly what the trainer feeds the classifier, so serving matches training. Switch with the wakeDspProfile setting; compare with wake_eval --dsp.",
+  "doc": "Wake-word front-end (high-pass, gate, AGC) parameter sets. ONE source of truth: Rust (src/wake_dsp.rs, compiled in with include_str!) and scripts/train_local_wakeword.py both read this file. 'legacy' reproduces the runtime as shipped before B7 (uses the per-device acoustic_profile for gate, high-pass and a minimum gain). 'aligned' is exactly what the trainer feeds the classifier, so serving matches training. Switch with the wakeDspProfile setting; compare with wake_eval --dsp. 'quiet' is the trainer's chain with a finer gate and more gain, so a quiet or distant voice is not cut away before the classifier sees it; it also lets more other words through, so the runtime uses it only while a second check reads the words (wake_dsp::profile_in_use, docs/changes/287).",
   "aligned": {
     "highpass_hz": 80.0,
     "silence_rms": 0.002,
     "target_rms": 0.03,
     "max_gain": 15.0,
+    "floor_gain": 1.0
+  },
+  "quiet": {
+    "highpass_hz": 80.0,
+    "silence_rms": 0.0007,
+    "target_rms": 0.03,
+    "max_gain": 20.0,
     "floor_gain": 1.0
   },
   "legacy": {
@@ -16,6 +23,14 @@
   "golden_agc_aligned": [
     [0.0005, 15.0],
     [0.002, 15.0],
+    [0.0025, 12.0],
+    [0.01, 3.0],
+    [0.03, 1.0],
+    [0.08, 1.0]
+  ],
+  "golden_agc_quiet": [
+    [0.0007, 20.0],
+    [0.0015, 20.0],
     [0.0025, 12.0],
     [0.01, 3.0],
     [0.03, 1.0],

@@ -1,0 +1,17 @@
+/* The name beside a mark (ScreenMarks.tsx). The marks themselves use the tour's drawing styles (tour.css). Clicks go through. */
+.screen-mark-label {
+  position: fixed;
+  max-width: 320px;
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 2px solid var(--ui-text-inverse);
+  background: var(--ui-text-primary);
+  color: var(--ui-text-inverse);
+  font: 600 14px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 99991;
+}

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { onCaptionLineUpdate } from "../audio/captionScheduler";
 import { onSpeechStageLine } from "../audio/speechStage";
 import { useAssistant } from "../store/assistant";
 import { speechPillSlot } from "./layoutSlots";
+import { CAPTION_LEAVE_MS, pillLeaves } from "./stageLeave";
 import {
   FINAL_LINGER_MS,
   formatFinalText,
@@ -26,7 +27,7 @@ interface OrbRect {
  * - On `stt:partial`: 5-word sliding window while the user is speaking.
  * - On `stt:transcript`: full final text (capped at ~12 words with leading ellipsis)
  *   kept visible until the reply starts or 4 s pass. Empty text hides immediately.
- * - Hides when the response caption or TTS starts, and on `orb:cancel`.
+ * - Hides when the response caption or TTS starts; when the orb closes (`orb:cancel`) it moves away with the orb.
  * - Shares the caption slot family (layoutSlots.ts), yielding to the response caption.
  */
 const PARTIAL_STALE_MS = 6000;
@@ -42,6 +43,11 @@ export function SpeechPill() {
   // How many leading characters of the live text the recogniser has confirmed; the rest is still a guess and is drawn dimmer.
   const [stableChars, setStableChars] = useState(Number.MAX_SAFE_INTEGER);
   const listening = useAssistant((s) => s.state === "listening");
+  const orbVisible = useAssistant((s) => s.visible);
+  // The owner closed this turn: nothing more of it is drawn, also while the microphone is still being let go.
+  const [closed, setClosed] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const lastDrawn = useRef<ReactNode>(null);
 
   const captionActive = useAssistant((s) => s.captionActive);
   const ttsActive = useAssistant((s) => s.ttsActive);
@@ -94,6 +100,8 @@ export function SpeechPill() {
       setIsFinal(false);
       setText("");
       setVisible(false);
+      setClosed(false);
+      setLeaving(false);
     }
   }, [listening]);
 
@@ -154,6 +162,7 @@ export function SpeechPill() {
         clearTimer();
         setText("");
         setVisible(false);
+        setClosed(true);
       });
     })();
 
@@ -209,53 +218,70 @@ export function SpeechPill() {
   }, [rect, text, visible]);
 
   // While you are talking and no words are available yet: three quiet dots, so it never looks stuck.
-  const showDots = Boolean(rect) && listening && !isReplying && !(visible && text.trim());
-  if (!showDots && (!rect || !visible || !text.trim() || isReplying)) {
-    return null;
-  }
+  const showDots = Boolean(rect) && listening && !closed && !isReplying && !(visible && text.trim());
+  const shown = showDots || Boolean(rect && visible && text.trim() && !isReplying);
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
+    const leaves = pillLeaves({ wasShown: wasShown.current, shown, replying: isReplying, closed: closed || !orbVisible });
+    wasShown.current = shown;
+    if (shown || isReplying) setLeaving(false);
+    else if (leaves) setLeaving(true);
+  }, [shown, isReplying, closed, orbVisible]);
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => setLeaving(false), CAPTION_LEAVE_MS);
+    return () => clearTimeout(t);
+  }, [leaving]);
+  if (!shown && !leaving) return null;
 
+  const drawPill = () => (
+    <div className="speech-pill" role="status" aria-live="polite">
+      <svg
+        className="speech-pill-mic"
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+        <line x1="12" y1="19" x2="12" y2="22" />
+      </svg>
+      {showDots ? (
+        <span className="speech-pill-dots" aria-label="Listening">
+          <i />
+          <i />
+          <i />
+        </span>
+      ) : (
+        <span className={`speech-pill-text ${isFinal ? "speech-pill-text--final" : ""}`}>
+          {isFinal ? (typed || text.slice(0, 1)) : (
+            <>
+              {(typed || text.slice(0, 1)).slice(0, stableChars)}
+              <span className="speech-pill-tail">{(typed || text.slice(0, 1)).slice(stableChars)}</span>
+            </>
+          )}
+        </span>
+      )}
+    </div>
+  );
+
+  const pill = shown ? drawPill() : lastDrawn.current;
+  lastDrawn.current = pill;
   return (
     <div
-      className="speech-pill-container"
+      className={`speech-pill-container ${shown ? "" : "stage-leaving"}`}
       ref={(el) => {
         pillRef.current = el;
         applyPosition(el);
       }}
     >
-      <div className="speech-pill" role="status" aria-live="polite">
-        <svg
-          className="speech-pill-mic"
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-          <line x1="12" y1="19" x2="12" y2="22" />
-        </svg>
-        {showDots ? (
-          <span className="speech-pill-dots" aria-label="Listening">
-            <i />
-            <i />
-            <i />
-          </span>
-        ) : (
-          <span className={`speech-pill-text ${isFinal ? "speech-pill-text--final" : ""}`}>
-            {isFinal ? (typed || text.slice(0, 1)) : (
-              <>
-                {(typed || text.slice(0, 1)).slice(0, stableChars)}
-                <span className="speech-pill-tail">{(typed || text.slice(0, 1)).slice(stableChars)}</span>
-              </>
-            )}
-          </span>
-        )}
-      </div>
+      {pill}
     </div>
   );
 }

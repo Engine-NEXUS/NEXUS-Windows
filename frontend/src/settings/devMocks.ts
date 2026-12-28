@@ -24,9 +24,9 @@ export function initBrowserDevMocks() {
     meetingModeAuto: true,
     suppressTtsInMeetings: true,
     localSttOnly: false,
-    serverUrl: "https://nexus-worker.chitkullakshya.workers.dev",
-    userId: "chitkullakshya",
-    deviceId: "CHITKUL-ZENBOOK",
+    serverUrl: "https://nexus-worker.example.workers.dev",
+    userId: "asharao",
+    deviceId: "ASHA-LAPTOP",
     ttsVoice: "en-GB-RyanNeural",
     speechRate: 1.15,
     ttsVolume: 75,
@@ -41,22 +41,36 @@ export function initBrowserDevMocks() {
     themeMode: "dark",
     visionProvider: "auto",
     visionRace: "sequential",
-    activeAiProvider: "gemini",
-    activeAiModel: "gemini-2.0-flash",
+    activeAiProvider: "auto",
   };
 
   const defaultApiKeys = [
-    { service: "groq", label: "Groq", has_key: true, masked: "gsk_••••••••••••3aF9", model: "llama-3.3-70b-versatile" },
-    { service: "gemini", label: "Google Gemini", has_key: true, masked: "AIza••••••••••••8bX2", model: "gemini-2.0-flash" },
-    { service: "openai", label: "OpenAI", has_key: false, masked: "", model: "gpt-4o" },
-    { service: "anthropic", label: "Anthropic Claude", has_key: false, masked: "", model: "claude-3-7-sonnet" },
-    { service: "deepseek", label: "DeepSeek", has_key: false, masked: "", model: "deepseek-chat" },
-    { service: "xai", label: "xAI (Grok)", has_key: false, masked: "", model: "grok-2" },
-    { service: "mistral", label: "Mistral AI", has_key: false, masked: "", model: "mistral-large-latest" },
-    { service: "openrouter", label: "OpenRouter", has_key: false, masked: "", model: "anthropic/claude-3.5-sonnet" },
-    { service: "cerebras", label: "Cerebras", has_key: false, masked: "", model: "llama-3.1-70b" },
-    { service: "ollama", label: "Ollama (Local LLM)", has_key: false, masked: "", model: "llama3:latest", baseUrl: "http://localhost:11434/v1" },
+    { service: "groq", label: "Groq", has_key: true, masked: "gsk_••••••••••••3aF9" },
+    { service: "gemini", label: "Google Gemini", has_key: true, masked: "AIza••••••••••••8bX2" },
   ];
+  // A few rows of src-tauri/src/thinker.rs, enough to look at the page in a browser.
+  const mockThinkers = (
+    [
+      ["groq", "Groq", "free", "Free and very fast. Also does the hearing.", "openai/gpt-oss-120b", "https://api.groq.com/openai/v1"],
+      ["gemini", "Google Gemini", "free", "Has a free plan. Also looks at the screen and at pictures.", "gemini-flash-lite-latest", "https://generativelanguage.googleapis.com/v1beta"],
+      ["anthropic", "Claude (Anthropic)", "paid", "Claude Haiku 5.5 is the cheapest Claude model.", "claude-haiku-5-5", "https://api.anthropic.com"],
+      ["zai", "GLM (Z.ai)", "open", "A Coding Plan key needs the address https://api.z.ai/api/coding/paas/v4", "glm-5.3-flash", "https://api.z.ai/api/paas/v4"],
+      ["ollama", "Ollama (this computer)", "own", "Free and private. Needs a model you downloaded.", "", "http://127.0.0.1:11434/v1"],
+      ["custom", "Another service", "own", "Any service that speaks OpenAI's chat format.", "", ""],
+    ] as const
+  ).map(([id, label, group, hint, model, base]) => ({
+    id, label, group, hint, keyUrl: "https://example.com", needsKey: group !== "own", model, defaultModel: model, baseUrl: base, defaultBaseUrl: base,
+  }));
+  let mockThinker = "auto";
+  const thinkerList = () => {
+    const keys = JSON.parse(localStorage.getItem(mockKeysStorageKey) ?? "null") ?? defaultApiKeys;
+    const services = mockThinkers.map((s) => {
+      const key = keys.find((k: any) => k.service === s.id);
+      const hasKey = Boolean(key?.has_key);
+      return { ...s, hasKey, masked: key?.masked ?? "", ready: Boolean(s.model && s.baseUrl && (hasKey || !s.needsKey)) };
+    });
+    return { active: mockThinker, services };
+  };
 
   const listeners = new Map<string, Set<(event: any) => void>>();
   let activityEnabled = true;
@@ -115,14 +129,14 @@ export function initBrowserDevMocks() {
       if (cmd === "google_get_accounts" || cmd === "google_list_accounts") {
         return [
           {
-            id: "chitkullakshya@gmail.com",
-            email: "chitkullakshya@gmail.com",
-            name: "Chitkul Lakshya",
+            id: "asha.rao@example.com",
+            email: "asha.rao@example.com",
+            name: "Asha Rao",
             picture: "",
             primary: true,
             is_primary: true,
             provider: "google",
-            handle: "chitkullakshya@gmail.com",
+            handle: "asha.rao@example.com",
             added_at_ms: Date.now() - 86400000 * 7,
             scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.events"],
           },
@@ -130,16 +144,16 @@ export function initBrowserDevMocks() {
       }
       if (cmd === "get_oauth_status") {
         return {
-          github: { connected: true, username: "chitkullakshya" },
+          github: { connected: true, username: "asharao" },
           google: { connected: true },
         };
       }
       if (cmd === "github_profile") {
         return {
-          login: "chitkullakshya",
-          name: "Chitkul Lakshya",
+          login: "asharao",
+          name: "Asha Rao",
           avatar_url: "https://avatars.githubusercontent.com/u/9919?v=4",
-          html_url: "https://github.com/chitkullakshya",
+          html_url: "https://github.com/asharao",
         };
       }
 
@@ -182,12 +196,25 @@ export function initBrowserDevMocks() {
         ];
       }
       if (cmd === "coderabbit_status") {
-        return { connected: true, region: "us", username: "chitkullakshya" };
+        return { connected: true, region: "us", username: "asharao" };
       }
 
       // Spotify Web API card (change 242): starts with the Client ID saved, not connected.
       if (cmd === "spotify_web_status") {
         return { client_id_set: true, connected: false, redirect_uri: "http://127.0.0.1:49153/callback" };
+      }
+
+      if (cmd === "thinker_list") return thinkerList();
+      if (cmd === "thinker_set") {
+        const row = mockThinkers.find((s) => s.id === args.service);
+        if (row && args.baseUrl && !/^https:|^http:\/\/(localhost|127\.0\.0\.1)/.test(args.baseUrl)) throw "The address must start with https://";
+        if (row) Object.assign(row, { model: args.model || (args.model === "" ? row.defaultModel : row.model), baseUrl: args.baseUrl || row.baseUrl });
+        if (args.active) mockThinker = args.service;
+        return thinkerList();
+      }
+      if (cmd === "thinker_models") return ["model-one", "model-two"];
+      if (cmd === "thinker_test") {
+        return args.service === "gemini" ? { ok: false, text: "It did not work: the service rejects the key.", ms: 210 } : { ok: true, text: "It answered in 0.6 s.", ms: 600 };
       }
 
       // API Keys (Refactored: Groq + Gemini core, AI Model Providers)
@@ -284,7 +311,7 @@ export function initBrowserDevMocks() {
             urgency: "high",
             reason: "Active repository PR status",
             ts_ms: Date.now() - 14400000,
-            account: "chitkullakshya@gmail.com",
+            account: "asha.rao@example.com",
           },
         ];
       }
@@ -317,7 +344,7 @@ export function initBrowserDevMocks() {
             enabled: true,
             mode: "ask",
             use_default_roots: true,
-            extra_roots: ["C:\\PROJECTS\\ULTRON", "C:\\Users\\Chitkul Lakshya\\Desktop"],
+            extra_roots: ["C:\\PROJECTS\\ULTRON", "C:\\Users\\Asha Rao\\Desktop"],
             protected_paths: ["C:\\Windows", "C:\\Program Files"],
             rules: [
               { effect: "allow", tool: "read", pattern: "*.ts, *.tsx, *.rs" },
@@ -329,7 +356,7 @@ export function initBrowserDevMocks() {
             audit_days: 30,
             agent_approval: "edit",
           },
-          roots: ["C:\\PROJECTS\\ULTRON", "C:\\Users\\Chitkul Lakshya\\Desktop"],
+          roots: ["C:\\PROJECTS\\ULTRON", "C:\\Users\\Asha Rao\\Desktop"],
         };
       }
       if (cmd === "actions_trash_list") {
@@ -394,7 +421,7 @@ export function initBrowserDevMocks() {
 
       // Identity & Health
       if (cmd === "get_identity_status") {
-        return { state: "approved", profileId: "nexus-apex", deviceName: "CHITKUL-ZENBOOK" };
+        return { state: "approved", profileId: "nexus-apex", deviceName: "ASHA-LAPTOP" };
       }
       if (cmd === "get_health_status") {
         return {
@@ -429,7 +456,7 @@ export function initBrowserDevMocks() {
             avatar: "✨",
             cloudId: "en-US-AvaNeural",
             kokoroVoice: "af_heart",
-            previewPhrase: "Hey Lakshya, I'm ready to review your latest PR or inspect the workspace.",
+            previewPhrase: "Hey Asha, I'm ready to review your latest PR or inspect the workspace.",
           },
           {
             key: "george",

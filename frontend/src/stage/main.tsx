@@ -16,6 +16,8 @@ import { HandOverlay } from "./HandOverlay";
 import { NotifyExpand } from "./NotifyExpand";
 import { BackgroundTaskChip } from "./BackgroundTaskChip";
 import { ReminderRoll } from "./ReminderRoll";
+import { NumberBadges } from "./NumberBadges";
+import { ScreenMarks } from "./ScreenMarks";
 import { CaptionLiveRegion } from "./CaptionLiveRegion";
 import { initThemeSync } from "../sidebar/theme";
 
@@ -377,6 +379,8 @@ function StageApp() {
         {guideLabel}
       </div>
       <SpatialAnnotationLayer />
+      <NumberBadges />
+      <ScreenMarks />
       <AnalyseWave />
       <TourOverlay />
       <HandOverlay />

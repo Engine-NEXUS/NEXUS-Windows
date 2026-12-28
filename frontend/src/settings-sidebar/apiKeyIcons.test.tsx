@@ -27,6 +27,11 @@ describe("ApiKeyIcons & ApiKeyIcon selector", () => {
     }
   });
 
+  it("names the services that only think", () => {
+    const names = { zai: "GLM (Z.ai)", meta: "Muse Spark (Meta)", xai: "xAI" };
+    for (const [id, name] of Object.entries(names)) expect(renderToString(<ApiKeyIcon service={id} />)).toContain(name);
+  });
+
   it("handles case insensitivity and symbols in service names", () => {
     const variants = ["Groq", "GROQ-API", "google_maps", "Google-Places", "gemini_api_key", "Cerebras-Cloud"];
     for (const v of variants) {

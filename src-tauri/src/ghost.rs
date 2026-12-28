@@ -1038,6 +1038,7 @@ mod tests {
         assert!(stop_requested(), "a drill is running: it is still observing the stop");
         drill_end();
         assert!(!stop_requested());
+        *SESSION.lock() = Session::Idle;
     }
 
     #[test]

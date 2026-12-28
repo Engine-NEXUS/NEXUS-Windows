@@ -2,7 +2,7 @@
 //! learned habits in `habits.rs`).
 //!
 //! File-based (no native deps): memory/ under app data dir.
-//!   core.json      — persistent key-value facts ("name" -> "Lakshya")
+//!   core.json      — persistent key-value facts ("name" -> "Meera")
 //!   profile.json   — who the user is / what they can do / need / prioritise
 //!   habits.json    — local usage counters (self-learning, no LLM)
 //!   episodes.jsonl — optional rolling 30-day log (`log_episode`; not wired to
@@ -1100,8 +1100,8 @@ mod tests {
                 "{t} must not become a nickname"
             );
         }
-        assert!(super::extract_learned_facts("call me Lakshya")
-            .contains(&("nickname".to_string(), "Lakshya".to_string())));
+        assert!(super::extract_learned_facts("call me Meera")
+            .contains(&("nickname".to_string(), "Meera".to_string())));
     }
 
     /// Live run 2026-12-26: "keep in mind that my locker number is 42" was stored as `my_locker_number`, "what is my locker
@@ -1199,8 +1199,8 @@ mod tests {
             assert_eq!(parse_remember(t), None, "{t}");
         }
         assert_eq!(
-            parse_remember("my name is Lakshya"),
-            Some(("name".to_string(), "Lakshya".to_string()))
+            parse_remember("my name is Meera"),
+            Some(("name".to_string(), "Meera".to_string()))
         );
         assert_eq!(
             parse_remember("my best friend name is Asha"),
@@ -1257,10 +1257,10 @@ mod tests {
         let d = tmpdir("corrupt");
         let dir = resolve_memory_dir(&d);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("core.json"), "{\"name\": \"Lakshya\", ").unwrap();
+        std::fs::write(dir.join("core.json"), "{\"name\": \"Meera\", ").unwrap();
         assert!(remember(&d, "city", "Delhi"));
         let backup = std::fs::read_to_string(dir.join("core.json.corrupt")).unwrap();
-        assert!(backup.contains("Lakshya"), "corrupt original must be preserved");
+        assert!(backup.contains("Meera"), "corrupt original must be preserved");
         assert!(!dir.join("core.json.tmp").exists(), "no temp file left behind");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1268,9 +1268,9 @@ mod tests {
     #[test]
     fn test_remember_recall_forget() {
         let d = tmpdir("rrf");
-        assert!(remember(&d, "name", "Lakshya"));
+        assert!(remember(&d, "name", "Meera"));
         let hits = recall(&d, "what is my name");
-        assert!(hits.iter().any(|(k, v)| k == "name" && v == "Lakshya"));
+        assert!(hits.iter().any(|(k, v)| k == "name" && v == "Meera"));
         assert!(forget(&d, "name"));
         assert!(recall(&d, "name").is_empty());
         let _ = std::fs::remove_dir_all(&d);
@@ -1416,17 +1416,17 @@ mod tests {
     #[test]
     fn test_profile_builder_merge_and_audit() {
         let d = tmpdir("profile");
-        assert!(remember(&d, "name", "Lakshya"));
+        assert!(remember(&d, "name", "Meera"));
         std::fs::write(d.join("contacts.json"), r#"{"Mom": "+9111", "Asha": "+9122"}"#).unwrap();
         let core = read_json(&resolve_memory_dir(&d).join("core.json"));
         let p = build_user_profile(&core, &["Mom".to_string(), "Asha".to_string()], Some("me@gmail.com"), None, true, Some("+9111"), None);
-        assert_eq!(p.name.as_deref(), Some("Lakshya"));
+        assert_eq!(p.name.as_deref(), Some("Meera"));
         assert_eq!(p.primary_email.as_deref(), Some("me@gmail.com"));
         assert!(p.voice_enrolled);
         assert_eq!(p.people.len(), 2);
         assert!(refresh_user_profile(&d, Some("me@gmail.com"), None, true));
         let summary = memory_audit_summary(&d);
-        assert!(summary.contains("Lakshya"), "{summary}");
+        assert!(summary.contains("Meera"), "{summary}");
         assert!(summary.contains("1 fact"), "{summary}");
         assert!(summary.contains("Mom"), "{summary}");
         let _ = std::fs::remove_dir_all(&d);
@@ -1457,21 +1457,21 @@ mod tests {
     fn test_seed_setup_identity_fills_gaps_only() {
         let d = tmpdir("seed");
         // Empty profile: fills name/email/avatar.
-        assert!(seed_setup_identity(&d, Some("Lakshya"), Some("me@gmail.com"), Some("http://pic")));
+        assert!(seed_setup_identity(&d, Some("Meera"), Some("me@gmail.com"), Some("http://pic")));
         let p = read_user_profile(&d).expect("profile written");
-        assert_eq!(p.name.as_deref(), Some("Lakshya"));
+        assert_eq!(p.name.as_deref(), Some("Meera"));
         assert_eq!(p.avatar.as_deref(), Some("http://pic"));
         // Second seed with different values: user-confirmed data wins.
         assert!(!seed_setup_identity(&d, Some("Someone"), Some("x@y.z"), None));
         let p = read_user_profile(&d).expect("profile kept");
-        assert_eq!(p.name.as_deref(), Some("Lakshya"));
+        assert_eq!(p.name.as_deref(), Some("Meera"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn test_profile_carries_phone_and_audit_speaks_it() {
         let d = tmpdir("phone");
-        assert!(remember(&d, "name", "Lakshya"));
+        assert!(remember(&d, "name", "Meera"));
         assert!(refresh_user_profile(&d, Some("me@gmail.com"), None, true));
         // No vault Google profile in tests → phone absent → silent.
         let summary = memory_audit_summary(&d);
@@ -1486,7 +1486,7 @@ mod tests {
         let names = read_contact_names(&d);
         assert_eq!(names.len(), 2);
         assert!(names.contains(&"Mom".to_string()));
-        assert!(remember(&d, "name", "Lakshya"));
+        assert!(remember(&d, "name", "Meera"));
         assert!(wipe_memory(&d) >= 1);
         assert!(read_user_profile(&d).is_none() || memory_audit_summary(&d).contains("don't remember"));
         let _ = std::fs::remove_dir_all(&d);

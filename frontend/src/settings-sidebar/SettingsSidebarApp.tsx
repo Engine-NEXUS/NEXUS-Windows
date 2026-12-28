@@ -244,7 +244,7 @@ const DEFAULT_SETTINGS: Settings = {
   sttCommandHints: false,
   sttLiveCaptions: false,
   wakeSeedOffsetMs: 0,
-  wakeDspProfile: "legacy",
+  wakeDspProfile: "auto",
   wakeVerifyMode: "",
   wakeVerifyHigh: 0.97,
   ghostStepTimeoutMs: 15000,

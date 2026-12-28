@@ -101,6 +101,48 @@ pub(crate) fn is_request(text: &str) -> bool {
     !for_me && ORDER.is_match(&words)
 }
 
+/// A yes/no question is open and this sentence is neither a yes nor a no: is it most likely a misheard answer ("dirt." for
+/// "yes"), so that NEXUS asks once more? A request of its own is handled at once instead. Until 2026-12-28 only the main
+/// grammar and a short list of first words counted as a request, so after a start "remember my shelf number is 7" was
+/// answered with "was that a yes or a no?" (docs/changes/297).
+pub(crate) fn is_unclear_answer(text: &str) -> bool {
+    // the first word of a question or an order, with something after it
+    const OPENS: &[&str] = &[
+        "what", "what's", "whats", "how", "how's", "why", "when", "where", "where's", "who", "who's", "whose", "which", "can", "could", "would",
+        "will", "is", "are", "am", "do", "does", "did", "should", "has", "any", "tell", "show", "open", "play", "search", "close", "stop",
+        "cancel", "explain", "describe", "define", "summarize", "summarise", "compare", "give", "find", "list", "read", "check", "set", "send",
+        "call", "remind", "remember", "forget", "note", "save", "turn", "take", "make", "run", "start", "launch", "switch", "let", "help",
+        "calculate", "convert", "count", "solve", "write", "draft", "create", "generate", "build", "add", "get", "look", "translate", "repeat",
+        "say", "ask", "analyse", "analyze", "review", "fix", "update", "change", "put", "pick", "choose", "bring", "go", "keep", "track",
+        "watch", "book", "order", "buy", "plan", "schedule", "teach", "learn", "talk", "recommend", "suggest", "brainstorm", "proofread",
+    ];
+    // words people put in front of a request
+    const BEFORE: &[&str] = &["actually", "first", "then", "well", "hey", "nexus", "also", "alright"];
+    if crate::intent_parser::parse_deterministic(text).is_some()
+        || crate::device_grounding::classify(text).is_some()
+        || classify(text) != Unmatched::Talk
+        || crate::memory::parse_remember(text).is_some()
+        || crate::rephrase::to_remember(text).is_some()
+        || crate::memcore::routines::is_about_a_routine(text)
+    {
+        return false;
+    }
+    let said = crate::typing_request::core_words(text);
+    let mut words: Vec<&str> = said.iter().map(String::as_str).collect();
+    while words.len() > 2 && BEFORE.contains(&words[0]) {
+        words.remove(0);
+    }
+    !match words.as_slice() {
+        // "have a nice day", "was a long day" are statements; "have i got mail", "was there a call" ask
+        ["have" | "was" | "were", "i" | "you" | "we" | "they" | "there" | "he" | "she" | "it" | "the" | "my", _, ..] => true,
+        ["i", "want" | "need", _, ..] | ["i'd" | "id", "like", _, ..] | ["i", "would", "like", _, ..] => true,
+        // "no, i meant the other one": not misheard, and more than an answer
+        ["no" | "not", _, _, _, ..] => true,
+        [first, _, ..] => OPENS.contains(first),
+        _ => false,
+    }
+}
+
 /// The question asked for `AskWatch`.
 pub(crate) fn watch_question(plan: &WatchPlan) -> String {
     let when = if plan.all || plan.agents.len() >= 2 { "have finished" } else { "has finished" };
@@ -110,6 +152,36 @@ pub(crate) fn watch_question(plan: &WatchPlan) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// While a question is open: a request is handled at once, a half-heard answer is asked again.
+    #[test]
+    fn a_request_is_not_taken_for_an_unclear_answer() {
+        // small talk without a question word or an order: asking once more is fine there
+        const NO_SIGN: &[&str] = &["release date of google glasses in india", "i am feeling bored"];
+        let mut wrong = Vec::new();
+        let mut counted = [0usize; 3];
+        for line in include_str!("../tests/fixtures/open_question.tsv").lines().filter(|l| !l.starts_with('#')) {
+            let (want, said) = line.split_once('\t').unwrap();
+            assert_eq!(crate::memcore::offer::classify(said), crate::memcore::offer::Reply::Other, "an answer already: {said}");
+            counted[usize::from(want == "unclear")] += 1;
+            if is_unclear_answer(said) != (want == "unclear") {
+                wrong.push(format!("{want}: {said}"));
+            }
+        }
+        // every sentence of the other collections that NEXUS has a feature for
+        for line in include_str!("../tests/fixtures/wordings/wordings.txt").lines().chain(include_str!("../tests/fixtures/wordings/unseen.txt").lines())
+            .chain(include_str!("../tests/fixtures/wordings/unseen-2.txt").lines()).scan(true, |on, l| {
+                if let Some(names) = l.strip_prefix("## ") { *on = !names.contains("none"); }
+                Some((*on, l))
+            }).filter(|(on, l)| *on && !NO_SIGN.contains(l) && !l.starts_with('#') && !l.trim().is_empty()).map(|(_, l)| l)
+        {
+            counted[2] += 1;
+            if crate::memcore::offer::classify(line) == crate::memcore::offer::Reply::Other && is_unclear_answer(line) {
+                wrong.push(format!("feature: {line}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong of {counted:?}:\n{}", wrong.len(), wrong.join("\n"));
+    }
 
     #[test]
     fn a_request_nobody_understood_is_never_explained() {

@@ -44,7 +44,7 @@
     "session_observer.rs": "82bb689c551e27e56253792982302b99ae825649815b3e319c9c2bdbab80995c",
     "watch_runner.rs": "fbc93e1c4e29ad0a0f3b727a81a39a0cc786b3767e589279f3c57238e3e90ff6",
     "agent_lifecycle_runtime.rs": "4979070873af2b6116a6a1c42c4f576ef8761063f16afe6806e0726b3d19ccfe",
-    "agent_hooks.rs": "6443070ecce336f3b2ba0657a5fc0d852bbc98be0c509fc1aa9ceaaeb2921191",
+    "agent_hooks.rs": "5217d6ff084069369b6cefbf49b00cfd444996b013a60ababffe926f336d34bf",
     "agent_link.rs": "ebd441cb5f5452c82e2f6416e482f2f79d75cb32a0f8e79f4324c4588cce7b96"
   }
 }

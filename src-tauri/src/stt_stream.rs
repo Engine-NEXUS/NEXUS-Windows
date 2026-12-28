@@ -1441,7 +1441,7 @@ mod tests {
     #[test]
     fn the_capture_hooks_exist_in_the_native_microphone_path() {
         let src = include_str!("wakeword_oww.rs");
-        let prod = src.split("#[cfg(test)]").next().unwrap();
+        let prod = src.split("\nmod tests").next().unwrap();
         for hook in ["crate::stt_stream::begin()", "crate::stt_stream::feed(", "crate::stt_stream::end()"] {
             assert!(prod.contains(hook), "wakeword_oww.rs must call {hook}");
         }

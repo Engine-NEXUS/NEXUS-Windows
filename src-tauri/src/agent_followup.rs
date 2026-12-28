@@ -690,10 +690,10 @@ pub fn pr_outcome(result: &GitHubResult) -> PrOutcome {
     }
 }
 
-/// Create the draft PR through `github_cmd::execute_command` (not destructive, so `confirmed` stays false).
+/// Create the draft PR through `github_cmd::execute_command` (`confirmed`: this runs only with the yes the owner gave to the plan, `followup_ok` in watch_runner.rs).
 pub async fn open_draft_pr(worker_url: &str, user_id: &str, steps: &Steps, repo: &str) -> PrOutcome {
     let cmd = pr_command(steps, repo);
-    let result = crate::github_cmd::execute_command(worker_url, user_id, &cmd, false).await;
+    let result = crate::github_cmd::execute_command(worker_url, user_id, &cmd, true).await;
     pr_outcome(&result)
 }
 

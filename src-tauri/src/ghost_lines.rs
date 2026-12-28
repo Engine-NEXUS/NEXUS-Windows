@@ -36,6 +36,23 @@ impl Line {
     pub fn acts(&self) -> bool {
         !matches!(self, Line::Wait { .. } | Line::Done { .. })
     }
+
+    /// The line as `parse_line` reads it back.
+    pub fn text(&self) -> String {
+        let q = |s: &str| {
+            let s = s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\t', "\\t");
+            format!("\"{s}\"")
+        };
+        match self {
+            Line::Click { name } => format!("click {}", q(name)),
+            Line::Press { action, arg: Some(n) } => format!("press {action} {n}"),
+            Line::Press { action, arg: None } => format!("press {action}"),
+            Line::Type { text } => format!("type {}", q(text)),
+            Line::Open { target } => format!("open {}", q(target)),
+            Line::Wait { ms } => format!("wait {ms}"),
+            Line::Done { summary } => format!("done {}", q(summary)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -377,6 +394,21 @@ mod tests {
         match parse_line(s) {
             Some(Parsed::Rejected { reason, .. }) => reason,
             other => panic!("{s:?} should be rejected, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_line_written_out_reads_back_the_same() {
+        for line in [
+            Line::Click { name: "Say \"hi\" (now)".into() },
+            Line::Press { action: "goto_tab_n".into(), arg: Some(3) },
+            Line::Press { action: "new_tab".into(), arg: None },
+            Line::Type { text: "C:\\new folder\n\ttwo; \"three\"".into() },
+            Line::Open { target: "Notepad".into() },
+            Line::Wait { ms: 300 },
+            Line::Done { summary: "Opened it".into() },
+        ] {
+            assert_eq!(parse_line(&line.text()), Some(Parsed::Line(line.clone())), "{}", line.text());
         }
     }
 

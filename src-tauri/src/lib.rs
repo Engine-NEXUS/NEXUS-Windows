@@ -77,6 +77,7 @@ mod spoken_names;
 mod agent_request;
 mod agent_task;
 mod unmatched;
+mod repo_names;
 mod rephrase;
 mod laptop;
 mod action_catalog;
@@ -188,6 +189,7 @@ pub mod github_cmd;
 pub(crate) mod github_data;
 pub(crate) mod live;
 pub(crate) mod router;
+pub(crate) mod thinker;
 pub(crate) mod mcp_client;
 mod coderabbit;
 pub(crate) mod auth_vault;
@@ -283,6 +285,12 @@ pub(crate) mod quiet;
 pub(crate) mod place_card;
 pub(crate) mod power_close;
 pub(crate) mod window_tile;
+pub(crate) mod early_words;
+pub(crate) mod window_actions;
+pub(crate) mod screen_numbers;
+pub(crate) mod screen_point;
+pub(crate) mod remembered_steps;
+pub(crate) mod needs_yes;
 pub(crate) mod latency;
 pub(crate) mod barge_stats;
 pub(crate) mod clause_stream;
@@ -1182,6 +1190,12 @@ pub fn run() {
                 crate::router::probe_provider_health(&handle).await;
             });
 
+            // The owner's project names, so the first GitHub command knows them. No-op without a GitHub connection.
+            tauri::async_runtime::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+                crate::github_repo_index::refresh_cache_if_stale().await;
+            });
+
             // Start STT idle monitor — kills the Python STT sidecar after 5 min
             // of inactivity to reclaim ~340 MB RAM.
             crate::lazy_stt::start_idle_monitor();
@@ -1565,6 +1579,10 @@ pub fn run() {
             api_keys::api_keys_list,
             api_keys::api_key_set,
             api_keys::api_key_test,
+            thinker::thinker_list,
+            thinker::thinker_set,
+            thinker::thinker_models,
+            thinker::thinker_test,
             api_keys::api_key_delete,
             api_keys::api_keys_count,
             github_profile::github_profile,

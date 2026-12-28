@@ -717,6 +717,7 @@ fn cap_ml_window_open(result: &mut crate::intent_parser::ParseResult) -> bool {
             && matches!(
                 intent.as_str(),
                 "system_click_element" | "system_minimize_window" | "system_maximize_window" | "system_desktop_key" | "system_laptop"
+                    | "system_window_action" | "system_screen_numbers" | "system_screen_point" | "system_remembered_steps"
             )
         {
             tracing::warn!(
@@ -1121,6 +1122,12 @@ async fn process_transcript_inner<R: Runtime>(
             {
                 return run_offer_reply(app, o, reply, &transcript).await;
             }
+            // "7 projects fit aws. Which one?": a number, a name or an owner picks; a bare "yes" asks again; "no" drops it.
+            Some(Offer::ProjectPick { then, choices })
+                if crate::repo_names::pick(&transcript, &choices).is_some() || reply != Reply::Other =>
+            {
+                return run_project_pick(app, then, choices, reply, &transcript).await;
+            }
             // "Replace", a new name, or "keep": anything else drops the question like any other offer.
             Some(o @ Offer::RememberConflict { .. })
                 if crate::memory::conflict_choice(&transcript) != crate::memory::ConflictChoice::Other =>
@@ -1143,12 +1150,12 @@ async fn process_transcript_inner<R: Runtime>(
             }
             _ => {
                 // A quiet "yes" heard as "dirt." must not lose the question and go to the cloud: ask once more.
-                if (crate::intent_parser::is_mumble(&transcript) || crate::intent_parser::is_stray_statement(&transcript))
-                    && offer::reask_once()
+                if crate::unmatched::is_unclear_answer(&transcript) && offer::reask_once()
                 {
                     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
                     let again = match offer::peek() {
                         Some(Offer::OpenAppPick { choices, spoken }) => format!("Sorry sir, which one? {}", offer::pick_question(&spoken, &choices)),
+                        Some(Offer::ProjectPick { then, .. }) => format!("Sorry sir. {}", then.question()),
                         _ => "Sorry sir, was that a yes or a no?".to_string(),
                     };
                     return say_and_finish(&app, request_id, again);
@@ -1192,6 +1199,20 @@ async fn process_transcript_inner<R: Runtime>(
         }
         None => transcript,
     };
+
+    // "Do it again", and "redo" after an undo of NEXUS's own: the earlier sentence, said once more.
+    match crate::window_actions::repeats(&transcript) {
+        Some(crate::window_actions::Repeat::Say(said)) => {
+            tracing::info!("orchestrator: once more: {said:?}");
+            rewritten = true;
+            transcript = said;
+        }
+        Some(crate::window_actions::Repeat::Nothing) => {
+            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+            return say_and_finish(&app, request_id, "There's nothing to do again yet, sir.".into());
+        }
+        None => {}
+    }
 
     // Administrator commands are claimed before general NLU or cloud routing.
     // This is a separate role from the ordinary wake-owner profile. This
@@ -1346,7 +1367,11 @@ async fn process_transcript_inner<R: Runtime>(
     // The full pipeline ensures that phrases trained in BERT-Mini or classified
     // by the Qwen brain are actually used for routing, not just observed.
     let parse_result = if crate::ghost::session_active() {
-        crate::ghost_center::parse(&transcript).map(|task| crate::intent_parser::ParseResult {
+        // What NEXUS did itself, and the numbers it drew, come first: "undo" and "click 2" mean something else to Ghost.
+        let own = crate::window_actions::parse(&transcript).is_some()
+            || crate::screen_numbers::parse(&transcript).is_some()
+            || crate::remembered_steps::parse(&transcript).is_some();
+        crate::ghost_center::parse(&transcript).filter(|_| !own).map(|task| crate::intent_parser::ParseResult {
             intent: ParsedIntent::GhostAction { task },
             confidence: 1.0,
             source: "deterministic-ghost-center".to_string(),
@@ -1355,6 +1380,13 @@ async fn process_transcript_inner<R: Runtime>(
         parse_deterministic(&transcript)
     };
 
+    // Steps that worked for this very request in this app run again without a model (`remembered_steps`).
+    if parse_result.is_none() && crate::ghost::session_active() && crate::ghost_planner::wants_planner(&transcript) {
+        if let Some(result) = Box::pin(replay_remembered_steps(&app, &transcript)).await {
+            return result;
+        }
+    }
+
     // Ghost planner (feature 250 P4, opt-in `ghostPlanner`): in a Ghost session, a desktop request no local rule
     // understood is planned by the cloud model as streamed action lines, each run as it arrives.
     if parse_result.is_none()
@@ -1362,7 +1394,7 @@ async fn process_transcript_inner<R: Runtime>(
         && crate::ghost_planner::wants_planner(&transcript)
         && app.path().app_data_dir().is_ok_and(|d| crate::memcore::flag(&d, "ghostPlanner", false))
     {
-        return run_ghost_planner(app, transcript).await;
+        return Box::pin(run_ghost_planner(app, transcript)).await;
     }
 
     // If deterministic missed:
@@ -1547,11 +1579,21 @@ async fn process_transcript_inner<R: Runtime>(
         crate::center::PolicyVerdict::Ready(spec) => spec,
     };
 
+    // What `needs_yes` rates as "ask first" and no command asks for itself. Ghost Mode obeys without this question.
+    let yes_first = match action_spec.confirmation {
+        crate::needs_yes::Need::Yes(_) if !crate::ghost::session_active() => {
+            crate::needs_yes::question(&intent, app.path().app_data_dir().ok().as_deref())
+        }
+        _ => None,
+    };
+
     // Action Kernel P0: every side-effecting turn leaves one audit line (file actions write their own,
     // richer lines). Local file only; the phrase never leaves the device.
     {
         let risk = action_spec.risk;
+        // a question writes its own lines
         if risk >= crate::action_kernel::Risk::Reversible
+            && yes_first.is_none()
             && !matches!(intent, ParsedIntent::FileAction { .. } | ParsedIntent::FileUndo)
         {
             if let Ok(dir) = app.path().app_data_dir() {
@@ -1579,6 +1621,28 @@ async fn process_transcript_inner<R: Runtime>(
         intent,
         center_name
     );
+
+    // For "undo that" and "do it again". Those two are not requests of their own; any request takes the numbers away.
+    let label = match &intent {
+        ParsedIntent::NluResult { intent, .. } => intent.as_str(),
+        _ => "",
+    };
+    if label != crate::screen_numbers::LABEL {
+        crate::screen_numbers::clear(&app);
+    }
+    if label != crate::screen_point::LABEL {
+        crate::screen_point::clear(&app);
+    }
+    let takes_back = matches!(intent, ParsedIntent::FileUndo)
+        || (label == crate::window_actions::LABEL
+            && matches!(&intent, ParsedIntent::NluResult { slots, .. } if matches!(slots["act"].as_str(), Some("undo" | "reopen"))));
+    if !takes_back && !matches!(intent, ParsedIntent::Unknown { .. }) {
+        crate::window_actions::note_request(&transcript, change_of(&intent, action_spec.risk));
+        if let ParsedIntent::OpenApp { target } = &intent {
+            let target = target.clone();
+            let _ = tokio::task::spawn_blocking(move || crate::window_actions::note_opening(&target)).await;
+        }
+    }
 
     // Accepted for routing — record as last turn for potential continuation.
     set_last_turn(transcript.clone(), String::new());
@@ -1672,6 +1736,10 @@ async fn process_transcript_inner<R: Runtime>(
         }
     }
 
+    if let Some((what, question)) = yes_first {
+        return ask_first(&app, what, question);
+    }
+
     // ─── Screen control (ordinal click / read-back / tab switch) ────
     // Executes inline (UIA grounding is local, ~50-500ms) with spoken
     // results. Nothing here touches the network.
@@ -1748,6 +1816,18 @@ async fn process_transcript_inner<R: Runtime>(
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::desktop_keys::LABEL => {
                 return run_desktop_key(app, slots).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::window_actions::LABEL => {
+                return run_window_action(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_numbers::LABEL => {
+                return run_screen_numbers(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_point::LABEL => {
+                return Box::pin(run_screen_point(app, slots.clone())).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::remembered_steps::LABEL => {
+                return Box::pin(run_remembered_steps(app, slots.clone())).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
@@ -1936,7 +2016,7 @@ async fn process_transcript_inner<R: Runtime>(
                 return run_watch_then_power(app, agent.clone(), kind.clone(), *require_clean, *deadline_mins, agents.clone(), *all, *track_only, *followup, false).await;
             }
             ParsedIntent::WatchPlanCommand { command } => {
-                return run_watch_plan_command(app, command.clone()).await;
+                return run_watch_plan_command(app, command.clone(), &transcript).await;
             }
             ParsedIntent::TimedPower { cmd } => {
                 return crate::power_timer::run(app, cmd.clone()).await;
@@ -2267,6 +2347,18 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::desktop_keys::LABEL => {
                 return run_desktop_key(app, slots).await;
             }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::window_actions::LABEL => {
+                return run_window_action(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_numbers::LABEL => {
+                return run_screen_numbers(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_point::LABEL => {
+                return Box::pin(run_screen_point(app, slots.clone())).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::remembered_steps::LABEL => {
+                return Box::pin(run_remembered_steps(app, slots.clone())).await;
+            }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
             }
@@ -2331,7 +2423,7 @@ async fn process_transcript_inner<R: Runtime>(
                 return run_watch_then_power(app, agent.clone(), kind.clone(), *require_clean, *deadline_mins, agents.clone(), *all, *track_only, *followup, false).await;
             }
             ParsedIntent::WatchPlanCommand { command } => {
-                return run_watch_plan_command(app, command.clone()).await;
+                return run_watch_plan_command(app, command.clone(), &transcript).await;
             }
             ParsedIntent::TimedPower { cmd } => {
                 return crate::power_timer::run(app, cmd.clone()).await;
@@ -2742,8 +2834,10 @@ async fn process_transcript_inner<R: Runtime>(
                                 match resolve_screen_repos(&names).await {
                                     ScreenRepo::One(o, r) => worker_transcript = format!("analyse {o}/{r}"),
                                     ScreenRepo::Many(name, owners) => {
-                                        let spoken_text = format!("I found {name} under {}, sir. Which one?", owners.join(" and "));
-                                        emit(&app, &OrchestratorEvent::Result { text: spoken_text, request_id: request_id.clone(), analysis: None, dialog_state: None });
+                                        let choices: Vec<String> = owners.iter().map(|o| format!("{o}/{name}")).collect();
+                                        let question = crate::github_repo_index::which_one(&name, &choices);
+                                        let then = crate::memcore::offer::ProjectThen::Sentence { question, sentence: "analyse {}".into() };
+                                        ask_which_project(&app, &request_id, then, choices);
                                         emit(&app, &OrchestratorEvent::Done { request_id: request_id.clone() });
                                         clear_active_request(&request_id);
                                         return Ok(ProcessResult { request_id, subsystem, handled_locally: true });
@@ -2829,28 +2923,18 @@ async fn process_transcript_inner<R: Runtime>(
                         }
                     }
                     crate::github_repo_index::Resolution::Many(v) => {
-                        let owners: Vec<&str> =
-                            v.iter().take(3).map(|e| e.owner.as_str()).collect();
-                        let owners_str = if owners.len() == 2 {
-                            format!("{} and {}", owners[0], owners[1])
-                        } else if owners.len() >= 3 {
-                            format!("{}, {}, and {}", owners[0], owners[1], owners[2])
-                        } else if !owners.is_empty() {
-                            owners[0].to_string()
-                        } else {
-                            "multiple owners".to_string()
-                        };
-                        let spoken_text =
-                            format!("I found {} under {}, sir. Which one?", repo, owners_str);
-                        emit(
-                            &app,
-                            &OrchestratorEvent::Result {
-                                text: spoken_text,
-                                request_id: request_id.clone(),
-                                analysis: None,
-                                dialog_state: None,
+                        let choices: Vec<String> = v.into_iter().map(|e| e.full_name).collect();
+                        let question = crate::github_repo_index::which_one(&repo, &choices);
+                        let sentence = match regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&repo))) {
+                            Ok(re) if !is_bare_repo_cmd && re.is_match(&worker_transcript) => re.replace(&worker_transcript, "{}").to_string(),
+                            _ => match &intent {
+                                ParsedIntent::AnalysePr { pr_number, .. } => format!("analyse pr {pr_number} in {{}}"),
+                                ParsedIntent::AnalyseLatestPr { .. } => "analyse the latest pr in {}".to_string(),
+                                _ => "analyse {}".to_string(),
                             },
-                        );
+                        };
+                        let then = crate::memcore::offer::ProjectThen::Sentence { question, sentence };
+                        ask_which_project(&app, &request_id, then, choices);
                         emit(
                             &app,
                             &OrchestratorEvent::Done {
@@ -3481,6 +3565,11 @@ async fn process_transcript_inner<R: Runtime>(
                         }
                     });
                 }
+                crate::github_cmd::GitHubResult::WhichProject { question, command, choices } => {
+                    let command = serde_json::to_value(command).unwrap_or(serde_json::Value::Null);
+                    let then = crate::memcore::offer::ProjectThen::Command { question: question.clone(), command };
+                    ask_which_project(&app, &request_id, then, choices.clone());
+                }
                 crate::github_cmd::GitHubResult::Error { message, .. } => {
                     // Report GitHub command failure to the brain monitor
                     #[cfg(feature = "admin-brain")]
@@ -4055,7 +4144,7 @@ pub(crate) async fn try_stream_answer<R: Runtime>(
         return StreamedTurn::NotStreamed;
     }
     let keys = crate::router::read_provider_keys(app);
-    if keys.groq.is_empty() && keys.gemini.is_empty() && keys.cerebras.is_empty() {
+    if keys.none() {
         return StreamedTurn::NotStreamed;
     }
     let transcript = crate::pii_filter::sanitize(transcript);
@@ -5126,6 +5215,9 @@ fn display_server_name(server: crate::mcp_client::McpServer) -> &'static str {
 /// log. A follow-up that starts its own drill nests sequentially; items
 /// it queues are picked up by the same loop.
 pub(crate) async fn drain_ghost_followups<R: Runtime>(app: &AppHandle<R>) {
+    // A queued step ends here too. The queue is worked off by the one that started it: nested, each step ran inside the
+    // one before it, and three of them overflowed the stack of a test build (change 294).
+    let Some(_draining) = Draining::start() else { return };
     // FIFO serial executor (Approach E): arrival order, one step at a
     // time, re-verified grounding, bounded. Cadence + watchdog come from
     // settings (D4/D7), read once per drain pass.
@@ -5207,6 +5299,23 @@ pub(crate) async fn drain_ghost_followups<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Held while the Ghost queue is being worked off; lets go also when the turn is dropped.
+struct Draining;
+
+static DRAINING: AtomicBool = AtomicBool::new(false);
+
+impl Draining {
+    fn start() -> Option<Self> {
+        (!DRAINING.swap(true, Ordering::SeqCst)).then_some(Draining)
+    }
+}
+
+impl Drop for Draining {
+    fn drop(&mut self) {
+        DRAINING.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Public wrapper for `dispatch_to_mcp` — used by command_center steps.
 pub(crate) async fn dispatch_to_mcp_pub<R: Runtime>(
     app: &AppHandle<R>,
@@ -5217,15 +5326,123 @@ pub(crate) async fn dispatch_to_mcp_pub<R: Runtime>(
     dispatch_to_mcp(app, intent, transcript, request_id).await
 }
 
+/// Ask, and hold what was asked for until the answer.
+fn ask_first<R: Runtime>(app: &AppHandle<R>, what: crate::needs_yes::Waiting, question: String) -> Result<ProcessResult, String> {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    note_decision(app, &what, "ask", &question);
+    crate::memcore::offer::set(crate::memcore::offer::Offer::Request { what }, true);
+    say_and_finish(app, request_id, question)
+}
+
+/// One line in the local record of actions.
+fn note_decision<R: Runtime>(app: &AppHandle<R>, what: &crate::needs_yes::Waiting, decision: &str, detail: &str) {
+    use crate::action_kernel::{audit, Origin};
+    let tool = match what {
+        crate::needs_yes::Waiting::Block { .. } => "block_contact",
+        crate::needs_yes::Waiting::Forget { .. } => "memory_forget",
+        crate::needs_yes::Waiting::CancelAll { .. } => "cancel_all",
+        crate::needs_yes::Waiting::Press { .. } => "press_button",
+    };
+    if let Ok(dir) = app.path().app_data_dir() {
+        let now = chrono::Utc::now().timestamp();
+        // "planned" + "ask" reads "Asked before …" on the Actions page
+        let outcome = if decision == "confirmed" { "dispatched" } else { "planned" };
+        audit::record(&dir, &audit::AuditEntry::new(now, "", tool, "destructive", Origin::UserVoice.as_str(), decision, outcome, detail));
+    }
+}
+
+/// The owner said yes to `what`.
+async fn run_project_pick<R: Runtime>(
+    app: AppHandle<R>,
+    then: crate::memcore::offer::ProjectThen,
+    choices: Vec<String>,
+    reply: crate::memcore::offer::Reply,
+    text: &str,
+) -> Result<ProcessResult, String> {
+    use crate::memcore::offer::{self, Offer, ProjectThen, Reply};
+    offer::clear();
+    let Some(project) = crate::repo_names::pick(text, &choices).map(|i| choices[i].clone()) else {
+        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+        if reply != Reply::Yes {
+            return say_and_finish(&app, request_id, "Understood, sir. I left it.".into());
+        }
+        let question = then.question().to_string();
+        offer::set(Offer::ProjectPick { then, choices }, true);
+        return say_and_finish(&app, request_id, question);
+    };
+    match then {
+        ProjectThen::Sentence { sentence, .. } => Box::pin(process_transcript(app, sentence.replace("{}", &project), None, None)).await,
+        ProjectThen::Command { command, .. } => {
+            let command: crate::github_cmd::GitHubCommand = serde_json::from_value(command).map_err(|e| e.to_string())?;
+            let command = serde_json::to_value(crate::github_cmd::with_resolved_repo(&command, project)).map_err(|e| e.to_string())?;
+            // the way every GitHub command goes: one that changes something is read back and waits for a yes
+            match orchestrator_github_execute(app.clone(), command, None).await {
+                Ok(_) => Ok(local_result(new_request_id(), Subsystem::GitHub)),
+                Err(why) => {
+                    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+                    say_and_finish(&app, request_id, format!("I couldn't do that, sir: {why}."))
+                }
+            }
+        }
+    }
+}
+
+/// Ask which project; the answer window is open while the question is spoken.
+fn ask_which_project<R: Runtime>(app: &AppHandle<R>, request_id: &str, then: crate::memcore::offer::ProjectThen, choices: Vec<String>) {
+    let text = then.question().to_string();
+    crate::memcore::offer::set(crate::memcore::offer::Offer::ProjectPick { then, choices }, true);
+    emit(app, &OrchestratorEvent::Result { text, request_id: request_id.to_string(), analysis: None, dialog_state: None });
+}
+
+async fn run_after_yes<R: Runtime>(app: AppHandle<R>, what: crate::needs_yes::Waiting) -> Result<ProcessResult, String> {
+    use crate::needs_yes::Waiting;
+    note_decision(&app, &what, "confirmed", "");
+    match what {
+        Waiting::Block { target, platform, days } => run_block_contact(app, target, platform, days).await,
+        Waiting::Forget { key } => run_memory_forget(app, key).await,
+        Waiting::CancelAll { cmd } => crate::voice_reminders::run(app, cmd).await,
+        Waiting::Press { name, x, y, window } => {
+            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+            let _armed = crate::ghost_guard::Armed::new();
+            let line = tokio::task::spawn_blocking(move || crate::screen_numbers::press_after_yes(&name, x, y, window))
+                .await
+                .unwrap_or_else(|_| "I couldn't press that, sir.".into());
+            say_and_finish(&app, request_id, line)
+        }
+    }
+}
+
 /// Click the Nth on-screen actionable (Windows UIA grounding).
 async fn run_screen_click<R: Runtime>(
     app: AppHandle<R>,
     ordinal: u32,
 ) -> Result<ProcessResult, String> {
+    #[cfg(target_os = "windows")]
+    let window = crate::screen_numbers::front();
+    #[cfg(target_os = "windows")]
+    crate::needs_yes::get_ready();
+    #[cfg(target_os = "windows")]
+    let els = crate::screen::list_actionables();
+    // The button that is checked is the button that is pressed.
+    #[cfg(target_os = "windows")]
+    if let Some(el) = crate::screen::pick_ordinal(&els, ordinal) {
+        use crate::needs_yes::Press;
+        let (x, y) = crate::live::commands::mouse::element_center(el);
+        match crate::needs_yes::press(&[el.name.as_str()], &crate::desktop_native::names_at(x, y)) {
+            Press::Leave { name } => {
+                let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+                return say_and_finish(&app, request_id, risky_click_refusal(&name));
+            }
+            Press::Ask { name, cost } if !crate::ghost::session_active() => {
+                let question = crate::needs_yes::press_question(&name, cost);
+                return ask_first(&app, crate::needs_yes::Waiting::Press { name, x, y, window }, question);
+            }
+            _ => {}
+        }
+    }
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     #[cfg(target_os = "windows")]
     {
-        let els = crate::screen::list_actionables();
         match crate::screen::pick_ordinal(&els, ordinal) {
             Some(el) => {
                 let name = el.name.clone();
@@ -6989,6 +7206,8 @@ async fn run_offer_reply<R: Runtime>(
             }
         }
         (Offer::OpenApp { .. }, _) => "Understood, sir. I won't open anything.".to_string(),
+        // answered by `run_project_pick`
+        (Offer::ProjectPick { .. }, _) => "Understood, sir. I left it.".to_string(),
         (Offer::OpenAppPick { choices, spoken }, _) => match offer::parse_pick(text, &choices).and_then(|i| choices.get(i).cloned()) {
             Some(display_name) => {
                 // The pick is the training signal: next time this phrase goes straight to that app.
@@ -7009,6 +7228,21 @@ async fn run_offer_reply<R: Runtime>(
         (Offer::FileConfirm, _) => {
             crate::action_kernel::pending::clear();
             "Understood, sir. I left everything as it was.".to_string()
+        }
+        (Offer::CloseWindows { windows }, Reply::Yes) => {
+            crate::window_actions::note_request("close all windows", crate::window_actions::Change::Other);
+            tokio::task::spawn_blocking(move || crate::window_actions::close_named(&windows))
+                .await
+                .unwrap_or_else(|_| "I couldn't close them, sir.".into())
+        }
+        (Offer::CloseWindows { .. }, _) => "Understood, sir. Everything stays open.".to_string(),
+        (Offer::Request { what }, Reply::Yes) => {
+            clear_active_request(&request_id);
+            return Box::pin(run_after_yes(app, what)).await;
+        }
+        (Offer::Request { what }, _) => {
+            note_decision(&app, &what, "declined", "");
+            crate::needs_yes::left_alone(&what)
         }
         (Offer::CodingAgent { prompt }, Reply::Yes) => {
             clear_active_request(&request_id);
@@ -8072,7 +8306,7 @@ fn block_supported(platform: &str) -> bool {
     matches!(platform, "instagram" | "all")
 }
 
-/// "Block Prem Sai for 5 days on Instagram / WhatsApp"
+/// "Block Ravi Kumar for 5 days on Instagram / WhatsApp"
 async fn run_block_contact<R: Runtime>(
     app: AppHandle<R>,
     target: String,
@@ -8132,7 +8366,7 @@ async fn run_block_contact<R: Runtime>(
     say_and_finish(&app, request_id, line)
 }
 
-/// "Unblock Prem Sai on Instagram / WhatsApp"
+/// "Unblock Ravi Kumar on Instagram / WhatsApp"
 async fn run_unblock_contact<R: Runtime>(
     app: AppHandle<R>,
     target: String,
@@ -8922,7 +9156,7 @@ async fn run_battery_guard_command<R: Runtime>(app: AppHandle<R>, command: Strin
 
 /// "Cancel the shutdown plan" / "what are you watching" / "make it sleep instead" / "just tell me" /
 /// "shut down even if it fails": edits or reports the one plan NEXUS is holding (doc 142, phase W1).
-async fn run_watch_plan_command<R: Runtime>(app: AppHandle<R>, command: String) -> Result<ProcessResult, String> {
+async fn run_watch_plan_command<R: Runtime>(app: AppHandle<R>, command: String, said: &str) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     use crate::power_plan::{PlanCommand, WatchPowerMode};
     let speech = match PlanCommand::from_str(&command) {
@@ -8943,6 +9177,24 @@ async fn run_watch_plan_command<R: Runtime>(app: AppHandle<R>, command: String) 
                     "I couldn't save that setting, sir, so nothing changed.".to_string()
                 }
             }
+        }
+        // "stop tracking Claude": the watch, and a plan that waits for an agent. A shutdown at a set time stays, and is named.
+        Some(PlanCommand::Cancel) if crate::agent_watch::is_about_tracking(said) => {
+            let named = crate::agent_watch::agent_named_in(said);
+            let stopped = crate::agent_watch::stop_desktop_watches(named.as_deref());
+            let mut line = Vec::new();
+            let agent_plan = crate::power_plan::current().is_some();
+            if !stopped.is_empty() || !agent_plan {
+                line.push(crate::agent_watch::stopped_tracking_line(&stopped, named.as_deref()));
+            }
+            if agent_plan {
+                line.push(crate::power_plan::run(&PlanCommand::Cancel, crate::watch_runner::read_mode(&app)));
+            }
+            if crate::power_timer::is_set() {
+                line.push(crate::power_timer::about_every_plan(&app, &PlanCommand::Status));
+            }
+            crate::watch_runner::ensure_running(app.clone());
+            line.join(" ")
         }
         Some(cmd) => {
             let said = crate::power_timer::about_every_plan(&app, &cmd);
@@ -9217,7 +9469,7 @@ async fn run_scan_internship_emails<R: Runtime>(app: AppHandle<R>) -> Result<Pro
     )
 }
 
-/// "Remind me to call Prem Sai in 30 minutes": the same universal reminder as every other spoken reminder.
+/// "Remind me to call Ravi Kumar in 30 minutes": the same universal reminder as every other spoken reminder.
 async fn run_create_voice_reminder<R: Runtime>(
     app: AppHandle<R>,
     task: String,
@@ -10584,7 +10836,14 @@ async fn run_focus_app<R: Runtime>(app: AppHandle<R>, target: String) -> Result<
 /// Minimize the foreground window. Local, instant, no network.
 async fn run_minimize_window<R: Runtime>(app: AppHandle<R>) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    let ok = tokio::task::spawn_blocking(crate::live::commands::window::minimize_foreground_window)
+    let ok = tokio::task::spawn_blocking(|| {
+        let front = crate::window_actions::front_window();
+        let ok = crate::live::commands::window::minimize_foreground_window();
+        if let (true, Some((hwnd, _))) = (ok, front) {
+            crate::window_actions::add_back(crate::window_actions::Back::Show { hwnd });
+        }
+        ok
+    })
         .await
         .unwrap_or(false);
     let reply = if ok { "Minimized, sir." } else { "Nothing to minimize, sir." };
@@ -10606,6 +10865,74 @@ async fn run_desktop_key<R: Runtime>(app: AppHandle<R>, slots: &serde_json::Valu
     Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
 }
 
+/// "Close it", "close everything", "undo that", "open it again" (`window_actions`). Local, no network.
+async fn run_window_action<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
+    use crate::window_actions::{run, Cmd, Reply};
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let Ok(cmd) = serde_json::from_value::<Cmd>(slots) else {
+        return say_and_finish(&app, request_id, "I didn't get that, sir.".into());
+    };
+    match tokio::task::spawn_blocking(move || run(&cmd)).await {
+        Ok(Reply::Say(line)) => say_and_finish(&app, request_id, line),
+        Ok(Reply::Ask { question, windows }) => {
+            crate::memcore::offer::set(crate::memcore::offer::Offer::CloseWindows { windows }, true);
+            say_and_finish(&app, request_id, question)
+        }
+        Err(_) => say_and_finish(&app, request_id, "I couldn't do that, sir.".into()),
+    }
+}
+
+/// "Show numbers", "click 12" (`screen_numbers`). Local, no network.
+async fn run_screen_numbers<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let line = match serde_json::from_value(slots) {
+        Ok(cmd) => crate::screen_numbers::run(&app, cmd).await,
+        Err(_) => "I didn't get that, sir.".to_string(),
+    };
+    say_and_finish(&app, request_id, line)
+}
+
+/// "Where is the save button", "circle the total" (`screen_point`). A picture model is asked only when neither a control
+/// nor text has that name.
+async fn run_screen_point<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let line = match serde_json::from_value(slots) {
+        Ok(cmd) => crate::screen_point::run(&app, cmd).await,
+        Err(_) => "I didn't get that, sir.".to_string(),
+    };
+    say_and_finish(&app, request_id, line)
+}
+
+/// "Forget those steps", "what steps do you remember" (`remembered_steps`). Local, no network.
+async fn run_remembered_steps<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let line = match serde_json::from_value(slots) {
+        Ok(cmd) => tokio::task::spawn_blocking(move || crate::remembered_steps::run(&dir, cmd))
+            .await
+            .unwrap_or_else(|_| "I couldn't do that, sir.".to_string()),
+        Err(_) => "I didn't get that, sir.".to_string(),
+    };
+    say_and_finish(&app, request_id, line)
+}
+
+/// What a request changes, for "undo that" (`window_actions`).
+fn change_of(intent: &ParsedIntent, risk: crate::action_kernel::Risk) -> crate::window_actions::Change {
+    use crate::window_actions::Change;
+    match intent {
+        ParsedIntent::FileAction { verb, .. } if verb != "list" => Change::File,
+        // Restarting an app or typing is an action, whatever risk it has; looking something up is not.
+        ParsedIntent::OpenApp { .. } | ParsedIntent::CloseApp { .. } | ParsedIntent::GhostAction { .. } | ParsedIntent::StartDictation => Change::Other,
+        ParsedIntent::NluResult { intent, .. }
+            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element"].contains(&intent.as_str()) =>
+        {
+            Change::Other
+        }
+        _ if risk >= crate::action_kernel::Risk::Reversible => Change::Other,
+        _ => Change::None,
+    }
+}
+
 /// Volume, brightness, or a fact about this laptop (`laptop`). Local, no network.
 async fn run_laptop<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
@@ -10618,7 +10945,14 @@ async fn run_laptop<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> 
 /// Maximize the foreground window. Local, instant, no network.
 async fn run_maximize_window<R: Runtime>(app: AppHandle<R>) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    let ok = tokio::task::spawn_blocking(crate::live::commands::window::maximize_foreground_window)
+    let ok = tokio::task::spawn_blocking(|| {
+        let front = crate::window_actions::front_window();
+        let ok = crate::live::commands::window::maximize_foreground_window();
+        if let (true, Some((hwnd, rect))) = (ok, front) {
+            crate::window_actions::add_back(crate::window_actions::Back::Placed { hwnd, rect });
+        }
+        ok
+    })
         .await
         .unwrap_or(false);
     let reply = if ok { "Maximized, sir." } else { "Nothing to maximize, sir." };
@@ -10672,6 +11006,8 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
         // Esc twice stops the glide and the click (ghost_guard), for as long as this runs.
         let _armed = crate::ghost_guard::Armed::new();
         let started = std::time::Instant::now();
+        let front_before = crate::screen_numbers::front();
+        crate::needs_yes::get_ready();
         let name_clone = name.clone();
         let resolved = tokio::task::spawn_blocking(move || {
             crate::live::commands::mouse::resolve_element(&name_clone)
@@ -10752,6 +11088,20 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
                     speak_line(&app, risky_click_refusal(&risky), &request_id);
                     clear_active_request(&request_id);
                     return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+                }
+                match crate::needs_yes::press(&[name.as_str(), el.name.as_str()], &[]) {
+                    crate::needs_yes::Press::Go => {}
+                    // Ghost Mode obeys without this question
+                    crate::needs_yes::Press::Ask { .. } if crate::ghost::session_active() => {}
+                    crate::needs_yes::Press::Leave { name } => {
+                        return say_and_finish(&app, request_id, risky_click_refusal(&name));
+                    }
+                    crate::needs_yes::Press::Ask { cost, .. } => {
+                        clear_active_request(&request_id);
+                        let question = crate::needs_yes::press_question(&el.name, cost);
+                        let what = crate::needs_yes::Waiting::Press { name: el.name, x: cx, y: cy, window: front_before };
+                        return ask_first(&app, what, question);
+                    }
                 }
                 let dispatch_at = std::time::Instant::now();
                 let clicked = tokio::task::spawn_blocking(move || {
@@ -11473,20 +11823,92 @@ async fn try_power_and_howto<R: Runtime>(
 
 /// Main Command Center -> GhostCenter -> keyboard/accessibility/cursor
 /// sub-centers. The active request and ownership gates remain centralized.
+/// The window a Ghost plan is for. Blocking.
+fn ghost_target() -> crate::screen_context::ScreenContext {
+    let (mw, mh) = crate::screen::primary_monitor_size().unwrap_or((1920, 1080));
+    #[allow(unused_mut)]
+    let mut target = crate::screen_context::collect_target_blocking(mw, mh);
+    #[cfg(debug_assertions)]
+    if let Some(app) = crate::debug_mic::front() {
+        target.app = app;
+        target.sensitive = false;
+    }
+    target
+}
+
+/// Run the steps that worked for this request in this app before. `None` when there are none, or when the first of them
+/// was refused before anything happened: the planner may then try. Steps that no longer fit are forgotten.
+async fn replay_remembered_steps<R: Runtime>(app: &AppHandle<R>, transcript: &str) -> Option<Result<ProcessResult, String>> {
+    let started = std::time::Instant::now();
+    let dir = app.path().app_data_dir().ok()?;
+    let (d, words) = (dir.clone(), transcript.to_string());
+    let (front, steps) = tokio::task::spawn_blocking(move || {
+        if !crate::remembered_steps::known(&d, &words) {
+            return None;
+        }
+        let target = ghost_target();
+        if target.sensitive {
+            return None;
+        }
+        let steps = crate::remembered_steps::recall(&d, &target.app, &target.window_title, &words)?;
+        Some((target.app, steps))
+    })
+    .await
+    .ok()??;
+    let (request_id, cancel) = install_new_request(Subsystem::LocalCommand);
+    let guard = crate::ghost::GhostDrillGuard::new();
+    let store_dir = Some(dir.clone());
+    let report = tokio::task::spawn_blocking(move || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for step in steps {
+            let _ = tx.send(step);
+        }
+        drop(tx);
+        crate::ghost_planner::execute(rx, &mut crate::ghost_planner::RealExec { cancel, store_dir }, started)
+    })
+    .await;
+    drop(guard);
+    let report = match report {
+        Ok(r) => r,
+        Err(e) => return Some(Err(e.to_string())),
+    };
+    let ran = report.actions.len();
+    tracing::info!("[STEPS] replayed {ran} step(s) without a model, end {:?}, {} ms", report.end, started.elapsed().as_millis());
+    let mut reply = crate::ghost_planner::spoken(&report);
+    if !matches!(report.end, crate::ghost_planner::End::Finished | crate::ghost_planner::End::Stopped) {
+        let (d, words) = (dir, transcript.to_string());
+        let _ = tokio::task::spawn_blocking(move || crate::remembered_steps::forget(&d, &front, &words)).await;
+        if ran == 0 {
+            clear_active_request(&request_id);
+            return None;
+        }
+        reply.push_str(" I've forgotten those old steps, sir.");
+    }
+    speak_line(app, reply, &request_id);
+    clear_active_request(&request_id);
+    Some(Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true }))
+}
+
 /// Plan a Ghost request with the cloud model and run each streamed line as it arrives (ghost_planner, feature 250 P4).
 async fn run_ghost_planner<R: Runtime>(app: AppHandle<R>, transcript: String) -> Result<ProcessResult, String> {
     use crate::ghost_lines::{Chunk, LineParser, StreamGuard};
     let started = std::time::Instant::now();
     let (request_id, cancel_flag) = install_new_request(Subsystem::LocalCommand);
     let keys = crate::router::read_provider_keys(&app);
-    if keys.groq.is_empty() && keys.gemini.is_empty() && keys.cerebras.is_empty() {
-        return say_and_finish(&app, request_id, "Planning that needs a Groq, Gemini or Cerebras key, sir.".into());
+    #[cfg(debug_assertions)]
+    let test_plan = crate::debug_mic::plan();
+    #[cfg(not(debug_assertions))]
+    let test_plan: Option<String> = None;
+    if test_plan.is_none() && keys.none() {
+        return say_and_finish(&app, request_id, "Planning that needs an AI key, sir. You can add one in Settings.".into());
     }
     let guard = crate::ghost::GhostDrillGuard::new();
-    let ctx = tokio::task::spawn_blocking(|| {
-        let (mw, mh) = crate::screen::primary_monitor_size().unwrap_or((1920, 1080));
-        let target = crate::screen_context::collect_target_blocking(mw, mh);
+    let store_dir = app.path().app_data_dir().ok();
+    let (hints_dir, words) = (store_dir.clone(), transcript.clone());
+    let ctx = tokio::task::spawn_blocking(move || {
+        let target = ghost_target();
         crate::ghost_planner::Context {
+            worked: hints_dir.map(|d| crate::remembered_steps::hints(&d, &target.app, &words)).unwrap_or_default(),
             app: target.app,
             title: target.window_title,
             controls: crate::ghost_planner::control_names(crate::screen::list_actionables().into_iter().map(|e| e.name)),
@@ -11502,7 +11924,7 @@ async fn run_ghost_planner<R: Runtime>(app: AppHandle<R>, transcript: String) ->
     let system = crate::ghost_planner::system_prompt();
     let prompt = crate::ghost_planner::user_prompt(&transcript, &ctx);
     let (line_tx, line_rx) = std::sync::mpsc::channel();
-    let store_dir = app.path().app_data_dir().ok();
+    let steps_dir = store_dir.clone();
     let exec_cancel = cancel_flag.clone();
     // The stream stops when the plan is over (the executor finished early), on a stop, or when it ends.
     let stream_stop = Arc::new(AtomicBool::new(false));
@@ -11517,6 +11939,10 @@ async fn run_ghost_planner<R: Runtime>(app: AppHandle<R>, transcript: String) ->
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
     let stream_flag = stream_stop.clone();
     let stream = tokio::spawn(async move {
+        if let Some(plan) = test_plan {
+            let _ = delta_tx.send(plan.clone());
+            return Some((crate::router::Provider::Groq, "test plan".to_string(), plan));
+        }
         crate::router::stream_raw(&system, &prompt, 300, &keys, &client, delta_tx, &stream_flag).await
     });
     let mut stream_guard = StreamGuard::default();
@@ -11544,6 +11970,15 @@ async fn run_ghost_planner<R: Runtime>(app: AppHandle<R>, transcript: String) ->
     let streamed = stream.await.ok().flatten();
     let report = executor.await.map_err(|e| e.to_string())?;
     drop(guard);
+    let report = match steps_dir {
+        Some(dir) => tokio::task::spawn_blocking(move || {
+            crate::remembered_steps::remember(&dir, &ctx.app, &ctx.title, &transcript, &report);
+            report
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+        None => report,
+    };
     crate::ghost_timing::log(
         "ghost_plan",
         serde_json::json!({
@@ -11662,6 +12097,8 @@ fn may_answer_offer(
                 | Offer::PlanFollowUp
                 | Offer::HookSetup { .. }
                 | Offer::FileConfirm
+                | Offer::CloseWindows { .. }
+                | Offer::Request { .. }
                 | Offer::OpenApp { .. }
                 | Offer::OpenAppPick { .. }
                 | Offer::AddEvent { .. }
@@ -12237,6 +12674,11 @@ pub async fn orchestrator_github_execute<R: Runtime>(
                 },
             );
         }
+        crate::github_cmd::GitHubResult::WhichProject { question, command, choices } => {
+            let command = serde_json::to_value(command).unwrap_or(serde_json::Value::Null);
+            let then = crate::memcore::offer::ProjectThen::Command { question: question.clone(), command };
+            ask_which_project(&app, &request_id, then, choices.clone());
+        }
         crate::github_cmd::GitHubResult::Error { message, .. } => {
             emit(
                 &app,
@@ -12270,6 +12712,7 @@ pub async fn orchestrator_github_execute<R: Runtime>(
 #[tauri::command]
 pub async fn orchestrator_github_clear_token() -> Result<(), String> {
     crate::github_cmd::clear_github_token().await;
+    crate::github_repo_index::forget();
     Ok(())
 }
 
@@ -12569,6 +13012,15 @@ mod tests {
     use super::{cancelled_since, cancel_generation, remember_cancelled, was_cancelled, CANCEL_GENERATION};
 
     /// A cancelled request is remembered (so its late reply is dropped), and only the newest 32 are kept.
+    /// One worker for the Ghost queue at a time, and the next one can start when it is done.
+    #[test]
+    fn the_ghost_queue_is_worked_off_by_one() {
+        let first = super::Draining::start();
+        assert!(first.is_some() && super::Draining::start().is_none());
+        drop(first);
+        assert!(super::Draining::start().is_some());
+    }
+
     #[test]
     fn cancelled_requests_are_remembered_and_the_list_stays_small() {
         assert!(!was_cancelled("never-cancelled-req"));

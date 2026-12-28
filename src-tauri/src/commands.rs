@@ -1883,6 +1883,15 @@ pub struct NexusSettings {
     /// (kept for forward-compat; currently always fails), or "gemini".
     #[serde(default = "default_vision_provider")]
     pub vision_provider: String,
+    /// Which service answers questions and decides: an id of `thinker::SERVICES`, or "auto" (the free ones in turn).
+    #[serde(default = "default_ai_provider")]
+    pub active_ai_provider: String,
+    /// Model per service id, where the user chose another than the usual one.
+    #[serde(default)]
+    pub ai_models: std::collections::BTreeMap<String, String>,
+    /// Address per service id, likewise.
+    #[serde(default)]
+    pub ai_base_urls: std::collections::BTreeMap<String, String>,
     /// Ghost vision strategy: "sequential" (default, quota-frugal) or
     /// "speed" (race both providers in parallel, first valid wins —
     /// halves worst-case latency, spends 2 quota units per miss).
@@ -1940,9 +1949,9 @@ pub struct NexusSettings {
     /// Address of the open route service (empty = routing.openstreetmap.de). A plain OSRM server of your own works too.
     #[serde(default)]
     pub open_routing_url: String,
-    /// Wake-word front-end chain: "legacy" (the original runtime chain, default)
-    /// or "aligned" (identical to the chain the classifier was trained with).
-    /// Compare with `wake_eval --dsp` on your recordings before switching.
+    /// Wake-word front-end chain: "auto" (default; "legacy", the old default, means the same): the chain that hears quiet
+    /// voices while a second check reads every call, else the old one. "original" = always the old one, "aligned" = the
+    /// trainer's. See `wake_dsp::profile_in_use`.
     #[serde(default = "default_wake_dsp_profile")]
     pub wake_dsp_profile: String,
     /// Ghost FIFO queue: per-step watchdog timeout in ms. Default: 15000. D7.
@@ -2414,6 +2423,10 @@ fn default_offline_voice_model() -> String {
     crate::voice_catalog::FALLBACK_KOKORO_VOICE.to_string()
 }
 
+fn default_ai_provider() -> String {
+    crate::thinker::AUTO.to_string()
+}
+
 fn default_vision_provider() -> String {
     "auto".to_string()
 }
@@ -2423,7 +2436,7 @@ fn default_vision_race() -> String {
 }
 
 fn default_wake_dsp_profile() -> String {
-    "legacy".to_string()
+    "auto".to_string()
 }
 
 fn default_ghost_depth_ack() -> bool {
@@ -2583,6 +2596,9 @@ impl Default for NexusSettings {
             moonshine_model: crate::lazy_stt::DEFAULT_MOONSHINE_MODEL.to_string(),
             tts_emotion: "auto".to_string(),
             vision_provider: "auto".to_string(),
+            active_ai_provider: default_ai_provider(),
+            ai_models: Default::default(),
+            ai_base_urls: Default::default(),
             vision_race: "sequential".to_string(),
             verify_wake: true,
             wake_verify_mode: String::new(),
@@ -2927,7 +2943,8 @@ fn save_settings_with_voice_intent<R: Runtime>(
     }
     // Sensitivity takes effect immediately (no restart).
     crate::wakeword_oww::apply_wake_sensitivity(&settings.wake_sensitivity);
-    crate::wakeword_oww::apply_wake_dsp(&settings.wake_dsp_profile);
+    let mode = crate::wakeword_oww::verify_mode_from(Some(settings.wake_verify_mode.as_str()), settings.verify_wake);
+    crate::wakeword_oww::apply_wake_dsp(crate::wake_dsp::profile_in_use(&settings.wake_dsp_profile, mode.reads_every_call()).label());
     crate::wakeword_oww::BARGE_IN_NO_WAKE.store(settings.barge_in_no_wake, std::sync::atomic::Ordering::Relaxed);
     #[cfg(not(target_os = "linux"))]
     crate::hotkey::set_copilot_wake_enabled(settings.copilot_wake_enabled);
@@ -3064,6 +3081,16 @@ pub fn notify_test<R: Runtime>(app: tauri::AppHandle<R>, scenario: String) -> Re
 #[cfg(test)]
 mod settings_voice_tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_thinker_survives_saving_the_settings() {
+        // The page wrote these before change 303, but they were no field here, so every save dropped them.
+        let patch = serde_json::json!({ "activeAiProvider": "anthropic", "aiModels": { "zai": "glm-5.4" }, "aiBaseUrls": {} });
+        let s = apply_settings_patch(&NexusSettings::default(), patch.as_object().unwrap()).unwrap();
+        let file = serde_json::to_value(&s).unwrap();
+        assert_eq!((file["activeAiProvider"].as_str(), file["aiModels"]["zai"].as_str()), (Some("anthropic"), Some("glm-5.4")));
+        assert_eq!(NexusSettings::default().active_ai_provider, "auto");
+    }
 
     #[test]
     fn settings_window_command_returns_future() {
@@ -3222,7 +3249,7 @@ fn read_settings_json_for_dir(dir: &std::path::Path) -> Option<std::sync::Arc<se
     Some(value)
 }
 
-fn read_settings_json<R: tauri::Runtime>(
+pub(crate) fn read_settings_json<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Option<std::sync::Arc<serde_json::Value>> {
     let dir = app.path().app_data_dir().ok()?;
@@ -3311,24 +3338,11 @@ pub fn read_api_key<R: tauri::Runtime>(app: &tauri::AppHandle<R>, service: &str)
     let Some(json) = read_settings_json(app) else {
         return String::new();
     };
-    let camel = match service {
-        "gemini" => "geminiApiKey",
-        "cerebras" => "cerebrasApiKey",
-        "deepgram" => "deepgramApiKey",
-        "google_maps" | "routes" => "routesApiKey",
-        "google_places" | "places" => "placesApiKey",
-        "logo_dev" => "logoDevPublishableKey",
-        _ => "groqApiKey",
+    // Every service has its own field. Unknown ones used to read Groq's, so another service could show Groq's key as its own.
+    let Some(&(_, _, camel)) = crate::api_keys::KEY_SERVICES.iter().find(|(id, _, _)| *id == vault_svc) else {
+        return String::new();
     };
-    let snake = match service {
-        "gemini" => "gemini_api_key",
-        "cerebras" => "cerebras_api_key",
-        "deepgram" => "deepgram_api_key",
-        "google_maps" | "routes" => "routes_api_key",
-        "google_places" | "places" => "places_api_key",
-        "logo_dev" => "logo_dev_publishable_key",
-        _ => "groq_api_key",
-    };
+    let snake = crate::api_keys::legacy_fields_for(vault_svc).first().copied().unwrap_or(camel);
     let val = json.get(camel)
         .or_else(|| json.get(snake))
         .and_then(|v| v.as_str())
@@ -3874,11 +3888,13 @@ pub fn stt_capture_had_speech() -> Result<bool, String> {
 
 // ─── Ghost FIFO queue readers (cached settings.json parse) ───────────────
 
-/// Read `wakeDspProfile` ("legacy" when unset).
-pub fn read_wake_dsp_profile<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    read_settings_json(app)
+/// The front-end chain to run now, from `wakeDspProfile` and whether a second check reads every call.
+pub fn read_wake_dsp_profile<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> &'static str {
+    let stored = read_settings_json(app)
         .and_then(|j| j.get("wakeDspProfile").and_then(|v| v.as_str()).map(str::to_string))
-        .unwrap_or_else(|| "legacy".to_string())
+        .unwrap_or_else(default_wake_dsp_profile);
+    let mode = crate::wakeword_oww::verify_mode_from(read_wake_verify_mode(app).as_deref(), read_verify_wake(app));
+    crate::wake_dsp::profile_in_use(&stored, mode.reads_every_call()).label()
 }
 
 /// Read `wakeVerifyMode` ("always" | "tiered" | "off" | "smart"); None when unset.

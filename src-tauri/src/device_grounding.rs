@@ -31,6 +31,8 @@ pub fn classify(text: &str) -> Option<DeviceQuestion> {
     if !question { return None; }
     // "What is my screen time", "summarize this repo", "where is report.pdf" are commands, not questions about the screen.
     if t.contains("screen time") || crate::rephrase::known(text).is_some_and(|k| k != "analyse my screen") { return None; }
+    // "Where is the price on this page" gets a mark on the price, not a description of the page.
+    if crate::screen_point::parse(text).is_some() { return None; }
     if ["my screen", "this screen", "on screen", "on my screen", "i'm seeing", "i am seeing", "what i see", "this window", "this page", "this file"].iter().any(|p| t.contains(p)) {
         return Some(DeviceQuestion::Screen);
     }
@@ -71,6 +73,8 @@ mod tests {
         assert_eq!(classify("Which app am I using?"), Some(DeviceQuestion::ForegroundApp));
         assert_eq!(classify("What is my current repo?"), Some(DeviceQuestion::ForegroundRepo));
         assert_eq!(classify("What does this file say?"), Some(DeviceQuestion::Screen));
+        assert_eq!(classify("Where is the problem on my screen?"), Some(DeviceQuestion::Screen));
+        assert_eq!(classify("Where is the price on this page?"), None);
         assert_eq!(classify("Where is my file?"), Some(DeviceQuestion::File));
         assert_eq!(classify("What's in README.md?"), Some(DeviceQuestion::File));
         assert_eq!(classify("Which account is connected?"), Some(DeviceQuestion::Account));

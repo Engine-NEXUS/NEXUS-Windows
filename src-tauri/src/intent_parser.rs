@@ -80,7 +80,7 @@ pub enum ParsedIntent {
     },
     /// Analyse the latest PR in a repo, optionally filtered by author.
     /// "analyse the pr in zync" → AnalyseLatestPr { repo: "zync", author: None }
-    /// "analyse the pr by prem in servx" → AnalyseLatestPr { repo: "servx", author: Some("prem") }
+    /// "analyse the pr by ravi in servx" → AnalyseLatestPr { repo: "servx", author: Some("ravi") }
     #[serde(rename = "analyse_latest_pr")]
     AnalyseLatestPr {
         owner: Option<String>,
@@ -88,8 +88,8 @@ pub enum ParsedIntent {
         author: Option<String>,
     },
     /// Check the latest branch in a repo, optionally filtered by author.
-    /// "check the latest branch of servx created by eesha"
-    ///   → CheckBranch { repo: "servx", author: Some("eesha") }
+    /// "check the latest branch of servx created by anita"
+    ///   → CheckBranch { repo: "servx", author: Some("anita") }
     #[serde(rename = "check_branch")]
     CheckBranch {
         owner: Option<String>,
@@ -825,6 +825,26 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
         }
     }
 
+    // --- The window in front, and what NEXUS did last ("close it", "close everything", "undo that", "show numbers") ---
+    // Before the power and close-app parsers: "close all windows" was asked about as a shutdown, "close it" looked for an
+    // app called "it".
+    if let Some(cmd) = crate::window_actions::parse(&text) {
+        if cmd == (crate::window_actions::Cmd::Place { app: None, place: "full".into() }) {
+            return Some(local_label("system_maximize_window", serde_json::json!({})));
+        }
+        return Some(local_label(crate::window_actions::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
+    }
+    if let Some(cmd) = crate::screen_numbers::parse(&text) {
+        return Some(local_label(crate::screen_numbers::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
+    }
+    // "Where is the save button", "circle the total": a mark on the screen, never a click. Before the places ("where is save").
+    if let Some(cmd) = crate::screen_point::parse(&text) {
+        return Some(local_label(crate::screen_point::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
+    }
+    if let Some(cmd) = crate::remembered_steps::parse(&text) {
+        return Some(local_label(crate::remembered_steps::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
+    }
+
     // --- Battery guard ("when the battery is under 5 percent stop claude and shut down the laptop") ---
     // Claimed first: the sentence contains "stop", "shut down" and an agent name, which other parsers would take.
     if let Some(cmd) = crate::battery_guard::parse_command(&text) {
@@ -1037,7 +1057,7 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
         });
     }
 
-    // --- Social block/unblock commands ("block Prem Sai for 5 days on Instagram") ---
+    // --- Social block/unblock commands ("block Ravi Kumar for 5 days on Instagram") ---
     if let Some(result) = parse_social_block_command(&text) {
         return Some(result);
     }
@@ -1227,16 +1247,16 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     // "analyse servx repo", "analyse servx", "analyse owner/repo"
     // "analyse repo servx", "analyse the repo servx"
     // "analyse the pr in zync" (latest PR, no number)
-    // "analyse the pr by prem in servx" (latest PR by author)
+    // "analyse the pr by ravi in servx" (latest PR by author)
     if let Some(result) = parse_analyse_command(&text) {
         return Some(result);
     }
 
     // --- Branch commands ---
-    // "check the latest branch of servx created by eesha"
-    // "check latest branch by eesha in servx"
-    // "show the latest branch of servx by eesha"
-    // "what is the latest branch of servx created by eesha"
+    // "check the latest branch of servx created by anita"
+    // "check latest branch by anita in servx"
+    // "show the latest branch of servx by anita"
+    // "what is the latest branch of servx created by anita"
     if let Some(result) = parse_branch_command(&text) {
         return Some(result);
     }
@@ -1252,7 +1272,7 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     }
 
     // --- WhatsApp chat (must be BEFORE open command ΓÇö "open chat with X" would match open) ---
-    // "open chat with lakshya", "message lakshya on whatsapp", "chat with mom"
+    // "open chat with asha", "message asha on whatsapp", "chat with mom"
     if let Some(result) = parse_whatsapp_command(&text) {
         return Some(result);
     }
@@ -1974,16 +1994,6 @@ fn parse_analyse_command(text: &str) -> Option<ParseResult> {
     None
 }
 
-/// Known repos for fuzzy matching. These are the user's commonly-analyzed repos.
-/// In production, this could be populated from GitHub OAuth (user's repos).
-const KNOWN_REPOS: &[&str] = &[
-    "nexus",
-    "ultron",
-    "servx",
-    "zync",
-    "ledger-ai",
-    "nexus-agent",
-];
 
 /// Parse "PR <num> [in|of|for|from|on] <repo>" patterns.
 fn parse_pr_analyse(text: &str) -> Option<ParseResult> {
@@ -2054,8 +2064,8 @@ fn parse_pr_analyse(text: &str) -> Option<ParseResult> {
                 // against known repos. This catches STT mishearings like
                 // "zink" ΓåÆ "zync" that haven't been learned yet.
                 let lower_repo = repo.to_lowercase();
-                if !KNOWN_REPOS.contains(&lower_repo.as_str()) {
-                    if let Some(fuzzy_repo) = fuzzy_match_repo_name(&lower_repo) {
+                if !crate::repo_names::is_known(&lower_repo) {
+                    if let Some(fuzzy_repo) = crate::repo_names::corrected(&lower_repo) {
                         tracing::info!(
                             "intent_parser: fuzzy matched repo '{}' ΓåÆ '{}' in PR command",
                             repo,
@@ -2086,29 +2096,6 @@ fn parse_pr_analyse(text: &str) -> Option<ParseResult> {
         }
     }
 
-    None
-}
-
-/// Fuzzy-match a repo name against known repos using Levenshtein distance.
-/// Returns the matched repo name if within threshold, None otherwise.
-fn fuzzy_match_repo_name(repo: &str) -> Option<String> {
-    let cached = crate::github_repo_index::cached_names();
-    let candidates: Vec<&str> = if !cached.is_empty() {
-        cached.iter().map(|s| s.as_str()).collect()
-    } else {
-        KNOWN_REPOS.to_vec()
-    };
-    for known in candidates {
-        let dist = levenshtein(repo, known);
-        // Threshold: 2 for short repos (≤6 chars), 3 for longer.
-        // STT mishearings are primarily handled in the frontend
-        // (correctSttTranscript) before reaching the parser.
-        // The fuzzy matcher is a safety net for residual mishearings.
-        let threshold = if known.len() <= 6 { 2 } else { 3 };
-        if dist <= threshold && dist > 0 {
-            return Some(known.to_string());
-        }
-    }
     None
 }
 
@@ -2221,8 +2208,8 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
         if !repo.is_empty() {
             // Try fuzzy matching for repo name
             let lower_repo = repo.to_lowercase();
-            let final_repo = if !KNOWN_REPOS.contains(&lower_repo.as_str()) {
-                fuzzy_match_repo_name(&lower_repo).unwrap_or(repo)
+            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
+                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
             } else {
                 repo
             };
@@ -2247,8 +2234,8 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
         let repo = clean_repo_name(repo_part);
         if !repo.is_empty() {
             let lower_repo = repo.to_lowercase();
-            let final_repo = if !KNOWN_REPOS.contains(&lower_repo.as_str()) {
-                fuzzy_match_repo_name(&lower_repo).unwrap_or(repo)
+            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
+                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
             } else {
                 repo
             };
@@ -2260,7 +2247,7 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
     if let Some(caps) = regex_captures(after_pr, r"^of\s+(.+)$") {
         let repo_part = caps[1].trim();
         let lower_repo = repo_part.to_lowercase();
-        if KNOWN_REPOS.contains(&lower_repo.as_str()) {
+        if crate::repo_names::is_known(&lower_repo) {
             return Some(make_result(None, repo_part.to_string(), 0.9, "deterministic"));
         }
     }
@@ -2269,10 +2256,10 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
     let repo = clean_repo_name(after_pr);
     if !repo.is_empty() {
         let lower_repo = repo.to_lowercase();
-        if KNOWN_REPOS.contains(&lower_repo.as_str()) {
+        if crate::repo_names::is_known(&lower_repo) {
             return Some(make_result(None, repo, 0.85, "deterministic"));
         }
-        if let Some(fuzzy_repo) = fuzzy_match_repo_name(&lower_repo) {
+        if let Some(fuzzy_repo) = crate::repo_names::corrected(&lower_repo) {
             return Some(make_result(None, fuzzy_repo, 0.8, "fuzzy"));
         }
     }
@@ -2337,7 +2324,7 @@ fn parse_branch_command(text: &str) -> Option<ParseResult> {
     // B: "[by] <author> [in|of] <repo>"
     // C: "[of|in] <repo>" (no author)
 
-    // Strip "created " if present anywhere (user says "of servx created by eesha")
+    // Strip "created " if present anywhere (user says "of servx created by anita")
     let after_branch = after_branch.replace(" created ", " ");
 
     // Pattern A: "[of|in] <repo> [by] <author>"
@@ -2361,8 +2348,8 @@ fn parse_branch_command(text: &str) -> Option<ParseResult> {
         let repo = clean_repo_name(repo_part);
         if !repo.is_empty() {
             let lower_repo = repo.to_lowercase();
-            let final_repo = if !KNOWN_REPOS.contains(&lower_repo.as_str()) {
-                fuzzy_match_repo_name(&lower_repo).unwrap_or(repo)
+            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
+                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
             } else {
                 repo
             };
@@ -2398,8 +2385,8 @@ fn parse_branch_command(text: &str) -> Option<ParseResult> {
         let repo = clean_repo_name(repo_part);
         if !repo.is_empty() {
             let lower_repo = repo.to_lowercase();
-            let final_repo = if !KNOWN_REPOS.contains(&lower_repo.as_str()) {
-                fuzzy_match_repo_name(&lower_repo).unwrap_or(repo)
+            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
+                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
             } else {
                 repo
             };
@@ -2441,8 +2428,8 @@ fn parse_branch_command(text: &str) -> Option<ParseResult> {
         let repo = clean_repo_name(repo_part);
         if !repo.is_empty() {
             let lower_repo = repo.to_lowercase();
-            let final_repo = if !KNOWN_REPOS.contains(&lower_repo.as_str()) {
-                fuzzy_match_repo_name(&lower_repo).unwrap_or(repo)
+            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
+                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
             } else {
                 repo
             };
@@ -2605,6 +2592,11 @@ pub fn canonical_repo_name(text: &str) -> String {
             let plain = seg.trim().to_lowercase();
             repo_sound_alias(&compact)
                 .or_else(|| repo_sound_alias(&plain))
+                // someone else's project may really be called "service" or "sync"
+                .filter(|meant| {
+                    let mine = crate::repo_names::known();
+                    crate::repo_names::is_known(meant) && !mine.iter().any(|n| n.eq_ignore_ascii_case(&plain))
+                })
                 .map(str::to_string)
                 .unwrap_or_else(|| seg.trim().to_string())
         })
@@ -2793,8 +2785,8 @@ fn parse_whatsapp_command(text: &str) -> Option<ParseResult> {
     if let Some(r) = kin_chat(text) {
         return Some(r);
     }
-    // "open chat with lakshya", "chat with lakshya", "message lakshya"
-    // "open my chat with lakshya", "whatsapp lakshya", "open my chat with mummy in whatsapp"
+    // "open chat with asha", "chat with asha", "message asha"
+    // "open my chat with asha", "whatsapp asha", "open my chat with mummy in whatsapp"
     let patterns: &[&str] = &[
         "open chat with ",
         "open my chat with ",
@@ -3703,7 +3695,7 @@ fn parse_analyse_this_email_command(text: &str) -> Option<ParseResult> {
 /// "analyse this pr" / "review the latest pull request" / "analyse the pr in zync": pointing at a pull request WITHOUT a
 /// number. No repo named -> `AnalyseRepo { repo: "this pr" | "latest pr" }` (the screen decides which one); a repo named
 /// -> `AnalyseLatestPr` (the screen is checked for a PR of that repo first, else its latest one). A number, an author
-/// ("by prem") or any other word keeps the older parsers. Pure.
+/// ("by ravi") or any other word keeps the older parsers. Pure.
 fn parse_analyse_pr_pointer(text: &str) -> Option<ParseResult> {
     let t = text.trim().to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let t = t.trim_end_matches(['.', ',', '!', '?']).trim().to_string();
@@ -3809,7 +3801,7 @@ fn parse_analyse_pr_pointer(text: &str) -> Option<ParseResult> {
                 return None;
             }
             let lower = repo.to_lowercase();
-            let repo = if KNOWN_REPOS.contains(&lower.as_str()) { repo } else { fuzzy_match_repo_name(&lower).unwrap_or(repo) };
+            let repo = if crate::repo_names::is_known(&lower) { repo } else { crate::repo_names::corrected(&lower).unwrap_or(repo) };
             Some(ParseResult {
                 intent: ParsedIntent::AnalyseLatestPr { owner: None, repo, author: None },
                 confidence: 0.95,
@@ -5116,6 +5108,125 @@ fn parse_watch_screen_email_command(text: &str) -> Option<ParseResult> {
 ///   "rerun workflow <id> in <repo>"         → RerunWorkflow
 ///   "cancel workflow <id> in <repo>"        → CancelWorkflow
 fn parse_github_command(text: &str) -> Option<ParseResult> {
+    let with_in = and_for_in(text);
+    let text = with_in.as_deref().unwrap_or(text);
+    // The patterns take a project name of one word; a name said in several words is joined first.
+    if let Some(joined) = join_project_name(text, crate::github_repo_index::cached_names) {
+        if let Some(found) = parse_github_sentence(&joined).filter(|r| r.source == "deterministic") {
+            return Some(found);
+        }
+    }
+    parse_github_sentence(text).or_else(|| {
+        // "Marj poll request 5 in shopkart": the command itself was heard wrong. Only when the rest names a project of the owner's.
+        let mended = mend_github_words(text)?;
+        let mended = join_project_name(&mended, crate::github_repo_index::cached_names).unwrap_or(mended);
+        let found = parse_github_sentence(&mended).filter(|r| r.source == "deterministic")?;
+        let ParsedIntent::GitHubCommand { command } = &found.intent else { return None };
+        crate::github_cmd::command_repo(command).is_some_and(crate::repo_names::is_named).then_some(found)
+    })
+}
+
+/// "list open prs and shopkart" -> "list open prs in shopkart": "in" is often heard as "and". Only when no other word leads to a
+/// project and what follows is one of the owner's.
+fn and_for_in(text: &str) -> Option<String> {
+    const ACTS: &[&str] = &["merge", "close", "approve", "list", "show", "open", "delete", "revert", "comment", "update", "rerun", "cancel", "analyse", "analyze", "tell", "then"];
+    let w: Vec<&str> = text.split_whitespace().collect();
+    if w.iter().any(|x| matches!(*x, "in" | "for" | "to" | "from")) || !w.iter().any(|x| matches!(*x, "pr" | "prs" | "pull" | "branches" | "releases" | "workflows" | "collaborators")) {
+        return None;
+    }
+    let at = w.iter().position(|x| matches!(*x, "and" | "an" | "on" | "at" | "inn")).filter(|at| *at > 1)?;
+    let name = w.get(at + 1..).filter(|n| n.first().is_some_and(|f| !ACTS.contains(f)))?;
+    crate::repo_names::is_named(&name.join(" ")).then(|| [&w[..at], &["in"], name].concat().join(" "))
+}
+
+/// "march pool request 5 in x" -> "merge pull request 5 in x", "least open piers in x" -> "list open prs in x". `None` =
+/// nothing to mend. Pure.
+fn mend_github_words(text: &str) -> Option<String> {
+    const CHANGE: &[&str] = &["merge", "approve", "close", "revert"];
+    const LISTED: &[&str] = &["prs", "branches", "releases", "workflows", "collaborators"];
+    let sounds = |said: &str, known: &[&str]| {
+        crate::sound_match::PhoneticIndex::new(known.iter().map(|k| (k.to_string(), k.to_string()))).nearest_with(said, 0.4, 0.1).map(|h| h.label)
+    };
+    let mut w: Vec<String> = text.split_whitespace().map(|x| x.trim_end_matches(['.', ',']).to_string()).filter(|x| !x.is_empty()).collect();
+    // "1. approve ..."
+    if w.len() > 3 && w[0].chars().all(|c| c.is_ascii_digit()) {
+        w.remove(0);
+    }
+    if let Some(at) = w.iter().position(|x| x == "request" || x == "requests").filter(|at| *at > 0) {
+        let before = w[at - 1].clone();
+        if let Some(glued) = ["pool", "poll", "pole", "pull"].iter().find_map(|p| before.strip_suffix(p)) {
+            w[at - 1] = "pull".into();
+            if !glued.is_empty() {
+                w.insert(at - 1, glued.into());
+            }
+        }
+    }
+    let one = w.iter().position(|x| x == "pull" || x == "pr").filter(|at| {
+        (1..=2).contains(at) && w[*at + 1..].iter().find(|x| *x != "request").is_some_and(|x| x.chars().all(|c| c.is_ascii_digit()))
+    });
+    if let Some(at) = one {
+        let verb = w[..at].join(" ");
+        if !CHANGE.contains(&verb.as_str()) {
+            let meant = sounds(&verb, CHANGE)?;
+            w.splice(..at, [meant]);
+        }
+    } else {
+        if w.first().map(String::as_str) == Some("list") || sounds(w.first()?, &["list"]).is_some() {
+            // "open piers in", "open pias in", "open ps in": only pull requests are listed as open in a project
+            let other = ["issues", "tabs", "files", "windows", "apps", "projects"];
+            if w.len() > 4 && w[1] == "open" && matches!(w[3].as_str(), "in" | "for") && !other.contains(&w[2].as_str()) {
+                w[2] = "prs".into();
+            }
+            w.iter().take(4).position(|x| LISTED.contains(&x.as_str()))?;
+            w[0] = "list".into();
+        } else {
+            return None;
+        }
+    }
+    let mended = w.join(" ");
+    (mended != text).then_some(mended)
+}
+
+/// "approve pr 5 in the nexus win repo" -> "approve pr 5 in nexus-windows": the sentence with the project as one word. `None` =
+/// nothing to change. The owner's own list decides (`repo_names`); a name that is not in it is taken as it was said.
+fn join_project_name(text: &str, known: impl FnOnce() -> Vec<String>) -> Option<String> {
+    const ABOUT: &[&str] = &[
+        "pr", "prs", "pull", "collaborator", "collaborators", "org", "branch", "branches", "release", "releases", "workflow", "workflows",
+    ];
+    // a word that belongs to the sentence, not to a name
+    const NOT_A_NAME: &[&str] = &[
+        "a", "an", "and", "all", "as", "at", "by", "everything", "for", "from", "i", "in", "is", "it", "list", "me", "my", "now", "of", "on",
+        "or", "please", "pr", "prs", "pull", "request", "requests", "right", "that", "the", "them", "there", "these", "this", "those", "to",
+        "today", "with", "you", "your",
+    ];
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if !words.iter().any(|w| ABOUT.contains(w)) {
+        return None;
+    }
+    // the name, and then something of the owner's own: only a known project says where the name ends
+    let more_follows = text.starts_with("comment on ") || (text.starts_with("create release ") && text.contains(" with notes "));
+    if !words.contains(&"org") {
+        if let Some(n) = crate::repo_names::in_sentence(&known(), &words, !more_follows) {
+            let joined = [&words[..n.from], &[n.name.as_str()], &words[n.to..]].concat().join(" ");
+            return (joined != text).then_some(joined);
+        }
+    }
+    if more_follows {
+        return None;
+    }
+    let start = words.iter().rposition(|w| matches!(*w, "in" | "to" | "from" | "for" | "org"))? + 1;
+    let from = start + usize::from(words.get(start) == Some(&"the"));
+    let mut to = words.len();
+    if to > from + 1 && matches!(words[to - 1], "repo" | "repository" | "project" | "codebase") {
+        to -= 1;
+    }
+    let name = words.get(from..to)?;
+    let fits = (1..=8).contains(&name.len()) && !name.iter().any(|w| NOT_A_NAME.contains(w));
+    let unchanged = name.len() == 1 && from == start && to == words.len();
+    (fits && !unchanged).then(|| format!("{} {}", words[..start].join(" "), name.join("-")))
+}
+
+fn parse_github_sentence(text: &str) -> Option<ParseResult> {
     use crate::github_cmd::{CollaboratorPermission, GitHubCommand, MergeMethod, OrgRole};
 
     // Helper: extract "in <owner/repo>" or "in <repo>" from the end of text.
@@ -5139,6 +5250,15 @@ fn parse_github_command(text: &str) -> Option<ParseResult> {
         }
         None
     };
+
+    // "find pr 7", "which repo has pull request 7": looked up in the owner's projects, never on the web
+    if let Some(caps) = regex_captures(text, r"^(?:find|search|search for|look for|where is|(?:in )?which (?:repo|repository|project) (?:has|is))\s+(?:the\s+)?(?:pr|pull\s+request)\s*(?:number\s*)?#?\s*(\d+)(?:\s+in)?$") {
+        return Some(ParseResult {
+            intent: ParsedIntent::GitHubCommand { command: GitHubCommand::FindPr { pr_number: caps[1].parse().ok()? } },
+            confidence: 1.0,
+            source: "deterministic".to_string(),
+        });
+    }
 
     // --- Merge PR ---
     // "merge PR 23 in owner/repo"
@@ -5519,7 +5639,7 @@ fn parse_github_command(text: &str) -> Option<ParseResult> {
     if let Some(rest) = text.strip_prefix("update branch ") {
         let rest = rest.trim_start_matches("for ").trim();
         let rest = rest.trim_start_matches("pr ").trim();
-        if let Ok(pr_number) = rest.parse::<u64>() {
+        if let Some(pr_number) = rest.split_whitespace().next().and_then(|n| n.parse::<u64>().ok()) {
             return extract_repo(text).map(|(repo, _)| ParseResult {
                 intent: ParsedIntent::GitHubCommand {
                     command: GitHubCommand::UpdateBranch { repo, pr_number },
@@ -6883,38 +7003,15 @@ fn parse_greeting(text: &str) -> Option<ParseResult> {
 /// add the hook, sir?" the owner said "yes", the deterministic parser read it as a chat acknowledgement
 /// ("Very good, sir."), the frontend answered it locally, and the question never saw its answer. Pure.
 pub(crate) fn is_answer_to(pending: Option<&crate::memcore::offer::Offer>, transcript: &str) -> bool {
-    pending.map_or(false, |o| crate::memcore::offer::classify_for(o, transcript) != crate::memcore::offer::Reply::Other)
-}
-
-/// A very short utterance that is no command and no answer (a quiet "yes" heard as "dirt."): worth asking once more
-/// instead of throwing the question away and sending the noise to the cloud. Pure.
-pub(crate) fn is_mumble(transcript: &str) -> bool {
-    let words = transcript.split_whitespace().count();
-    (1..=3).contains(&words) && parse_deterministic(transcript).is_none()
-}
-
-/// A statement of 4+ words that is not a command or a question, heard while a yes/no question is open: much
-/// more likely a mis-heard answer than a new request. The caller asks once more instead of sending it to the cloud
-/// (live 2026-10-28: a hallucinated "It's very nice to know…" was answered with an unrelated paragraph).
-pub(crate) fn is_stray_statement(transcript: &str) -> bool {
-    let words: Vec<&str> = transcript.split_whitespace().collect();
-    if words.len() < 4 || parse_deterministic(transcript).is_some() {
-        return false;
-    }
-    let first = words[0]
-        .trim_matches(|c: char| !c.is_alphabetic())
-        .to_lowercase();
-    !matches!(
-        first.as_str(),
-        "what" | "whats" | "how" | "why" | "when" | "where" | "who" | "which" | "can" | "could" | "would"
-            | "will" | "is" | "are" | "do" | "does" | "did" | "tell" | "show" | "open" | "nexus" | "please"
-            | "play" | "search" | "close" | "stop" | "cancel" | "no" | "not"
-            // Direct requests that are not parser commands still go on to normal handling.
-            | "explain" | "describe" | "summarize" | "summarise" | "compare" | "give" | "find" | "list"
-            | "read" | "check" | "set" | "send" | "call" | "remind" | "turn" | "take" | "make" | "run"
-            | "start" | "launch" | "switch" | "let" | "help" | "calculate" | "write" | "create" | "add"
-            | "get" | "look" | "translate" | "define" | "repeat" | "say" | "ask" | "analyse" | "analyze"
-    )
+    use crate::memcore::offer::{classify_for, parse_pick, Offer, Reply};
+    pending.is_some_and(|o| {
+        classify_for(o, transcript) != Reply::Other
+            || match o {
+                Offer::ProjectPick { choices, .. } => crate::repo_names::pick(transcript, choices).is_some(),
+                Offer::OpenAppPick { choices, .. } => parse_pick(transcript, choices).is_some(),
+                _ => false,
+            }
+    })
 }
 
 /// `is_answer_to` for the question that is armed right now.
@@ -9346,11 +9443,11 @@ mod tests {
             other => panic!("expected AnalyseLatestPr, got {:?}", other),
         }
 
-        let res2 = parse_deterministic("analyse the pr by prem in servx").expect("parse res2");
+        let res2 = parse_deterministic("analyse the pr by ravi in servx").expect("parse res2");
         match res2.intent {
             ParsedIntent::AnalyseLatestPr { repo, author, .. } => {
                 assert_eq!(repo, "servx");
-                assert_eq!(author.as_deref(), Some("prem"));
+                assert_eq!(author.as_deref(), Some("ravi"));
             }
             other => panic!("expected AnalyseLatestPr with author, got {:?}", other),
         }
@@ -9480,14 +9577,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stray_statements_are_told_apart_from_questions_and_commands() {
-        assert!(is_stray_statement("It's very nice to know that it's not a person"));
-        for t in ["what is the capital of france", "open chrome and go to youtube", "yes", "do it", "tell me about rust please", "explain the difference between these options", "describe what you just did please"] {
-            assert!(!is_stray_statement(t), "{t}");
-        }
-    }
-
     /// "show the pr list" style phrases open the Pull Requests dashboard subpage (see
     /// docs/GITHUB_DASHBOARD_SPEC.md); an explicit "list prs in <repo>" stays a ListPrs command.
     fn is_pr_list_request(intent: &ParsedIntent) -> bool {
@@ -9495,16 +9584,6 @@ mod tests {
             intent,
             ParsedIntent::GitHubCommand { command: crate::github_cmd::GitHubCommand::ListPrs { .. } }
         ) || matches!(intent, ParsedIntent::OpenGitHubDashboard { subpage } if subpage == "pull_requests")
-    }
-
-    #[test]
-    fn only_a_short_non_command_is_a_mumble() {
-        for t in ["dirt.", "good.", "mm", "uh huh"] {
-            assert!(is_mumble(t), "{t}");
-        }
-        for t in ["", "open chrome", "hook up antigravity", "what is the weather like today", "open the pr list please now"] {
-            assert!(!is_mumble(t), "{t}");
-        }
     }
 
     #[test]
@@ -10048,6 +10127,90 @@ mod tests {
 
     // ─── GitHub command parsing tests (Phase 2A-6) ────────────────
 
+    /// The GitHub command and its project for a sentence, as "approve_pr nexus-win".
+    fn github_said(text: &str) -> String {
+        match parse_deterministic(text).map(|p| p.intent) {
+            Some(ParsedIntent::GitHubCommand { command }) => {
+                let v = serde_json::to_value(&command).unwrap();
+                let name = v.get("repo").or(v.get("org")).and_then(|r| r.as_str()).unwrap_or("-").to_string();
+                format!("{} {name}", v["command"].as_str().unwrap())
+            }
+            Some(other) => format!("other {}", intent_to_label(&other)),
+            None => "nothing".into(),
+        }
+    }
+
+    #[test]
+    fn a_project_name_of_several_words_reaches_every_github_command() {
+        for (said, want) in [
+            ("merge pr 5 in nexus win", "merge_pr nexus-win"),
+            ("squash merge pull request 5 in nexus win", "merge_pr nexus-win"),
+            ("approve pull request 99999 in nexus win", "approve_pr nexus-win"),
+            ("Approve pull request 5 in the Nexus Win repo.", "approve_pr nexus-win"),
+            ("approve pr 5 in nexus win please", "approve_pr nexus-win"),
+            ("close pull request 5 in nexus win", "close_pr nexus-win"),
+            ("revert pr 5 in nexus win", "revert_pr nexus-win"),
+            ("show pr 5 in nexus win", "get_pr nexus-win"),
+            ("update branch for pr 5 in nexus win", "update_branch nexus-win"),
+            ("update branch for pr 5 in zync", "update_branch zync"),
+            ("list pr files for pr 5 in nexus win", "list_pr_files nexus-win"),
+            ("list open prs in nexus win", "list_prs nexus-win"),
+            ("show me the pull requests in nexus win", "list_prs nexus-win"),
+            ("what prs are open in nexus win", "list_prs nexus-win"),
+            ("list branches in nexus win", "list_branches nexus-win"),
+            ("delete branch old-login in nexus win", "delete_branch nexus-win"),
+            ("list releases in nexus win", "list_releases nexus-win"),
+            ("create release v1.2 in nexus win", "create_release nexus-win"),
+            ("list workflows in nexus win", "list_workflows nexus-win"),
+            ("list workflow runs in nexus win", "list_workflow_runs nexus-win"),
+            ("rerun workflow 12 in nexus win", "rerun_workflow nexus-win"),
+            ("cancel workflow 12 in nexus win", "cancel_workflow nexus-win"),
+            ("list collaborators in nexus win", "list_collaborators nexus-win"),
+            ("add ravi as push collaborator to nexus win", "add_collaborator nexus-win"),
+            ("remove ravi as collaborator from nexus win", "remove_collaborator nexus-win"),
+            ("list members of org zync meet", "list_org_members zync-meet"),
+            // one word stays as it was
+            ("approve pr 5 in zync", "approve_pr zync"),
+            ("merge pr 23 in owner/repo", "merge_pr owner/repo"),
+            ("close pr 10 in the zync repo", "close_pr zync"),
+            ("show me the prs in zync and all", "list_prs zync"),
+        ] {
+            assert_eq!(github_said(said), want, "{said}");
+        }
+    }
+
+    #[test]
+    fn joining_a_name_leaves_other_sentences_alone() {
+        let none = |t: &str| assert_eq!(super::join_project_name(t, Vec::new), None, "{t}");
+        for t in ["remove milk from my shopping list", "list pr files for pr 5", "show me the prs in it", "approve pr 5 in zync", "play music in the living room",
+            "comment on pr 5 in nexus win looks good", "open the branch manager for me and close it"]
+        {
+            none(t);
+        }
+        let names = || vec!["NEXUS-Windows".to_string(), "zync".to_string()];
+        assert_eq!(super::join_project_name("comment on pr 5 in nexus win looks good", names).as_deref(), Some("comment on pr 5 in nexuswin looks good"));
+        assert_eq!(super::join_project_name("comment on pr 5 in zync looks good", names), None);
+        assert_eq!(super::join_project_name("create release v2 in nexus win with notes fixes in the parser", names).as_deref(),
+            Some("create release v2 in nexuswin with notes fixes in the parser"));
+        // and the joined name finds the project
+        let entry = |full: &str| crate::github_repo_index::RepoEntry {
+            full_name: full.into(), owner: "o".into(), name: full.trim_start_matches("o/").into(), owner_type: "User".into(), open_issues: 0,
+        };
+        let all = [entry("o/NEXUS-Windows"), entry("o/NEXUS-PAPERS"), entry("o/zync")];
+        assert_eq!(crate::github_repo_index::resolve_in(&all, "nexus-win"), crate::github_repo_index::Resolution::One(all[0].clone()));
+    }
+
+    #[test]
+    fn analysing_and_checking_branches_take_several_words_too() {
+        for t in ["analyse pr 5 in nexus win", "analyse the nexus win repo", "check the latest branch of nexus win"] {
+            let got = parse_deterministic(t).map(|p| serde_json::to_value(&p.intent).unwrap());
+            let repo = got.as_ref().and_then(|v| v["repo"].as_str()).unwrap_or("").to_lowercase().replace('-', " ");
+            assert_eq!(repo, "nexus win", "{t}: {got:?}");
+        }
+        // no number: the list, as for "zync"
+        assert_eq!(github_said("analyse the pr in nexus win"), "list_prs nexus win");
+    }
+
     #[test]
     fn test_parse_merge_pr() {
         let result = parse_deterministic("merge pr 23 in owner/repo");
@@ -10151,6 +10314,33 @@ mod tests {
     }
 
     #[test]
+    fn finding_a_pull_request_by_its_number_never_goes_to_the_web() {
+        for t in ["find pr 7", "find pull request 7", "search for pr 7", "where is pr 7", "which repo has pr 7", "which project has pull request number 7", "find pr #7"] {
+            let found = parse_deterministic(t).unwrap_or_else(|| panic!("{t}"));
+            assert!(matches!(found.intent, ParsedIntent::GitHubCommand { command: crate::github_cmd::GitHubCommand::FindPr { pr_number: 7 } }), "{t}: {:?}", found.intent);
+        }
+    }
+
+    #[test]
+    fn a_github_command_heard_wrong_is_understood_when_it_names_an_own_project() {
+        for (heard, meant) in [
+            ("marj pull request 5 in shopkart", "merge pull request 5 in shopkart"), ("march pool request 5 in nexus", "merge pull request 5 in nexus"),
+            ("majpool request 5 in shopkart", "merge pull request 5 in shopkart"), ("a proof poll request 5 in shopkart", "approve pull request 5 in shopkart"),
+            ("closed poll request 5 in shopkart", "close pull request 5 in shopkart"), ("least open piers in shopkart", "list open prs in shopkart"),
+            ("liz branches in shopkart", "list branches in shopkart"), ("list branches and shopkart", "list branches in shopkart"),
+            ("1. approve pull request 5 in shopkart", "approve pull request 5 in shopkart"),
+        ] {
+            let got = |t: &str| parse_deterministic(t).map(|p| serde_json::to_value(p.intent).unwrap());
+            assert!(got(meant).is_some(), "{meant}");
+            assert_eq!(got(heard), got(meant), "{heard}");
+        }
+        // somebody else's project, or no pull request at all: not touched
+        for t in ["much pull request 5 in purple banana", "march 5 in delhi", "list open issues in shopkart", "approve pr 5 and merge", "least interesting films in shopkart"] {
+            assert!(super::mend_github_words(t).and_then(|m| super::parse_github_command(&m)).is_none() || super::parse_github_command(t).is_none(), "{t}");
+        }
+    }
+
+    #[test]
     fn test_canonical_repo_name_sound_aliases() {
         // Every sounding from real STT logs resolves to the same entity.
         for heard in [
@@ -10170,7 +10360,7 @@ mod tests {
         assert_eq!(canonical_repo_name("sync-meet/sync"), "sync-meet/zync");
         // Unknown names pass through untouched — never rewrites a real name.
         assert_eq!(canonical_repo_name("myrepo"), "myrepo");
-        assert_eq!(canonical_repo_name("ChitkulLakshya/ultrabot"), "ChitkulLakshya/ultrabot");
+        assert_eq!(canonical_repo_name("AshaRao/ultrabot"), "AshaRao/ultrabot");
     }
 
     #[test]
@@ -10938,10 +11128,10 @@ mod tests {
 
     #[test]
     fn test_message_on_whatsapp_saying() {
-        let result = parse_deterministic("message lakshya on whatsapp saying hello");
+        let result = parse_deterministic("message asha on whatsapp saying hello");
         assert!(result.is_some());
         if let ParsedIntent::SendWhatsAppMessage { contact, message } = result.unwrap().intent {
-            assert_eq!(contact, "lakshya");
+            assert_eq!(contact, "asha");
             assert_eq!(message, "hello");
         } else {
             panic!("expected SendWhatsAppMessage");
@@ -12091,7 +12281,7 @@ mod tests {
             }
         }
         // the older minutes-only forms still land on the same module
-        assert!(dir_dbg("remind me to call prem sai in 30 minutes").contains("VoiceReminders"));
+        assert!(dir_dbg("remind me to call ravi kumar in 30 minutes").contains("VoiceReminders"));
         assert!(dir_dbg("set a reminder to submit assignment in 2 hours").contains("VoiceReminders"));
         // ordinary talk and other commands are not taken
         for p in ["cancel the order", "stop the music", "open the timer app", "what time is it"] {
@@ -12264,7 +12454,7 @@ mod tests {
         // plain "the pr" with a repo keeps the older list reading; a number, an author and listing are untouched too
         assert!(label("analyse the pr in zync").contains("ListPrs"), "{}", label("analyse the pr in zync"));
         assert!(label("analyse pr 70 in zync").contains("AnalysePr"));
-        assert!(label("analyse the pr by prem in servx").contains("author: Some(\"prem\")"));
+        assert!(label("analyse the pr by ravi in servx").contains("author: Some(\"ravi\")"));
         assert!(!label("list pull requests").contains("this pr"));
         assert!(label("show me the prs").contains("OpenGitHubDashboard") || label("show me the prs").contains("ListPrs"));
         assert!(label("what is this pr about the weather").contains("None") || !label("what is this pr about the weather").contains("this pr\" }"));
@@ -13006,69 +13196,69 @@ mod power_and_session_tests {
     fn test_social_block_parsing() {
         use super::*;
 
-        let p1 = parse_social_block_command("block prem sai for 5 days on whatsapp and instagram").unwrap();
+        let p1 = parse_social_block_command("block ravi kumar for 5 days on whatsapp and instagram").unwrap();
         match p1.intent {
             ParsedIntent::BlockContact { target, platform, duration_days } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "all");
                 assert_eq!(duration_days, Some(5));
             }
             other => panic!("expected BlockContact, got {:?}", other),
         }
 
-        let p2 = parse_social_block_command("block prem sai for 3 days on instagram").unwrap();
+        let p2 = parse_social_block_command("block ravi kumar for 3 days on instagram").unwrap();
         match p2.intent {
             ParsedIntent::BlockContact { target, platform, duration_days } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "instagram");
                 assert_eq!(duration_days, Some(3));
             }
             other => panic!("expected BlockContact, got {:?}", other),
         }
 
-        let p3 = parse_social_block_command("can u block prem sai for 3 days it should block in instagram whatsapp and phone number can it do that").unwrap();
+        let p3 = parse_social_block_command("can u block ravi kumar for 3 days it should block in instagram whatsapp and phone number can it do that").unwrap();
         match p3.intent {
             ParsedIntent::BlockContact { target, platform, duration_days } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "all");
                 assert_eq!(duration_days, Some(3));
             }
             other => panic!("expected BlockContact, got {:?}", other),
         }
 
-        let p4 = parse_social_block_command("block prem sai on whatsapp").unwrap();
+        let p4 = parse_social_block_command("block ravi kumar on whatsapp").unwrap();
         match p4.intent {
             ParsedIntent::BlockContact { target, platform, duration_days } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "whatsapp");
                 assert_eq!(duration_days, None);
             }
             other => panic!("expected BlockContact, got {:?}", other),
         }
 
-        let p5 = parse_social_block_command("block prem sai for a week").unwrap();
+        let p5 = parse_social_block_command("block ravi kumar for a week").unwrap();
         match p5.intent {
             ParsedIntent::BlockContact { target, platform, duration_days } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "all");
                 assert_eq!(duration_days, Some(7));
             }
             other => panic!("expected BlockContact, got {:?}", other),
         }
 
-        let u1 = parse_social_block_command("unblock prem sai on instagram").unwrap();
+        let u1 = parse_social_block_command("unblock ravi kumar on instagram").unwrap();
         match u1.intent {
             ParsedIntent::UnblockContact { target, platform } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "instagram");
             }
             other => panic!("expected UnblockContact, got {:?}", other),
         }
 
-        let u2 = parse_social_block_command("unblock prem sai").unwrap();
+        let u2 = parse_social_block_command("unblock ravi kumar").unwrap();
         match u2.intent {
             ParsedIntent::UnblockContact { target, platform } => {
-                assert_eq!(target, "prem sai");
+                assert_eq!(target, "ravi kumar");
                 assert_eq!(platform, "all");
             }
             other => panic!("expected UnblockContact, got {:?}", other),
@@ -13201,10 +13391,10 @@ mod power_and_session_tests {
     fn test_executive_assistant_commands() {
         use super::*;
 
-        let r1 = parse_executive_assistant_commands("remind me to call prem sai in 30 minutes").unwrap();
+        let r1 = parse_executive_assistant_commands("remind me to call ravi kumar in 30 minutes").unwrap();
         match r1.intent {
             ParsedIntent::CreateVoiceReminder { task, minutes } => {
-                assert_eq!(task, "call prem sai");
+                assert_eq!(task, "call ravi kumar");
                 assert_eq!(minutes, 30);
             }
             other => panic!("expected CreateVoiceReminder, got {:?}", other),

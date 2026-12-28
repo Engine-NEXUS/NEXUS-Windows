@@ -501,6 +501,16 @@ export const ApiKeyIcons = {
   },
 };
 
+/** A plain letter, for a service whose logo is not drawn here. */
+function LetterIcon({ label, text, size, className }: { label: string; text: string; size: number; className: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" className={className} role="img" aria-label={label}>
+      <rect width="32" height="32" rx="7" fill="var(--ui-accent-solid)" />
+      <text x="16" y="22" textAnchor="middle" fontSize="17" fontWeight="700" fill="var(--ui-on-accent)">{text}</text>
+    </svg>
+  );
+}
+
 /**
  * Normalizes service IDs and renders the matching official logo.
  */
@@ -538,6 +548,12 @@ export function ApiKeyIcon({
   }
   if (norm.includes("openrouter")) {
     return <ApiKeyIcons.OpenRouter size={size} className={className} />;
+  }
+  if (norm === "zai" || norm.includes("glm")) {
+    return <LetterIcon label="GLM (Z.ai)" text="Z" size={size} className={className} />;
+  }
+  if (norm.includes("meta") || norm.includes("muse")) {
+    return <LetterIcon label="Muse Spark (Meta)" text="M" size={size} className={className} />;
   }
   if (norm.includes("perplexity") || norm.includes("sonar")) {
     return <ApiKeyIcons.Perplexity size={size} className={className} />;

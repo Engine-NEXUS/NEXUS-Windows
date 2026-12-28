@@ -278,6 +278,7 @@ fn volume(how: &str, value: u32) -> String {
         tracing::warn!("laptop: {e}");
         return "I couldn't change the volume, sir.".into();
     }
+    crate::window_actions::add_back(crate::window_actions::Back::Volume { percent: before });
     if wanted > 0 {
         // "Louder" on a muted laptop means: let me hear it.
         let _ = crate::volume::set_system_mute(false);

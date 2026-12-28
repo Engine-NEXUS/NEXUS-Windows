@@ -4,6 +4,7 @@ This directory contains repeatable testing procedures and release gates. Histori
 
 | Area | Document | Purpose |
 |---|---|---|
+| **All results, December 2026** | [Test results 2026-12-28](./test-results-2026-12-28.md) | Changes 285 to 303: tests, amounts of data, results, and what was not tested |
 | Detailed readiness handover | [2026-10-28 five-document record](../research/windows-readiness-voice-lock-handover-2026-10-28/README.md) | Source-attributed implementation/test/release history, failures, mutation inventory and every remaining P1–P6 gate |
 | Windows Voice Lock | [Speaker verification work card](speaker-verification-work-card.md), [evidence/reliability plan](../features/152-voice-lock-evidence-and-reliability-plan.md) | Exact-source gates and live owner/non-owner/recovery proof; P1 native capture audit reconciliation with scripts/capture_audit_summary.py |
 | NLU/BERT-Mini | [NLU Future Testing and Model Promotion Playbook](./nlu-future-testing-and-model-promotion-playbook.md) | Complete dataset, model, slot, OOS, safety, voice, external-data, training, promotion, and rollback procedure |
