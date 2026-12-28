@@ -126,6 +126,10 @@ fn split_folder(s: &str) -> (String, Option<String>) {
 /// "text documents" ARE files: the word "text" used to make "delete the text files in ..." unknown
 /// (live log 2026-11-11 20:53:32).
 fn not_about_files(words: &[&str]) -> bool {
+    // "the offer letter file", "the exam timetable file" say what they are
+    if words.len() > 1 && matches!(words.last(), Some(&"file" | &"document" | &"pdf" | &"folder")) {
+        return false;
+    }
     words.iter().enumerate().any(|(i, w)| {
         NOT_FILES.contains(w)
             && !(*w == "text" && matches!(words.get(i + 1), Some(&"file" | &"files" | &"document" | &"documents")))
@@ -194,7 +198,7 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
     if let Some(c) = RE_RENAME.captures(&t) {
         let obj = c[1].to_string();
         let words: Vec<&str> = obj.split_whitespace().collect();
-        if words.iter().any(|w| NOT_FILES.contains(w) || matches!(*w, "laptop" | "pc" | "computer" | "group" | "ghost" | "mode")) {
+        if not_about_files(&words) || words.iter().any(|w| matches!(*w, "laptop" | "pc" | "computer" | "group" | "ghost" | "mode")) {
             return None;
         }
         let (object, folder) = split_folder(&obj);
@@ -207,7 +211,7 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
     if let Some(c) = RE_MOVE.captures(&t) {
         let (verb, obj, dest) = (c[1].to_string(), c[2].to_string(), c[3].to_string());
         let words: Vec<&str> = obj.split_whitespace().collect();
-        if words.iter().any(|w| NOT_FILES.contains(w)) {
+        if not_about_files(&words) {
             return None;
         }
         let dest_t = strip_articles(&dest);
