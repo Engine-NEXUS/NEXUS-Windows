@@ -82,6 +82,6 @@ The last rounds used new numbers for the random choices, after the last repair o
 ## Still wrong
 
 - **Four cursors do not take half the time of one.** In fast programs they take 0.91 of it, in programs that need 150 ms for each press 0.66. Windows lets one program read only one older window at a time, about 2 ms for each
-  part of it, so the first look at four windows is not faster than one after another. What helped both: a plan now takes 1.0 s, where it took 5.0 s. Reading in a helper process for each window could go further.
+  part of it, so the first look at four windows is not faster than one after another. What helped both: a plan now takes 1.0 s, where it took 1.9 to 5.0 s (the test machines are not equally fast). Reading in a helper process for each window could go further.
 - In the simulation 0.5 of 100 requests press a wrong control (1.0 on the real programs kept aside). Weakest: "beside" (97.2), a misheard name (97.3), counting (98.4).
 - A program that changes something by itself just after a press (a clock, a running download) can make a press without effect look like one that worked.
