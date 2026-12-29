@@ -99,6 +99,10 @@ Before either goes in: a test on the owner's Windows laptop with a microphone.
 | 7 | The 800 sample as seven other engines hear it | 141 mistakes | 0 of 141 | 6 of 141 | "Stop. Stop.", "get me up at eight a m", "weather reports" |
 | Final | Data never used for fixing, nothing changed after it | about 4,210,000 | below | below | |
 
+The Windows job on GitHub then found a fault of this change that no Linux test could see: "open mic settings", "open apps
+settings" and "open power settings" opened NEXUS's own settings instead of the Windows page. Put right, with a test that runs
+everywhere, and the final round was run again after it.
+
 I stopped here. The rule was three rounds in a row that bring nothing; rounds 4, 6 and 7 brought next to nothing, but not
 in a row. Most of what is left has lost the word itself ("open my chat with", "set a timer for minutes"), and no rule can
 bring that back.
@@ -153,6 +157,9 @@ How to read the low numbers:
 
 ## Open faults
 
+- "Open desktop" fits GitHub Desktop and Docker Desktop, and the app list picks one of them at random, a different one after each
+  start. NEXUS asks first, but it should ask "which one?". This is in `app_registry.rs`, it was so before.
+- `local_pointer::tests::a_closed_port_is_noticed_at_once` fails in the Windows job on GitHub. It failed there before this change.
 - The name, the song or the number is often what is lost: 8 to 12 of 100 text commands do the right thing with a wrong one.
 - "Open github desktop", "page up", "page down" and "read my messages from the family group" are not understood even when
   every word is right. This is the parser, not the hearing, and is left to the session that owns it.
@@ -169,7 +176,7 @@ How to read the low numbers:
 - The dead-code check was run on Linux, where the list for Windows does not fit; none of the changed files has a new entry.
   Not run: the frontend, worker and desktop harness checks (none of their files changed), and the full Windows `ci` job.
 
-Tests: the whole Rust library suite, 4,570 of 4,571 pass (the one above), 58 are skipped as before. The local checks for hygiene, events, features,
+Tests: the whole Rust library suite, 4,571 of 4,572 pass (the one above), 58 are skipped as before. The local checks for hygiene, events, features,
 turn ends and Python pass. Every case that was put right is in `src-tauri/src/heard_commands/heard.txt`, the ordinary
 sentences in `ordinary.txt`.
 

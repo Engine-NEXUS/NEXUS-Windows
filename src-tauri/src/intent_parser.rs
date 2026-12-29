@@ -755,10 +755,11 @@ fn is_vague_pr_list(text: &str) -> bool {
         && (words.iter().any(|w| ABOUT_PRS.contains(&w.as_str())) || words.iter().all(|w| EMPTY.contains(&w.as_str())))
 }
 
-/// An app that is not here by exactly this name, or (`alike`) by none that sounds like it.
+/// An app that is not here by exactly this name, or (`alike`) by none that sounds like it. A Windows settings page is here.
 fn names_nothing_here(result: &ParseResult, alike: bool) -> bool {
     use crate::app_registry::{lookup, lookup_phonetic, lookup_strict};
     match &result.intent {
+        ParsedIntent::OpenApp { target } if crate::windows_settings::page_for(target).is_some() => false,
         ParsedIntent::OpenApp { target } | ParsedIntent::CloseApp { target } => lookup_strict(target).is_none() && !(alike && (lookup(target).is_some() || lookup_phonetic(target).is_some())),
         _ => false,
     }

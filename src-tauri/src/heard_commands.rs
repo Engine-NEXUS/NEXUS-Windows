@@ -154,6 +154,17 @@ fn every_heard_command_still_works() {
     assert!(wrong.is_empty(), "{} commands go wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// "mic settings" is no app, but Windows has the page: NEXUS's own settings must not open instead.
+#[test]
+fn a_windows_settings_page_is_not_a_misheard_command() {
+    let _apps = apps();
+    for (said, page) in [("open mic settings", "privacy-microphone"), ("open apps settings", "appsfeatures"), ("open power settings", "powersleep")] {
+        let result = crate::intent_parser::parse_deterministic(said).expect(said);
+        let crate::intent_parser::ParsedIntent::OpenApp { target } = &result.intent else { panic!("{said}: {:?}", result.intent) };
+        assert_eq!(crate::windows_settings::page_for(target).map(|p| p.uri), Some(page), "{said}");
+    }
+}
+
 #[test]
 fn ordinary_sentences_stay_ordinary() {
     let _apps = apps();
