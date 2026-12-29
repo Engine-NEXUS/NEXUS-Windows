@@ -527,6 +527,7 @@ impl World {
             texts,
             busy,
             cut: page.fold > 0 && page.ctls.len() > page.fold,
+            dialog: w.dialog,
         }
     }
 

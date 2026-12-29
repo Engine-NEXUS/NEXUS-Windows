@@ -112,6 +112,8 @@ pub struct View {
     pub busy: bool,
     /// There is more than could be read: something missing here may still exist.
     pub cut: bool,
+    /// It belongs to another window of its program: a question on top, not the program itself.
+    pub dialog: bool,
 }
 
 impl View {

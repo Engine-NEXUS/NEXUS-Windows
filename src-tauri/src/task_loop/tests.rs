@@ -17,6 +17,7 @@ fn view(title: &str, controls: Vec<Control>, texts: &[&str]) -> View {
         texts: texts.iter().map(ToString::to_string).collect(),
         busy: false,
         cut: false,
+        dialog: false,
     }
 }
 

@@ -272,6 +272,12 @@ impl Shell {
     }
 
     fn put(&mut self, program: usize, screen: usize, above: Option<u64>) {
+        // Its button pressed twice: the one that is there comes to the front.
+        if let Some(i) = self.wins.iter().position(|w| w.program == program && w.screen == screen && w.above.is_some() && above.is_some()) {
+            let w = self.wins.remove(i);
+            self.wins.push(w);
+            return;
+        }
         let id = self.id();
         let wait = if above.is_some() { 0 } else { self.faults.load_ms };
         let ready_at = self.now() + wait;
@@ -590,7 +596,7 @@ impl Shell {
             .collect();
         View {
             window: Window { id: w.id, pid: 400 + w.program as u32, app: p.app.clone(), title: if busy && p.splash_ms > 0 { p.app.clone() } else { title } },
-            controls, texts, busy, cut: s.fold > 0 && s.els.len() > s.fold,
+            controls, texts, busy, cut: s.fold > 0 && s.els.len() > s.fold, dialog: w.above.is_some(),
         }
     }
 

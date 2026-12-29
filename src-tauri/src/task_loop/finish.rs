@@ -940,7 +940,8 @@ impl Finish {
                     (t.window, t.pid) = (Some(view.window.id), Some(view.window.pid));
                 }
                 Check::Closed { place } => {
-                    if names_words(place, &view.window) {
+                    // Closing its advertisement does not close the program.
+                    if names_words(place, &view.window) && !view.dialog {
                         (t.window, t.pid, t.seen, t.waiting) = (Some(view.window.id), Some(view.window.pid), false, None);
                         if !t.windows.contains(&view.window.id) {
                             t.windows.push(view.window.id);
