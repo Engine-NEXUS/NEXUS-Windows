@@ -91,6 +91,8 @@ pub struct Live {
 struct Counts {
     changed: AtomicU32,
     shape: AtomicU32,
+    /// The last event and object that counted for `shape`, for the log.
+    last: AtomicU32,
 }
 struct News {
     /// From just before the reading: a change in between shows as a difference.
@@ -121,8 +123,10 @@ impl Watch {
                 let h = h.borrow();
                 let Some(c) = h.as_ref() else { return };
                 let shape = matches!(event, 4..=7 | EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_REORDER);
-                if shape {
+                // 0 is a whole window: those are compared one by one (`children`, `floating`)
+                if shape && object != 0 {
                     c.shape.fetch_add(1, Ordering::SeqCst);
+                    c.last.store(event << 16 | object as u32 & 0xFFFF, Ordering::SeqCst);
                 }
                 // not the focus and not the state: a button lights up under a press that is then lost
                 if shape || matches!(event, EVENT_OBJECT_SELECTION..=EVENT_OBJECT_SELECTIONWITHIN | EVENT_OBJECT_NAMECHANGE | EVENT_OBJECT_VALUECHANGE | EVENT_OBJECT_LIVEREGIONCHANGED) {
@@ -348,12 +352,12 @@ impl Live {
         self.good_for(window).is_ok() && self.same(&self.parts[c.at], &self.raw[c.at]).is_ok() && self.parts[c.at].get_bounding_rectangle().is_ok_and(|r| (r.get_left(), r.get_top()) == (self.raw[c.at].x, self.raw[c.at].y))
     }
 
-    fn good_for(&self, window: &WindowIdentity) -> Result<(), &'static str> {
-        let Some(news) = &self.news else { return Err("it is not listened to") };
+    fn good_for(&self, window: &WindowIdentity) -> Result<(), String> {
+        let Some(news) = &self.news else { return Err("it is not listened to".into()) };
         let why = if self.window != *window || self.area != window_area(window.hwnd) {
             "another window or another place"
         } else if news.counts.shape.load(Ordering::SeqCst) != news.shape {
-            "parts came or went"
+            return Err(format!("parts came or went ({:x})", news.counts.last.load(Ordering::SeqCst)));
         } else if !self.parts[0].get_framework_id().is_ok_and(|f| matches!(f.as_str(), "Win32" | "WinForm")) {
             "a program of a newer kind"
         } else if self.with_others || !floating(window).is_empty() {
@@ -362,7 +366,7 @@ impl Live {
         } else {
             return Ok(());
         };
-        Err(why)
+        Err(why.into())
     }
 
     /// The same reading with the words that changed since, or `None` when it has to be read again. The words matter: the
@@ -379,9 +383,19 @@ impl Live {
                 return Err("a part moved or was switched".into());
             }
             if a.text != b.text && a.shown {
-                let part = self.raw.iter_mut().find(|r| r.name == a.text && (r.x, r.y, r.w, r.h) == (a.area.x, a.area.y, a.area.w, a.area.h));
-                let r = part.ok_or("other words in a part that is not known")?;
-                (r.name, r.w, r.h) = (b.text.clone(), b.area.w, b.area.h);
+                match self.raw.iter().position(|r| r.window == a.hwnd) {
+                    // only this one part is asked again
+                    Some(n) => {
+                        let (now, e) = (state(&self.parts[n]), &self.parts[n]);
+                        let name = e.get_name().map_err(|_| "a part does not answer")?;
+                        let r = &mut self.raw[n];
+                        (r.name, r.w, r.h) = (name.chars().take(400).collect(), b.area.w, b.area.h);
+                        r.value = r.value.is_some().then_some(now.value).flatten().map(|v| v.chars().take(400).collect());
+                    }
+                    None if a.text.trim().is_empty() => return Err("words in a part that was empty".into()),
+                    // the program keeps this part to itself; it was not in the reading before either
+                    None => {}
+                }
             }
         }
         if let Some(n) = self.news.as_mut() {
