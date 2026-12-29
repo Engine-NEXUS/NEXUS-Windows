@@ -159,6 +159,12 @@ mod real {
         let lines = || std::fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>();
         let buttons = ["Calculate", "Preview", "Print label", "Refresh list", "Clear form", "Search customer", "Add line", "Copy address", "Next page", "Previous page"];
         for _ in 0..want {
+            // something else on the machine may come to the front; NEXUS then rightly presses nothing
+            let front = nexus_clicking::desktop_native::foreground();
+            if front.as_ref() != Some(&w) {
+                println!("  FRONT lost to {:?}, wanted {w:?}", front);
+                to_front(w.hwnd);
+            }
             let (said, right): (String, Vec<String>) = match rng.below(10) {
                 0..=2 => { let b = *rng.pick(&buttons); (format!("{} {}", rng.pick(&["click", "click the", "press the"]), b.to_lowercase()) + if rng.chance(50) { " button" } else { "" }, vec![format!("{b}\tclick\t")]) }
                 3 => { let c = *rng.pick(&["Red", "Green", "Blue"]); (format!("click the {} button", c.to_lowercase()), vec![format!("{c}\tclick\t")]) }
