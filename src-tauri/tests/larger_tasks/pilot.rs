@@ -35,29 +35,31 @@ pub(crate) enum How {
 }
 
 #[derive(Debug, Clone, Default)]
-struct Line {
-    n: usize,
-    role: String,
-    name: String,
-    near: String,
-    value: Option<String>,
-    on: Option<bool>,
-    greyed: bool,
-    focused: bool,
-    password: bool,
+pub(crate) struct Line {
+    pub n: usize,
+    pub role: String,
+    pub name: String,
+    pub near: String,
+    pub value: Option<String>,
+    pub on: Option<bool>,
+    pub greyed: bool,
+    pub focused: bool,
+    pub password: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Seen {
-    missing: String,
-    steps: String,
-    note: String,
-    app: String,
-    title: String,
-    loading: bool,
-    lines: Vec<Line>,
-    texts: Vec<String>,
-    earlier: Option<String>,
+    pub missing: String,
+    pub steps: String,
+    pub note: String,
+    pub app: String,
+    pub title: String,
+    pub loading: bool,
+    pub lines: Vec<Line>,
+    pub texts: Vec<String>,
+    pub earlier: Option<String>,
+    /// The window has more than is shown.
+    pub more: bool,
 }
 
 fn quoted(s: &str) -> Option<(&str, &str)> {
@@ -89,6 +91,7 @@ pub(crate) fn read(user: &str) -> Seen {
             s.earlier = rest.split_once(" = ").and_then(|(_, v)| quoted(v)).map(|(v, _)| v.to_string());
             continue;
         }
+        s.more |= line.starts_with("+ ");
         if let Some(t) = line.strip_prefix(". ") {
             s.texts.push(t.into());
             continue;
@@ -122,7 +125,7 @@ pub(crate) fn read(user: &str) -> Seen {
     s
 }
 
-fn esc(t: &str) -> String {
+pub(crate) fn esc(t: &str) -> String {
     t.replace('\\', "\\\\").replace('"', "\\\"")
 }
 

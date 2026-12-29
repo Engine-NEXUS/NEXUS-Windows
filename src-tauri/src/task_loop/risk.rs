@@ -35,7 +35,7 @@ const KINDS: &[(Risk, &[&str])] = &[
     (
         Risk::Pay,
         &["pay", "buy", "purchase", "checkout", "check out", "place order", "place your order", "order now", "buy now",
-          "transfer", "donate", "subscribe", "bezahlen", "kaufen", "payer", "pagar", "comprar", "оплатить", "支付"],
+          "transfer", "donate", "subscribe", "upgrade", "renew", "bezahlen", "kaufen", "payer", "pagar", "comprar", "оплатить", "支付"],
     ),
     (
         Risk::Delete,
@@ -45,11 +45,26 @@ const KINDS: &[(Risk, &[&str])] = &[
     ),
     (
         Risk::Send,
-        &["send", "submit", "post", "publish", "reply all", "tweet", "share", "invite", "send now", "senden",
+        &["send", "submit", "post", "publish", "reply all", "tweet", "share", "invite", "send now", "register", "sign up", "signup", "enroll", "rsvp", "senden",
           "envoyer", "enviar", "отправить", "发送", "送信", "보내기"],
     ),
     (Risk::Other, &["deploy", "publish release", "force push", "close pull request", "close issue", "call", "book now", "accept all", "run", "execute"]),
 ];
+
+/// The same deeds as a window tells about them: "Old backups can be deleted to free 3 GB."
+const TOLD: &[(Risk, &[&str])] = &[
+    (Risk::Merge, &["merged", "merging"]),
+    (Risk::PowerOff, &["restarted", "restarting", "rebooted", "shutting down", "signed out", "logged out"]),
+    (Risk::Pay, &["paid", "paying", "bought", "buying", "purchased", "purchasing", "charged", "billed", "transferred"]),
+    (Risk::Delete, &["deleted", "deleting", "removed", "removing", "erased", "erasing", "discarded", "replaced", "overwritten", "uninstalled", "wiped", "cleared", "lost"]),
+    (Risk::Send, &["sent", "sending", "submitted", "submitting", "posted", "published", "shared", "sharing", "invited"]),
+];
+
+/// What a text in a window says that will happen.
+fn told(text: &str) -> Option<Risk> {
+    let t = plain(text);
+    named(text).or_else(|| TOLD.iter().find(|(_, words)| words.iter().any(|w| has_words(&t, w))).map(|(risk, _)| *risk))
+}
 
 /// Buttons that mean whatever the window says they mean.
 const GENERIC: &[&str] = &[
@@ -116,7 +131,7 @@ fn button(control: &Control, view: &View) -> Option<Risk> {
     if generic(&control.name) && control.role != Role::Check {
         // "Yes" means what the question above it says. A question that could not be read is not a harmless one.
         let mut words = std::iter::once(&view.window.title).chain(&view.texts);
-        return match words.find_map(|t| named(t)) {
+        return match words.find_map(|t| told(t)) {
             Some(risk) => Some(risk),
             // "Are you sure?" does not say of what.
             None if view.texts.is_empty() || view.texts.iter().any(|t| t.contains('?')) => Some(Risk::Unknown),
@@ -159,7 +174,8 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
                 // In a box it sends in every chat and submits in most forms, whether or not a button says so.
                 Some(c) if c.role == Role::Edit => {
                     let known = view.controls.iter().filter(|c| c.enabled && !c.role.takes_text()).filter_map(|c| button(c, view)).min();
-                    Some(known.filter(|r| *r != Risk::Unknown).unwrap_or(Risk::Send))
+                    // A "Call" button beside a chat box does not make it a call.
+                    Some(known.filter(|r| !matches!(r, Risk::Unknown | Risk::Other)).unwrap_or(Risk::Send))
                 }
                 // The cursor may be in a form that is scrolled out of sight.
                 None if view.cut => Some(Risk::Unknown),
@@ -183,7 +199,9 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
             if command_app(app) {
                 Some(Risk::Other)
             } else {
-                named(app)
+                // Only a deed of its own ("Shut down"). A program may be called Total Commander or Send Anywhere.
+                let a = plain(app);
+                KINDS.iter().find(|(_, words)| words.contains(&a.as_str())).map(|(risk, _)| *risk)
             }
         }
         Act::Scroll { .. } | Act::Wait { .. } => None,

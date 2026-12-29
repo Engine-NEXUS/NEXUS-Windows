@@ -33,6 +33,7 @@ mod plan;
 mod prompt;
 mod reply;
 mod risk;
+mod sentence;
 #[cfg(test)]
 mod tests;
 mod unclear;
@@ -88,7 +89,7 @@ pub struct Control {
 
 impl Control {
     pub fn label(&self) -> String {
-        if self.near.is_empty() { self.name.clone() } else { format!("{} {}", self.near, self.name) }
+        format!("{} {}", self.near, self.name).trim().to_string()
     }
 }
 
@@ -506,8 +507,11 @@ impl Run<'_> {
     fn round(&mut self) -> Flow {
         self.halted()?;
         if self.finish.might_be_done() {
-            if let Ok(seen) = self.confirm_done()? {
-                return Err(End::Done(seen));
+            match self.confirm_done()? {
+                Ok(seen) => return Err(End::Done(seen)),
+                // Everything is there, and something still speaks against it: the model hears it without having to ask.
+                Err(missing) if self.note.is_empty() && self.plan.is_empty() => self.note = format!("not finished: {missing}"),
+                Err(_) => {}
             }
         }
         let spent = self.desktop.now_ms().saturating_sub(self.started).saturating_sub(self.waited_for_owner);
@@ -824,7 +828,10 @@ impl Run<'_> {
         if let Some(risk) = judge(&self.view) {
             known = risk::of(&act, &self.view).is_some();
             let q = Question::about(risk, what.clone(), &self.view, &self.finish.typed_out_of_sight(&self.view));
-            if self.sent.contains(&q) {
+            if self.finish.forbids(risk) {
+                return self.refuse("the owner said not to do that".into(), End::Declined { step: what, silent: false });
+            }
+            if self.sent.iter().any(|old| self.same_question(old, &q)) {
                 // Its effect may only be late. It never runs twice, and it is not given up at once either.
                 return self.refuse("that ran already and must not run twice. Wait for the result".into(), End::Unsure(what));
             }
@@ -843,7 +850,7 @@ impl Run<'_> {
             // The yes was for this window, this button and this text. If any of it is different now, it is void.
             let now = look(self.desktop)?;
             let still = same_target(&act, &self.view, &now)
-                && judge(&now).is_some_and(|r| Question::about(r, what.clone(), &now, &self.finish.typed_out_of_sight(&now)) == q);
+                && judge(&now).is_some_and(|r| self.same_question(&Question::about(r, what.clone(), &now, &self.finish.typed_out_of_sight(&now)), &q));
             self.finish.observe(&now);
             self.view = now;
             if !still {
@@ -931,6 +938,17 @@ impl Run<'_> {
         }
         self.stuck = None;
         Ok(())
+    }
+
+    /// The same question, whatever a clock or a counter on the page says by now. What counts as one was learned before
+    /// the owner was asked: a price that changes while they think makes it another question.
+    fn same_question(&self, a: &Question, b: &Question) -> bool {
+        let calm = |q: &Question| {
+            let mut q = q.clone();
+            q.says.retain(|t| !self.lively.contains(&shape(t)));
+            q
+        };
+        calm(a) == calm(b)
     }
 
     fn no_effect(&mut self, signature: String, what: String, why: &str) -> Flow {

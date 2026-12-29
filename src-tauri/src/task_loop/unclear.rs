@@ -4,7 +4,8 @@
 //!
 //! The answer is put where the piece was missing, so the finish line is read from the owner's words alone.
 
-use super::finish::{clauses, norm, position, strip, tokens, words, Token, FILLER};
+use super::finish::{norm, words};
+use super::sentence::{clauses, position, strip, tokens, Token, FILLER, POLITE};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Gap {
@@ -40,7 +41,7 @@ pub(crate) fn never_mind(said: &str) -> bool {
 
 /// What people say in front of a name when they answer a question.
 const LEAD: &[&str] = &[
-    "it's", "it", "is", "the", "one", "called", "named", "i", "mean", "meant", "to", "please", "um", "uh", "that's", "my", "a", "an", "file", "for",
+    "it's", "it", "is", "the", "one", "called", "named", "i", "mean", "meant", "to", "please", "um", "uh", "that's", "my", "a", "an", "file", "for", "call", "as", "name", "save", "under", "app",
 ];
 
 /// "It's the one called old.txt, please" → "old.txt". Capitals stay.
@@ -104,7 +105,7 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
     let low = |t: &Token| if t.quoted { String::new() } else { t.low.clone() };
     for (n, clause) in all.iter().enumerate() {
         let (mut verb, mut from) = (low(&clause[0]), 0);
-        while from + 1 < clause.len() && ["nexus", "please", "can", "could", "would", "you", "hey", "now", "then", "and"].contains(&verb.as_str()) {
+        while from + 1 < clause.len() && POLITE.contains(&verb.as_str()) {
             from += 1;
             verb = low(&clause[from]);
         }
@@ -208,7 +209,12 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
                 let says = body.iter().any(|t| t.quoted) || has(&["saying", "subject", "body", "that"]) || ["message", "text"].iter().any(|w| {
                     body.iter().position(|t| low(t) == *w).is_some_and(|i| body.get(i + 1).is_some_and(|t| !["to", "with", "for", "in", "on"].contains(&low(t).as_str())))
                 });
-                let later = all.get(n + 1).is_some_and(|c| ["write", "type", "say", "put", "enter", "set"].contains(&low(&c[0]).as_str()));
+                // "… and write hello": into that mail. "Then write hello in Word" is another errand.
+                let later = all.get(n + 1).is_some_and(|c| {
+                    let place = c.iter().rposition(|t| ["in", "into", "on", "to"].contains(&low(t).as_str())).map_or(vec![], |i| strip(&c[i + 1..]));
+                    ["write", "type", "say", "put", "enter", "set"].contains(&low(&c[0]).as_str())
+                        && place.iter().all(|w| ["message", "mail", "email", "body", "subject", "chat"].contains(&w.as_str()))
+                });
                 let to = match verb.as_str() {
                     "send" => has(&["to"]) || body.first().is_some_and(|t| !t.quoted && !FILLER.contains(&t.low.as_str()) && !KINDS.contains(&t.low.as_str())),
                     _ => body.first().is_some_and(|t| !t.quoted && !["with", "saying", "a", "an", "the"].contains(&t.low.as_str())),

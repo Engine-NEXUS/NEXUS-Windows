@@ -8,6 +8,7 @@
 //! not done. The checks themselves are NEXUS's own.
 
 use super::risk::{self, Question, Risk};
+use super::sentence::{self, FILLER};
 use super::{Act, Control, Event, Role, View, Window};
 
 /// Lower case, one space, no hidden characters.
@@ -17,8 +18,10 @@ pub(crate) fn norm(text: &str) -> String {
 
 pub(crate) fn words(text: &str) -> Vec<String> {
     norm(text)
-        .split(|c: char| !(c.is_alphanumeric() || "@.'_".contains(c)))
-        .map(|w| w.trim_matches(['.', '\'']).to_string())
+        .replace('’', "'")
+        .split(|c: char| !(c.is_alphanumeric() || "@.'_+".contains(c)))
+        // "Notepad++" is another program than Notepad.
+        .map(|w| if w.ends_with("++") { w.to_string() } else { w.trim_matches(['.', '\'', '+']).to_string() })
         .filter(|w| !w.is_empty())
         .collect()
 }
@@ -54,7 +57,7 @@ fn same_word(a: &str, b: &str) -> bool {
 /// The words of a text, and the pieces of a file name: "budget" means budget.xlsx.
 pub(crate) fn parts(text: &str) -> Vec<String> {
     let mut all = words(text);
-    let more: Vec<String> = all.iter().filter(|w| !w.contains('@')).flat_map(|w| w.split(['.', '_'])).map(String::from).collect();
+    let more: Vec<String> = all.iter().filter(|w| !w.contains('@')).flat_map(|w| w.split(['.', '_']).chain(w.strip_suffix("'s"))).map(String::from).collect();
     all.extend(more);
     all
 }
@@ -84,38 +87,77 @@ fn names_words(name: &[String], w: &Window) -> bool {
 /// The same thing under its usual other names. From here and not from the model, which could call anything "total".
 const SAME_LABEL: &[&[&str]] = &[
     &["total", "amount due", "grand total", "total amount", "balance due"],
-    &["to", "recipient", "recipients"],
-    &["body", "message", "message body", "text"],
+    &["to", "recipient", "recipients", "to recipients", "send to"],
+    &["body", "message", "message body", "text", "mail text", "message text", "email body", "write a message", "type a message"],
     &["email", "e mail", "email address"],
     &["phone", "phone number", "telephone"],
+    &["result", "display", "answer", "number"],
+    &["title", "event name", "event title", "add a title"],
 ];
 
-/// The one control a label means: the exact name first, then the only one that contains all its words.
-fn find<'a>(label: &[String], among: &[&'a Control]) -> Option<&'a Control> {
-    let mut names: Vec<Vec<String>> = vec![label.to_vec()];
+/// The same label under its other names, the name itself first.
+fn spellings(label: &[String]) -> Vec<Vec<String>> {
     let joined = label.join(" ");
-    for group in SAME_LABEL.iter().filter(|g| g.contains(&joined.as_str())) {
-        names.extend(group.iter().filter(|g| **g != joined).map(|g| words(g)));
+    let mut all = vec![label.to_vec()];
+    for group in SAME_LABEL {
+        for own in group.iter().filter(|g| has_name(&joined, g)) {
+            // "ann lee phone number" is "ann lee phone". A single "to" or "number" inside a longer name is not.
+            if joined != **own && (joined.starts_with(own) || own.len() < 4) {
+                continue;
+            }
+            all.extend(group.iter().filter(|g| *g != own).map(|g| words(&joined.replacen(own, g, 1))));
+        }
     }
-    let only = |hits: Vec<&'a Control>| if hits.len() == 1 { Some(hits[0]) } else { None };
+    all
+}
+
+/// A name without what it explains: "Message Body, press Alt+F10 to exit".
+fn short(name: &str) -> &str {
+    name.split([',', '(', ':']).next().unwrap_or(name)
+}
+
+/// All controls a label could mean: the best kind of match that there is, exact names before those that only contain
+/// its words.
+fn fitting<'a>(label: &[String], among: &[&'a Control]) -> Vec<&'a Control> {
+    let named = |f: &dyn Fn(&Control) -> bool| among.iter().filter(|c| f(c)).copied().collect::<Vec<&'a Control>>();
+    let names = spellings(label);
     for name in &names {
-        let exact: Vec<&Control> = among.iter().filter(|c| words(&c.label()) == *name).copied().collect();
-        if !exact.is_empty() {
-            return only(exact);
-        }
-        let named: Vec<&Control> = among.iter().filter(|c| words(&c.name) == *name).copied().collect();
-        if !named.is_empty() {
-            return only(named);
+        let hits = [
+            named(&|c| words(&c.label()) == *name),
+            named(&|c| words(&c.name) == *name),
+            named(&|c| words(short(&c.name)) == *name),
+        ];
+        if let Some(hits) = hits.into_iter().find(|h| !h.is_empty()) {
+            return hits;
         }
     }
-    only(among.iter().filter(|c| has_all(&c.label(), label)).copied().collect())
+    // "To" is in half of all names.
+    if label.len() == 1 && FILLER.contains(&label[0].as_str()) {
+        return named(&|c| words(&c.name).first() == Some(&label[0]));
+    }
+    let short_names = |n: &Vec<String>| named(&|c| has_all(&format!("{} {}", c.near, short(&c.name)), n));
+    let some = names.iter().map(short_names).find(|h| !h.is_empty());
+    some.or_else(|| names.iter().map(|n| named(&|c| has_all(&c.label(), n))).find(|h| !h.is_empty())).unwrap_or_default()
+}
+
+/// The one control a label means.
+fn find<'a>(label: &[String], among: &[&'a Control]) -> Option<&'a Control> {
+    let hits = fitting(label, among);
+    if hits.len() == 1 { Some(hits[0]) } else { None }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Check {
     Window { place: Vec<String> },
     /// This text stands in this box. `label` empty: any box, but NEXUS must have typed it.
-    Text { label: Vec<String>, place: Vec<String>, text: String },
+    /// `whole`: "write three boxes left in the garage" when no garage is in sight: the place belonged to the text.
+    Text { label: Vec<String>, place: Vec<String>, text: String, whole: Option<String> },
+    /// A new row in a list, or a line in a document.
+    Added { text: String, place: Vec<String> },
+    /// Looked up, and the results show it.
+    Searched { text: String, place: Vec<String>, whole: Option<String> },
+    /// This window is gone.
+    Closed { place: Vec<String> },
     /// The value named `what` stands in the other place.
     Copied { what: Vec<String>, from: Vec<String>, label: Vec<String>, place: Vec<String> },
     Switched { label: Vec<String>, on: bool, place: Vec<String> },
@@ -131,6 +173,19 @@ pub(crate) enum Check {
 }
 
 impl Check {
+    pub(crate) fn text(label: Vec<String>, place: Vec<String>, text: String) -> Self {
+        Check::Text { label, place, text, whole: None }
+    }
+
+    /// Where the owner said it belongs.
+    fn place(&self) -> &[String] {
+        match self {
+            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } | Check::Did { .. } => &[],
+            Check::Window { place } | Check::Closed { place } | Check::Text { place, .. } | Check::Added { place, .. } | Check::Searched { place, .. }
+            | Check::Copied { place, .. } | Check::Switched { place, .. } | Check::Gone { place, .. } => place,
+        }
+    }
+
     fn describe(&self) -> String {
         let at = |label: &[String], place: &[String]| {
             let mut s = String::new();
@@ -144,7 +199,12 @@ impl Check {
         };
         match self {
             Check::Window { place } => format!("{} is open", place.join(" ")),
-            Check::Text { label, place, text } => format!("\"{}\"{}", super::prompt::clean(text, 80), at(label, place)),
+            Check::Text { whole: Some(whole), .. } => format!("\"{}\"", super::prompt::clean(whole, 80)),
+            Check::Added { text, place } => format!("\"{}\" added{}", super::prompt::clean(text, 80), at(&[], place)),
+            Check::Searched { whole: Some(whole), .. } => format!("results for \"{}\"", super::prompt::clean(whole, 80)),
+            Check::Searched { text, place, .. } => format!("results for \"{}\"{}", super::prompt::clean(text, 80), at(&[], place)),
+            Check::Closed { place } => format!("{} is closed", place.join(" ")),
+            Check::Text { label, place, text, .. } => format!("\"{}\"{}", super::prompt::clean(text, 80), at(label, place)),
             Check::Copied { what, label, place, .. } => format!("the {}{}", what.join(" "), at(label, place)),
             Check::Switched { label, on, .. } => format!("{} is {}", label.join(" "), if *on { "on" } else { "off" }),
             Check::Gone { name, .. } => format!("{name} is deleted"),
@@ -182,6 +242,8 @@ struct Track {
     seen: bool,
     kept: Kept,
     window: Option<u64>,
+    /// The program it was seen in. What the next errand says without a place belongs there too.
+    pid: Option<u32>,
     control: Option<u64>,
     /// Its name, for a program that builds its controls anew.
     name: String,
@@ -200,6 +262,12 @@ struct Track {
     chosen: bool,
     /// The owner said which of the boxes that have the very same name, counted from the top.
     nth: Option<usize>,
+    /// `Added`: how many rows of that name there were before.
+    before: Option<usize>,
+    /// `Gone`: the rows above and below it, while it was still there.
+    beside: (Option<String>, Option<String>),
+    /// `Closed`: every window of that name that was seen.
+    windows: Vec<u64>,
 }
 
 /// Several things fit. The owner has to say which.
@@ -285,6 +353,8 @@ pub(crate) struct Finish {
     edited: Vec<String>,
     /// Risky steps that ran, and whether the request asked for them.
     approved: Vec<(String, bool)>,
+    /// What the owner said must not happen.
+    never: Vec<Risk>,
 }
 
 const FAILED: &[&str] = &[
@@ -293,11 +363,26 @@ const FAILED: &[&str] = &[
 ];
 const SAVE_NOW: &[&str] = &["save", "save changes", "apply", "apply changes", "update"];
 /// Buttons that take over what stands in the boxes of their window.
-const KEEPS: &[&str] = &["ok", "apply", "next", "continue", "create", "add", "done", "update", "submit", "finish"];
+const KEEPS: &[&str] = &["ok", "apply", "next", "continue", "create", "add", "done", "update", "finish"];
 
 fn failure(text: &str) -> bool {
     let t = norm(text).replace('’', "'");
     FAILED.iter().any(|f| t.contains(f))
+}
+
+/// A button that saves: "Save", "Save changes", "Save & close", "Apply". Not "Save as", which only asks.
+fn saving(name: &str) -> bool {
+    SAVE_NOW.contains(&name) || (name.starts_with("save ") && !has_name(name, "as"))
+}
+
+/// What stands in a box, a switch or a list, and not a deed.
+fn content(check: &Check) -> bool {
+    matches!(check, Check::Text { .. } | Check::Added { .. } | Check::Copied { .. } | Check::Switched { .. })
+}
+
+/// Rows that are called exactly so.
+fn rows_named(view: &View, text: &str) -> usize {
+    view.controls.iter().filter(|c| matches!(c.role, Role::Item | Role::Link) && same_value(&c.name, text)).count()
 }
 
 fn unsaved(view: &View) -> bool {
@@ -366,15 +451,20 @@ fn read_values(view: &View, what: &[String]) -> Vec<(String, String)> {
     if let Some(c) = find(what, &with_value) {
         return vec![pair(c)];
     }
-    let mut labels = vec![what.join(" ")];
-    for group in SAME_LABEL.iter().filter(|g| g.contains(&what.join(" ").as_str())) {
-        labels.extend(group.iter().map(ToString::to_string));
-    }
-    let mut hits: Vec<(String, String)> = same_name(what, &with_value).into_iter().map(pair).collect();
+    let labels: Vec<String> = spellings(what).iter().map(|w| w.join(" ")).collect();
+    let mut hits: Vec<(String, String)> = fitting(what, &with_value).into_iter().map(pair).collect();
     if hits.is_empty() {
-        let lines = view.texts.iter().filter_map(|t| t.split_once(':'));
-        let mine = lines.filter(|(l, v)| !v.trim().is_empty() && labels.contains(&words(l).join(" ")));
-        hits = mine.map(|(l, v)| (format!("{} {}", l.trim(), v.trim()), v.trim().to_string())).collect();
+        let mine = |l: &str| labels.contains(&words(l).join(" "));
+        let digit = |v: &str| v.contains(|c: char| c.is_ascii_digit());
+        // "Total: 118.40", "Display is 42", or the name and its value as two texts.
+        for (i, t) in view.texts.iter().enumerate() {
+            let next = view.texts.get(i + 1).filter(|v| mine(t) && digit(v)).map(|v| (t.as_str(), v.as_str()));
+            for (l, v) in [t.split_once(':'), t.split_once(" is ").filter(|(_, v)| digit(v)), next].into_iter().flatten() {
+                if mine(l) && !v.trim().is_empty() {
+                    hits.push((format!("{} {}", l.trim(), v.trim()), v.trim().to_string()));
+                }
+            }
+        }
     }
     let mut out: Vec<(String, String)> = Vec::new();
     for h in hits {
@@ -385,18 +475,12 @@ fn read_values(view: &View, what: &[String]) -> Vec<(String, String)> {
     out
 }
 
-/// Every control a label could mean, when `find` could not choose.
-fn same_name<'a>(label: &[String], among: &[&'a Control]) -> Vec<&'a Control> {
-    let named: Vec<&Control> = among.iter().filter(|c| words(&c.name) == *label).copied().collect();
-    if named.is_empty() { among.iter().filter(|c| has_all(&c.label(), label)).copied().collect() } else { named }
-}
-
 /// The labels of all that fit, if the step touches one of them and nothing tells them apart but the owner.
 fn several(label: &[String], nth: Option<usize>, among: &[&Control], touched: &Control) -> Option<Vec<String>> {
     if label.is_empty() || find_nth(label, nth, among).is_some() {
         return None;
     }
-    let fit = same_name(label, among);
+    let fit = fitting(label, among);
     if fit.len() < 2 || !fit.iter().any(|c| c.id == touched.id) {
         return None;
     }
@@ -409,7 +493,7 @@ fn several(label: &[String], nth: Option<usize>, among: &[&Control], touched: &C
 /// `find`, or the one the owner chose among several with the very same name.
 fn find_nth<'a>(label: &[String], nth: Option<usize>, among: &[&'a Control]) -> Option<&'a Control> {
     match nth {
-        Some(n) => same_name(label, among).get(n).copied(),
+        Some(n) => fitting(label, among).get(n).copied(),
         None => find(label, among),
     }
 }
@@ -423,42 +507,65 @@ fn rows_like<'a>(view: &'a View, name: &str) -> Vec<&'a Control> {
 
 impl Finish {
     pub(crate) fn read(request: &str) -> Self {
-        let mut open = Vec::new();
-        let mut tracks = Vec::new();
-        for (clause, check) in read_checks(request, &mut open) {
-            tracks.push(Track {
-                check,
-                clause,
-                seen: false,
-                kept: Kept::No,
-                window: None,
-                control: None,
-                name: String::new(),
-                source: None,
-                waiting: None,
-                slipped: false,
-                doubt: None,
-                values: vec![],
-                raw: vec![],
-                chosen: false,
-                nth: None,
-            });
+        let sentence::Reading { checks, open, never } = sentence::read(request);
+        let track = |(clause, check)| Track {
+            check,
+            clause,
+            seen: false,
+            kept: Kept::No,
+            window: None,
+            pid: None,
+            control: None,
+            name: String::new(),
+            source: None,
+            waiting: None,
+            slipped: false,
+            doubt: None,
+            values: vec![],
+            raw: vec![],
+            chosen: false,
+            nth: None,
+            before: None,
+            beside: (None, None),
+            windows: vec![],
+        };
+        Self { tracks: checks.into_iter().map(track).collect(), open, typed: vec![], flipped: vec![], edited: vec![], approved: vec![], never }
+    }
+
+    /// Is this window the one errand `i` is about? Without a place of its own it goes on where the one before it was.
+    fn here(&self, i: usize, w: &Window) -> bool {
+        let place = self.tracks[i].check.place();
+        if !place.is_empty() { names_words(place, w) } else { self.goes_on(i, w) }
+    }
+
+    fn goes_on(&self, i: usize, w: &Window) -> bool {
+        let Some(before) = i.checked_sub(1).and_then(|i| self.tracks.get(i)) else { return true };
+        match before.pid {
+            Some(pid) => pid == w.pid,
+            None => self.here(i - 1, w),
         }
-        Self { tracks, open, typed: vec![], flipped: vec![], edited: vec![], approved: vec![] }
+    }
+
+    /// The owner said that this must not happen.
+    pub(crate) fn forbids(&self, risk: Risk) -> bool {
+        self.never.contains(&risk)
     }
 
     /// May the task act in the window that happens to be in front when it starts? "Type hello" means that window;
     /// "write hello in notepad" does not, unless it is Notepad.
     pub(crate) fn starts_in(&self, w: &Window) -> bool {
         let mut places = self.tracks.iter().flat_map(|t| match &t.check {
-            Check::Window { place } | Check::Text { place, .. } | Check::Switched { place, .. } | Check::Gone { place, .. } => {
-                vec![place]
-            }
-            Check::Copied { from, place, .. } => vec![from, place],
-            Check::Saved { .. } | Check::Did { .. } => vec![],
+            Check::Copied { from, place, .. } => vec![from.as_slice(), place.as_slice()],
+            Check::Text { place, .. } | Check::Searched { place, .. } => vec![place.as_slice()],
+            c => vec![c.place()],
         });
         let places: Vec<_> = places.by_ref().filter(|p| !p.is_empty()).collect();
-        places.is_empty() || places.iter().any(|p| names_words(p, w))
+        if places.iter().any(|p| names_words(p, w)) {
+            return true;
+        }
+        // "In that program, do something" that was not understood: some window is meant, and nobody knows which.
+        let elsewhere = self.open.iter().any(|o| words(o).iter().any(|w| ["in", "on", "from", "into"].contains(&w.as_str())) && !mentions(o, &w.app));
+        places.is_empty() && !elsewhere
     }
 
     /// Can "done" be said at all for this request?
@@ -509,7 +616,6 @@ impl Finish {
             };
             Some(Which { question, track, options })
         };
-        let here = |place: &[String]| place.is_empty() || names_words(place, &view.window);
         let control = match act {
             Act::Click { control } | Act::Type { control, .. } => view.control(*control),
             _ => None,
@@ -517,34 +623,35 @@ impl Finish {
         for (i, t) in self.tracks.iter().enumerate().filter(|(_, t)| !t.seen) {
             // The value to copy is there twice. Asked before the window that shows it is left.
             if let (Check::Copied { what, .. }, None) = (&t.check, &t.source) {
-                if t.values.len() > 1 && matches!(act, Act::Open { .. } | Act::Type { .. }) {
+                if t.values.len() > 1 && matches!(act, Act::Open { .. } | Act::Type { .. } | Act::Wait { .. }) {
                     return made(i, &what.join(" "), t.values.clone());
                 }
             }
             let Some(c) = control else { continue };
+            let (here, on) = (self.here(i, &view.window), self.goes_on(i, &view.window));
             match &t.check {
-                Check::Gone { name, place } if t.name.is_empty() && here(place) => {
+                Check::Gone { name, .. } if t.name.is_empty() && here => {
                     let rows = rows_like(view, name);
                     let touched = rows.iter().any(|r| r.id == c.id || (!c.near.is_empty() && r.name == c.near));
                     if touched && (rows.len() > 1 || view.cut) {
                         return made(i, name, rows.iter().map(|r| r.name.clone()).collect());
                     }
                 }
-                Check::Text { label, place, text } => {
+                Check::Text { label, place, text, whole: None } => {
                     if !matches!(act, Act::Type { text: typed, .. } if same_value(typed, text)) {
                         continue;
                     }
-                    let label = if here(place) { label } else if label.is_empty() { place } else { continue };
+                    let label = if here { label } else if label.is_empty() && on { place } else { continue };
                     if let Some(two) = several(label, t.nth, &boxes(view), c) {
                         return made(i, &label.join(" "), two);
                     }
                 }
-                Check::Copied { label, place, .. } if here(place) && matches!(act, Act::Type { .. }) => {
+                Check::Copied { label, place, .. } if (here || place.is_empty()) && matches!(act, Act::Type { .. }) => {
                     if let Some(two) = several(label, t.nth, &boxes(view), c) {
                         return made(i, &label.join(" "), two);
                     }
                 }
-                Check::Switched { label, place, .. } if here(place) => {
+                Check::Switched { label, .. } if here => {
                     let switches: Vec<&Control> = view.controls.iter().filter(|c| c.role == Role::Check && c.on.is_some()).collect();
                     if let Some(two) = several(label, t.nth, &switches, c) {
                         return made(i, &label.join(" "), two);
@@ -588,16 +695,16 @@ impl Finish {
 
     /// The step takes something else than the owner's words say, and the right one is on the screen.
     pub(crate) fn not_meant(&self, act: &Act, view: &View) -> Option<String> {
-        let here = |place: &[String]| place.is_empty() || names_words(place, &view.window);
         match act {
             Act::Type { control, text } => {
                 let c = view.control(*control).filter(|c| !risk::lookup(c))?;
                 let all = boxes(view);
                 let mut other = None;
-                for t in &self.tracks {
+                for (i, t) in self.tracks.iter().enumerate() {
+                    let here = self.here(i, &view.window);
                     let (label, wanted) = match &t.check {
-                        Check::Text { label, place, text } if here(place) => (label, Some(text)),
-                        Check::Copied { label, place, .. } if here(place) => (label, t.source.as_ref()),
+                        Check::Text { label, text, .. } if here => (label, Some(text)),
+                        Check::Copied { label, place, .. } if here || place.is_empty() => (label, t.source.as_ref()),
                         _ => continue,
                     };
                     if label.is_empty() || !wanted.is_some_and(|w| same_value(w, text)) {
@@ -650,18 +757,81 @@ impl Finish {
         for t in self.tracks.iter_mut().filter(|t| t.slipped && t.kept != Kept::No) {
             t.doubt = Some(format!("{} changed while I did it", t.check.describe()));
         }
-        let typed = &self.typed;
-        for t in &mut self.tracks {
+        for i in 0..self.tracks.len() {
+            let (here, on) = (self.here(i, &view.window), self.goes_on(i, &view.window));
+            let typed = &self.typed;
+            let t = &mut self.tracks[i];
+            if let Check::Text { place, text, whole, .. } | Check::Searched { place, text, whole } = &mut t.check {
+                if let Some(all) = whole.clone() {
+                    // "… left in the garage": a window, a box, or only words?
+                    if names_words(place, &view.window) || (on && !fitting(place, &boxes(view)).is_empty()) {
+                        *whole = None;
+                    } else if on && typed.iter().any(|t| t.window == view.window.id && same_value(&t.text, &all)) {
+                        *text = all;
+                        place.clear();
+                        *whole = None;
+                    }
+                }
+            }
             match &t.check {
                 Check::Window { place } => {
                     if names_words(place, &view.window) && !view.busy {
                         t.seen = true;
                         t.window = Some(view.window.id);
+                        t.pid = Some(view.window.pid);
                     }
                 }
-                Check::Text { label, place, text } => {
-                    let hit = holds(view, label, t.nth, place, text, typed);
+                Check::Text { whole: Some(_), .. } => {}
+                Check::Text { label, place, text, .. } => {
+                    let label = if here { Some(label) } else if label.is_empty() && on { Some(place) } else { None };
+                    let hit = label.and_then(|l| holds(view, l, t.nth, text, typed));
                     settle(t, view, hit);
+                }
+                Check::Added { text, place } => {
+                    let named = names_words(place, &view.window) || (place.is_empty() && here);
+                    if !named || view.busy {
+                        // "Add it to the notes": a box of the window the owner spoke of.
+                        if !named && on && !place.is_empty() {
+                            let hit = holds(view, place, t.nth, text, typed);
+                            settle(t, view, hit);
+                        }
+                        continue;
+                    }
+                    let rows = rows_named(view, text);
+                    let before = *t.before.get_or_insert(rows);
+                    let line = boxes(view).into_iter().filter(|c| c.role != Role::Edit);
+                    let line = line.filter(|c| typed.iter().any(|t| t.window == view.window.id && (t.control == c.id || t.label == c.label()) && same_value(&t.text, text)));
+                    let hit = line.map(|c| (c.id, box_has(c, text, typed, view.window.id))).max_by_key(|(_, yes)| *yes);
+                    if hit.is_some() {
+                        settle(t, view, hit);
+                    } else if rows > before {
+                        (t.seen, t.window, t.pid, t.control) = (true, Some(view.window.id), Some(view.window.pid), None);
+                    } else if t.window == Some(view.window.id) && !view.cut && t.kept != Kept::Sent {
+                        t.seen = false;
+                    }
+                }
+                Check::Searched { whole: Some(_), .. } => {}
+                Check::Searched { text, .. } => {
+                    let Some(p) = &mut t.waiting else { continue };
+                    if view.window.pid != p.pid || view.busy {
+                        continue;
+                    }
+                    p.notice_failure(view);
+                    let names = view.controls.iter().filter(|c| !c.role.takes_text()).map(|c| c.name.as_str());
+                    let shows = said(view).chain(names).any(|s| count(s, text) > 0 && !p.said.iter().any(|old| old == s));
+                    t.seen = !p.failed && (shows || t.seen);
+                    (t.window, t.pid) = (Some(view.window.id), Some(view.window.pid));
+                }
+                Check::Closed { place } => {
+                    if names_words(place, &view.window) {
+                        (t.window, t.pid, t.seen, t.waiting) = (Some(view.window.id), Some(view.window.pid), false, None);
+                        if !t.windows.contains(&view.window.id) {
+                            t.windows.push(view.window.id);
+                        }
+                    } else if let Some(p) = &mut t.waiting {
+                        p.closed = true;
+                        t.seen = true;
+                    }
                 }
                 Check::Copied { what, from, label, place } => {
                     let target = !place.is_empty() && names_words(place, &view.window);
@@ -681,21 +851,22 @@ impl Finish {
                         }
                     }
                     if let Some(value) = t.source.clone().filter(|_| !source || target) {
-                        let hit = holds(view, label, t.nth, place, &value, typed);
+                        let label = if place.is_empty() || target { Some(label) } else if label.is_empty() && on { Some(place) } else { None };
+                        let hit = label.and_then(|l| holds(view, l, t.nth, &value, typed));
                         settle(t, view, hit);
                     }
                 }
-                Check::Switched { label, on, place } => {
-                    if !place.is_empty() && !names_words(place, &view.window) {
+                Check::Switched { label, on, .. } => {
+                    if !here {
                         continue;
                     }
                     let switches: Vec<&Control> = view.controls.iter().filter(|c| c.role == Role::Check && c.on.is_some()).collect();
                     let hit = find_nth(label, t.nth, &switches).map(|c| (c.id, c.on == Some(*on)));
                     settle(t, view, hit);
                 }
-                Check::Gone { name, place } => {
+                Check::Gone { name, .. } => {
                     let items: Vec<&Control> = view.controls.iter().filter(|c| c.role == Role::Item).collect();
-                    if t.name.is_empty() && (place.is_empty() || names_words(place, &view.window)) {
+                    if t.name.is_empty() && here {
                         // The row that is called exactly so, or the only one that has it in its name.
                         let exact = items.iter().find(|c| norm(&c.name) == norm(name));
                         let mut part = items.iter().filter(|c| norm(&c.name).contains(&norm(name)));
@@ -703,15 +874,20 @@ impl Finish {
                         if let Some(c) = exact.or(only) {
                             t.name.clone_from(&c.name);
                             t.source = Some(view.window.title.clone());
+                            t.pid = Some(view.window.pid);
                         }
                     }
                     let there = items.iter().any(|c| c.name == t.name);
-                    if there {
+                    if let Some(i) = items.iter().position(|c| c.name == t.name) {
                         t.seen = false;
+                        let name = |i: Option<usize>| i.and_then(|i| items.get(i)).map(|c| c.name.clone());
+                        t.beside = (name(i.checked_sub(1)).or(t.beside.0.take()), name(Some(i + 1)).or(t.beside.1.take()));
                     }
+                    // A long list is never there as a whole: the rows around it stand together now.
+                    let closed_up = matches!(&t.beside, (Some(a), Some(b)) if items.windows(2).any(|w| w[0].name == *a && w[1].name == *b));
                     if let Some(p) = &mut t.waiting {
                         p.notice_failure(view);
-                        t.seen = !there && !p.failed && !view.cut && !view.busy && t.source.as_deref() == Some(view.window.title.as_str());
+                        t.seen = !there && !p.failed && (!view.cut || closed_up || t.seen) && !view.busy && t.source.as_deref() == Some(view.window.title.as_str());
                     }
                 }
                 Check::Saved { name } => {
@@ -719,6 +895,7 @@ impl Finish {
                         if view.window.pid != p.pid || view.busy {
                             continue;
                         }
+                        t.pid = Some(p.pid);
                         p.notice_failure(view);
                         let news = news(p, view);
                         let title = norm(&view.window.title);
@@ -738,6 +915,7 @@ impl Finish {
                         if view.busy {
                             continue;
                         }
+                        t.pid = Some(p.pid);
                         p.notice_failure(view);
                         let news = news(p, view);
                         let told = news.iter().any(|s| past(said_done(*risk), s));
@@ -773,7 +951,8 @@ impl Finish {
                     });
                 }
                 // An edit after saving is not saved.
-                for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Saved { .. })) {
+                let pid = e.before.window.pid;
+                for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Saved { .. }) && t.waiting.as_ref().is_some_and(|p| p.pid == pid)) {
                     t.seen = false;
                     t.waiting = None;
                 }
@@ -825,7 +1004,10 @@ impl Finish {
         };
         let name = pressed.map(|c| norm(&c.name)).unwrap_or_default();
         let asked_name = norm(&e.before.window.title).starts_with("save");
-        let saves = matches!(e.act, Act::Key { key } if key == "ctrl+s" || (key == "enter" && asked_name)) || name == "save" || name == "save as" || SAVE_NOW.contains(&name.as_str());
+        // "Done" and "Next" take over what the owner asked for, if it stands in this window.
+        let ours = self.tracks.iter().any(|t| content(&t.check) && t.seen && t.window == Some(w));
+        let takes = ours && KEEPS.contains(&name.as_str());
+        let saves = matches!(e.act, Act::Key { key } if key == "ctrl+s" || (key == "enter" && asked_name)) || name == "save as" || saving(&name) || (takes && name != "next" && name != "continue");
         let replaces = e.question.is_some_and(|q| asks_to_replace(q));
         let pending = || Pending {
             pid: e.before.window.pid,
@@ -842,13 +1024,15 @@ impl Finish {
         };
 
         if let Some(q) = e.question {
-            let mut asked_for = replaces && self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. }));
+            let mut asked_for = ((takes || (ours && saves)) && matches!(q.risk, Risk::Unknown | Risk::Other)) || (replaces && self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. })));
+            let looks_up = matches!(e.act, Act::Key { key } if key == "enter") || ["search", "find", "go"].iter().any(|w| has_name(&name, w));
             for i in 0..self.tracks.len() {
                 let clause = self.tracks[i].clause;
                 let wanted = match &self.tracks[i].check {
                     Check::Did { risk, about, by } => {
                         q.risk == *risk
                             && concerns(q, about)
+                            && self.here(i, &e.before.window)
                             && (by.is_empty() || by.iter().any(|b| has_all(&q.step, &words(b))))
                             && self.contents_ready(clause, w)
                     }
@@ -857,6 +1041,10 @@ impl Finish {
                         let mut chosen = q.details.iter().filter(|(l, _)| l == "selected").peekable();
                         let names = if chosen.peek().is_some() { chosen.all(|(_, v)| v == row) } else { concerns(q, &words(row)) };
                         q.risk == Risk::Delete && !row.is_empty() && names
+                    }
+                    Check::Searched { text, .. } if looks_up && self.here(i, &e.before.window) => {
+                        asked_for |= boxes(e.before).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, text)));
+                        false
                     }
                     _ => false,
                 };
@@ -882,7 +1070,9 @@ impl Finish {
                 if wanted && !self.tracks[i].seen {
                     // What was scrolled out of sight may have been changed by the program since it was typed.
                     let hidden = self.tracks[..i].iter().find(|t| {
-                        matches!(t.check, Check::Text { .. } | Check::Copied { .. } | Check::Switched { .. })
+                        // What "Next" took over on an earlier page was seen when it was pressed.
+                        content(&t.check)
+                            && t.kept != Kept::Saved
                             && t.window == Some(w)
                             && t.control.is_some_and(|c| again(e.before, c, &t.name).is_none())
                     });
@@ -896,8 +1086,28 @@ impl Finish {
             self.approved.push((q.step.clone(), asked_for));
         }
         if (saves || replaces) && e.changed {
-            for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Saved { .. })) {
-                t.wait_for(pending());
+            for i in 0..self.tracks.len() {
+                if matches!(self.tracks[i].check, Check::Saved { .. }) && self.goes_on(i, &e.before.window) {
+                    let new = pending();
+                    self.tracks[i].wait_for(new);
+                }
+            }
+        }
+        for i in 0..self.tracks.len() {
+            let mut new = pending();
+            let starts = match &self.tracks[i].check {
+                Check::Searched { text, .. } => {
+                    new.said.extend(e.before.controls.iter().filter(|c| !c.role.takes_text()).map(|c| c.name.clone()));
+                    let typed = boxes(e.before).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, text)));
+                    // Enter, the button beside it, or one of the suggestions.
+                    let goes = matches!(e.act, Act::Key { key } if key == "enter") || pressed.is_some_and(|c| !c.role.takes_text());
+                    e.changed && typed && goes && self.here(i, &e.before.window)
+                }
+                Check::Closed { .. } => self.tracks[i].window == Some(w) && e.after.window.id != w && ["close", "quit", "exit", "x"].iter().any(|c| has_name(&name, c)),
+                _ => false,
+            };
+            if starts {
+                self.tracks[i].wait_for(new);
             }
         }
 
@@ -914,7 +1124,7 @@ impl Finish {
             window == Some(w) && !e.after.cut && control.is_some_and(|c| e.after.window.id == w && again(e.after, c, name).is_none())
         };
         for t in &mut self.tracks {
-            if !matches!(t.check, Check::Text { .. } | Check::Copied { .. } | Check::Switched { .. }) || !t.seen || t.window != Some(w) {
+            if !content(&t.check) || !t.seen || t.window != Some(w) {
                 continue;
             }
             if e.question.is_some_and(|q| q.risk != Risk::Delete) {
@@ -926,19 +1136,29 @@ impl Finish {
             }
         }
         self.observe(e.after);
+        // The end of a long list, and what stood beside the row is the last thing there.
+        if let (Act::Scroll { down }, false, false) = (e.act, e.changed, e.after.busy) {
+            let mut rows = e.after.controls.iter().filter(|c| c.role == Role::Item).map(|c| c.name.clone());
+            let end = if *down { rows.next_back() } else { rows.next() };
+            for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Gone { .. }) && t.waiting.as_ref().is_some_and(|p| !p.failed)) {
+                let beside = if *down { &t.beside.0 } else { &t.beside.1 };
+                let last = if *down { t.beside.1.is_none() } else { t.beside.0.is_none() };
+                t.seen |= last && end.is_some() && end == *beside && t.source.as_deref() == Some(e.after.window.title.as_str());
+            }
+        }
     }
 
     /// Everything the owner said before this is there, and what the same clause wants to go out stands in this window.
     fn contents_ready(&self, clause: usize, window: u64) -> bool {
-        let content = |t: &&Track| t.clause <= clause && matches!(t.check, Check::Text { .. } | Check::Copied { .. });
+        let written = |t: &&Track| t.clause <= clause && content(&t.check) && !matches!(t.check, Check::Switched { .. });
         // "Fill in the form and submit it": submitted from that window, and not from one that came up in between.
         let sends = self.tracks.iter().any(|t| t.clause == clause && matches!(t.check, Check::Did { risk: Risk::Send, .. }));
-        if sends && self.tracks.iter().filter(content).next_back().is_some_and(|t| t.window != Some(window)) {
+        if sends && self.tracks.iter().filter(written).next_back().is_some_and(|t| t.window != Some(window)) {
             return false;
         }
         self.tracks
             .iter()
-            .filter(|t| t.clause <= clause && matches!(t.check, Check::Text { .. } | Check::Copied { .. } | Check::Switched { .. }))
+            .filter(|t| t.clause <= clause && content(&t.check))
             .all(|t| t.seen && (t.clause < clause || t.window == Some(window)))
     }
 
@@ -978,6 +1198,13 @@ impl Finish {
                     return Err(format!("{} is not in front", place.join(" ")));
                 }
             }
+            for w in std::mem::take(&mut t.windows) {
+                if at(w)?.is_some() {
+                    t.seen = false;
+                    t.windows.push(w);
+                    return Err(format!("I can't see that it is so: {}", t.check.describe()));
+                }
+            }
             if let Some(doubt) = &t.doubt {
                 return Err(doubt.clone());
             }
@@ -991,13 +1218,14 @@ impl Finish {
                     return Err(format!("I can't see that it is {}", t.check.describe()));
                 }
             }
-            if !matches!(t.check, Check::Text { .. } | Check::Copied { .. } | Check::Switched { .. }) || t.kept != Kept::No {
+            if !content(&t.check) || t.kept != Kept::No {
                 continue;
             }
             let view = t.window.map_or(Ok(None), &mut *at)?.ok_or_else(|| format!("the window with {} is closed", t.check.describe()))?;
             let still = match (&t.check, t.control.and_then(|c| again(&view, c, &t.name))) {
                 (Check::Switched { on, .. }, Some(c)) => c.on == Some(*on),
-                (Check::Text { text, .. }, Some(c)) => box_has(c, text, &self.typed, view.window.id),
+                (Check::Added { text, .. }, None) if t.control.is_none() => rows_named(&view, text) > t.before.unwrap_or(0),
+                (Check::Text { text, .. } | Check::Added { text, .. }, Some(c)) => box_has(c, text, &self.typed, view.window.id),
                 (Check::Copied { .. }, Some(c)) => {
                     t.source.as_deref().is_some_and(|text| box_has(c, text, &self.typed, view.window.id))
                 }
@@ -1008,7 +1236,7 @@ impl Finish {
                 return Err(format!("I no longer see {}", t.check.describe()));
             }
             let form = t.control.and_then(|c| again(&view, c, &t.name)).is_some_and(|c| matches!(c.role, Role::Edit | Role::Check));
-            if form && view.controls.iter().any(|c| c.enabled && c.role == Role::Button && SAVE_NOW.contains(&norm(&c.name).as_str())) {
+            if form && view.controls.iter().any(|c| c.enabled && c.role == Role::Button && saving(&norm(&c.name))) {
                 return Err(format!("{} is not saved yet", t.check.describe()));
             }
         }
@@ -1037,12 +1265,14 @@ impl Finish {
                 k.window == Some(t.window)
                     && (k.control == Some(t.control) || k.name == t.label)
                     && match &k.check {
-                        Check::Text { text, .. } => !t.document || same_value(text, &t.text),
+                        Check::Text { text, .. } | Check::Added { text, .. } => !t.document || same_value(text, &t.text),
                         Check::Copied { .. } => !t.document || k.source.as_deref().is_some_and(|s| same_value(s, &t.text)),
                         _ => false,
                     }
             });
-            if wanted {
+            // What was looked up stays in its box.
+            let looked_up = self.tracks.iter().any(|k| matches!(&k.check, Check::Searched { text, .. } if k.window == Some(t.window) && same_value(text, &t.text)));
+            if wanted || looked_up {
                 continue;
             }
             let there = match at(t.window) {
@@ -1110,11 +1340,8 @@ fn box_has(c: &Control, text: &str, typed: &[Typed], window: u64) -> bool {
 }
 
 /// The box this check means in this window, and whether it holds the text.
-fn holds(view: &View, label: &[String], nth: Option<usize>, place: &[String], text: &str, typed: &[Typed]) -> Option<(u64, bool)> {
-    let in_place = place.is_empty() || names_words(place, &view.window);
+fn holds(view: &View, label: &[String], nth: Option<usize>, text: &str, typed: &[Typed]) -> Option<(u64, bool)> {
     let all = boxes(view);
-    // "Write hello in the subject": the place is the name of a box.
-    let label: &[String] = if in_place { label } else if label.is_empty() { place } else { return None };
     if !label.is_empty() {
         let c = find_nth(label, nth, &all)?;
         return Some((c.id, box_has(c, text, typed, view.window.id)));
@@ -1134,402 +1361,8 @@ fn settle(t: &mut Track, view: &View, hit: Option<(u64, bool)>) {
         t.seen = yes;
         t.kept = if yes { t.kept } else { Kept::No };
         t.window = Some(view.window.id);
+        t.pid = Some(view.window.pid);
         t.control = Some(control);
         t.name = view.control(control).map(Control::label).unwrap_or_default();
-    }
-}
-
-// ── Reading the sentence ─────────────────────────────────────────────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Token {
-    pub text: String,
-    pub low: String,
-    pub quoted: bool,
-    /// A comma, a semicolon or a full stop behind it.
-    pub pause: bool,
-}
-
-pub(crate) fn tokens(request: &str) -> Vec<Token> {
-    let mut out = Vec::new();
-    let text = request.replace(['“', '”', '„'], "\"");
-    for (i, part) in text.split('"').enumerate() {
-        if i % 2 == 1 && !part.trim().is_empty() {
-            out.push(Token { text: part.trim().to_string(), low: norm(part), quoted: true, pause: false });
-            continue;
-        }
-        for w in part.split_whitespace() {
-            let bare = w.trim_end_matches([',', ';', '.', '!', '?', ':']);
-            let pause = w.len() > bare.len() && !w.ends_with(':');
-            if bare.is_empty() {
-                if let Some(last) = out.last_mut() {
-                    last.pause |= pause;
-                }
-                continue;
-            }
-            out.push(Token { text: bare.to_string(), low: norm(bare), quoted: false, pause });
-        }
-    }
-    out
-}
-
-const VERBS: &[&str] = &[
-    "open", "launch", "start", "go", "switch", "write", "type", "put", "enter", "set", "change", "fill", "paste",
-    "copy", "take", "turn", "enable", "disable", "check", "uncheck", "tick", "untick", "delete", "remove", "erase",
-    "save", "send", "email", "message", "pay", "buy", "merge", "shut", "shutdown", "restart", "reboot", "submit",
-    "post", "publish", "rename", "move", "close", "find", "search", "click", "press", "play", "pause", "create",
-    "make", "add", "book", "cancel", "reply", "forward", "print", "read", "show", "tell", "scroll", "select", "choose",
-    "download", "upload", "share", "archive", "mark",
-];
-
-pub(crate) const FILLER: &[&str] = &[
-    "the", "a", "an", "my", "this", "that", "please", "field", "box", "cell", "setting", "option", "app", "program",
-    "window", "file", "folder", "document", "page", "called", "named", "it", "them", "new", "text", "for", "me", "from",
-    "into", "in", "on", "to", "of", "and", "with", "as", "to", "now", "value",
-];
-
-pub(crate) fn strip(tokens: &[Token]) -> Vec<String> {
-    let all: Vec<String> = tokens.iter().flat_map(|t| words(&t.text)).collect();
-    let kept: Vec<String> = all.iter().filter(|w| !FILLER.contains(&w.as_str())).cloned().collect();
-    kept
-}
-
-/// The text these words stand for. A quoted text is meant exactly as it stands; words beside it that say something
-/// more ("tomorrow at nine") were not understood, and then there is no text.
-fn join(tokens: &[Token]) -> Option<String> {
-    if tokens.iter().any(|t| t.quoted) {
-        let beside: Vec<Token> = tokens.iter().filter(|t| !t.quoted).cloned().collect();
-        let mut quoted = tokens.iter().filter(|t| t.quoted);
-        return quoted.next().filter(|_| quoted.next().is_none() && strip(&beside).is_empty()).map(|q| q.text.clone());
-    }
-    // "a poem about rain" says what to write and is not itself the text.
-    let describes = tokens.first().is_some_and(|t| ["a", "an", "some", "something", "what"].contains(&t.low.as_str()))
-        || tokens.iter().any(|t| t.low == "about");
-    let all = tokens.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
-    (!all.is_empty() && !describes).then_some(all)
-}
-
-pub(crate) fn clauses(tokens: Vec<Token>) -> Vec<Vec<Token>> {
-    let mut out: Vec<Vec<Token>> = vec![Vec::new()];
-    let mut i = 0;
-    while i < tokens.len() {
-        let is = |k: usize, w: &str| tokens.get(k).is_some_and(|t| !t.quoted && t.low == w);
-        let verb = |k: usize| tokens.get(k).is_some_and(|t| !t.quoted && VERBS.contains(&t.low.as_str()));
-        let mut k = i;
-        while is(k, "and") || is(k, "then") || is(k, "afterwards") || is(k, "also") {
-            k += 1;
-        }
-        let paused = i > 0 && tokens[i - 1].pause;
-        // "with subject X and message Y": still the same mail.
-        let mail_part = verb(k)
-            && tokens[k].low == "message"
-            && out.last().is_some_and(|c| c.iter().any(|t| !t.quoted && t.low == "subject"));
-        if (k > i || paused) && verb(k) && !mail_part && !out.last().is_some_and(Vec::is_empty) {
-            out.push(Vec::new());
-            i = k;
-        }
-        if let Some(t) = tokens.get(i) {
-            if let Some(last) = out.last_mut() {
-                last.push(t.clone());
-            }
-        }
-        i += 1;
-    }
-    out.retain(|c| !c.is_empty());
-    out
-}
-
-pub(crate) fn position(tokens: &[Token], any: &[&str]) -> Option<usize> {
-    tokens.iter().position(|t| !t.quoted && any.contains(&t.low.as_str()))
-}
-
-fn last_position(tokens: &[Token], any: &[&str]) -> Option<usize> {
-    tokens.iter().rposition(|t| !t.quoted && any.contains(&t.low.as_str()))
-}
-
-/// Split "… in the budget" off the end.
-fn place_of(tokens: &[Token]) -> (&[Token], Vec<String>) {
-    let quoted = tokens.iter().rposition(|t| t.quoted).map_or(0, |i| i + 1);
-    match last_position(&tokens[quoted..], &["in", "into", "on", "to", "inside"]) {
-        Some(i) if quoted + i > 0 && quoted + i + 1 < tokens.len() => {
-            (&tokens[..quoted + i], strip(&tokens[quoted + i + 1..]))
-        }
-        _ => (tokens, Vec::new()),
-    }
-}
-
-/// "city to Berlin and street to Main": pairs of a box and its text.
-fn pairs(tokens: &[Token], links: &[&str], place: &[String]) -> Option<Vec<Check>> {
-    let mut out = Vec::new();
-    let mut rest = tokens;
-    while !rest.is_empty() {
-        let link = position(rest, links)?;
-        let label = strip(&rest[..link]);
-        let after = &rest[link + 1..];
-        // The next pair starts at an "and" (or a comma) with another link behind it.
-        let next = (0..after.len()).find(|&i| {
-            let starts = !after[i].quoted && after[i].low == "and" || (i > 0 && after[i - 1].pause);
-            starts && position(&after[i + 1..], links).is_some_and(|p| p > 0 || after[i].low != "and")
-        });
-        let text = join(&after[..next.unwrap_or(after.len())])?;
-        if label.is_empty() {
-            return None;
-        }
-        out.push(Check::Text { label, place: place.to_vec(), text });
-        rest = match next {
-            Some(n) if after[n].low == "and" => &after[n + 1..],
-            Some(n) => &after[n..],
-            None => &[],
-        };
-    }
-    (!out.is_empty()).then_some(out)
-}
-
-const MAIL_PARTS: &[&str] = &["subject", "body", "text", "message", "saying"];
-
-/// What a deed is about, without the words that only say what kind of thing it is.
-fn thing(tokens: &[Token]) -> Vec<String> {
-    let kinds = ["form", "order", "mail", "email", "message", "pull", "request", "pr", "cart", "basket", "post"];
-    strip(tokens).into_iter().filter(|w| !kinds.contains(&w.as_str())).collect()
-}
-
-/// "to ann@x.com with subject Lunch and text See you at noon".
-fn mail(tokens: &[Token]) -> Option<(Vec<Check>, Vec<String>)> {
-    let mut checks = Vec::new();
-    let mut about = Vec::new();
-    // "… "On my way" to Ann in chat": where to. Without quotes "in" may belong to the text.
-    let (tokens, place) = match tokens.iter().rposition(|t| t.quoted) {
-        Some(q) => match last_position(&tokens[q..], &["in", "on", "via"]) {
-            Some(i) => (&tokens[..q + i], strip(&tokens[q + i + 1..])),
-            None => (tokens, vec![]),
-        },
-        None => (tokens, vec![]),
-    };
-    // "send Ann the message On my way", "send a message to Ann saying …", "send "On my way" to Ann"
-    let first = tokens.iter().enumerate().position(|(i, t)| {
-        // "a message to Ann": here the word is what is sent and not its content.
-        let noun = tokens.get(i + 1).is_none_or(|n| !n.quoted && matches!(n.low.as_str(), "to" | "saying" | "with"));
-        !t.quoted && MAIL_PARTS.contains(&t.low.as_str()) && !(noun && matches!(t.low.as_str(), "message" | "text"))
-    });
-    let at = first.unwrap_or(tokens.len());
-    let (head, mut rest) = (tokens[..at].to_vec(), &tokens[at..]);
-    let quoted = head.iter().find(|t| t.quoted).cloned();
-    if let Some(q) = &quoted {
-        checks.push(Check::Text { label: vec![], place: vec![], text: q.text.clone() });
-    }
-    let people: Vec<Token> = head
-        .into_iter()
-        .filter(|t| !t.quoted && !["email", "e-mail", "mail", "message", "sms", "chat", "note"].contains(&t.low.as_str()))
-        .collect();
-    let to = strip(&people);
-    if to.len() == 1 && to[0].contains('@') {
-        checks.push(Check::Text { label: vec!["to".into()], place: vec![], text: to[0].clone() });
-    }
-    about.extend(to);
-    while !rest.is_empty() {
-        let key = rest[0].low.clone();
-        let next = (2..rest.len()).find(|&i| {
-            !rest[i].quoted
-                && MAIL_PARTS.contains(&rest[i].low.as_str())
-                && !rest[i - 1].quoted
-                && matches!(rest[i - 1].low.as_str(), "and" | "with")
-        });
-        let part = &rest[1..next.map_or(rest.len(), |n| n - 1)];
-        let part = if part.first().is_some_and(|t| !t.quoted && t.low == "saying") { &part[1..] } else { part };
-        let text = join(part)?;
-        let label = match key.as_str() {
-            "subject" => vec!["subject".to_string()],
-            _ if next.is_some() || checks.iter().any(|c| matches!(c, Check::Text { label, .. } if !label.is_empty())) => vec!["body".into()],
-            _ => vec![],
-        };
-        checks.push(Check::Text { label, place: vec![], text });
-        rest = next.map_or(&[], |n| &rest[n..]);
-    }
-    about.extend(place.iter().cloned());
-    for c in &mut checks {
-        if let Check::Text { place: at, .. } = c {
-            at.clone_from(&place);
-        }
-    }
-    Some((checks, about))
-}
-
-fn read_checks(request: &str, open: &mut Vec<String>) -> Vec<(usize, Check)> {
-    let mut tokens = tokens(request);
-    while tokens.first().is_some_and(|t| !t.quoted && ["nexus", "please", "can", "could", "you", "hey", "now", "then"].contains(&t.low.as_str())) {
-        tokens.remove(0);
-    }
-    let mut out: Vec<(usize, Check)> = Vec::new();
-    let mut last_place: Vec<String> = Vec::new();
-    let mut copying: Option<(Vec<String>, Vec<String>)> = None;
-    let all = clauses(tokens);
-    for (n, clause) in all.iter().enumerate() {
-        let verb = clause[0].low.as_str();
-        let body = &clause[1..];
-        let before = out.len();
-        let mut add = |c: Check| out.push((n, c));
-        match verb {
-            "open" | "launch" | "start" | "go" | "switch" | "show"
-                if !(verb == "switch" && body.first().is_some_and(|t| matches!(t.low.as_str(), "on" | "off"))) =>
-            {
-                let place = strip(body);
-                if !place.is_empty() {
-                    last_place = place.clone();
-                    add(Check::Window { place });
-                }
-            }
-            "copy" | "take" => {
-                let (what, from) = match last_position(body, &["from", "in", "of"]) {
-                    Some(i) => (strip(&body[..i]), strip(&body[i + 1..])),
-                    None => (strip(body), last_place.clone()),
-                };
-                // "copy the total from the invoice to B2 in the budget"
-                if let Some(t) = position(body, &["to", "into"]) {
-                    let source = &body[..t];
-                    let (what, from) = match last_position(source, &["from", "in", "of"]) {
-                        Some(i) => (strip(&source[..i]), strip(&source[i + 1..])),
-                        None => (strip(source), last_place.clone()),
-                    };
-                    let (label, place) = target(&body[t + 1..]);
-                    if !what.is_empty() && !(label.is_empty() && place.is_empty()) {
-                        add(Check::Copied { what, from, label, place });
-                    }
-                } else if !what.is_empty() && all.get(n + 1).is_some_and(|c| matches!(c[0].low.as_str(), "put" | "paste" | "enter" | "type" | "write")) {
-                    copying = Some((what, from));
-                    continue;
-                }
-            }
-            "put" | "paste" | "enter" | "type" | "write"
-                if copying.is_some() && body.first().is_some_and(|t| !t.quoted && matches!(t.low.as_str(), "it" | "that" | "in" | "into" | "to")) =>
-            {
-                if let Some((what, from)) = copying.take() {
-                    let skip = usize::from(matches!(body[0].low.as_str(), "it" | "that"));
-                    let rest = &body[skip..];
-                    let rest = if rest.first().is_some_and(|t| matches!(t.low.as_str(), "in" | "into" | "to")) { &rest[1..] } else { rest };
-                    let (label, place) = target(rest);
-                    if !(label.is_empty() && place.is_empty()) {
-                        add(Check::Copied { what, from, label, place });
-                    }
-                }
-            }
-            "write" | "type" | "put" | "enter" | "add" => {
-                let (text, place) = place_of(body);
-                let (text, label) = if place.is_empty() { (text, vec![]) } else {
-                    // "write hello into the subject in mail"
-                    let (shorter, label) = place_of(text);
-                    if text.iter().any(|t| t.quoted) && !label.is_empty() { (shorter, label) } else { (text, vec![]) }
-                };
-                // "enter "Dentist" in title and "Monday" in date"
-                let starts: Vec<usize> = (0..body.len())
-                    .filter(|&i| body[i].quoted && (i == 0 || body[i - 1].pause || (!body[i - 1].quoted && body[i - 1].low == "and")))
-                    .collect();
-                if starts.len() > 1 && starts[0] == 0 {
-                    let ends = starts[1..].iter().copied().chain([body.len()]);
-                    let mut found = Vec::new();
-                    for (from, to) in starts.iter().copied().zip(ends) {
-                        let mut part = &body[from..to];
-                        while part.last().is_some_and(|t| !t.quoted && t.low == "and") {
-                            part = &part[..part.len() - 1];
-                        }
-                        let (text, place) = place_of(part);
-                        if let (Some(text), false) = (join(text), place.is_empty()) {
-                            found.push(Check::Text { label: vec![], place, text });
-                        }
-                    }
-                    if found.len() == starts.len() {
-                        for c in found {
-                            add(c);
-                        }
-                    }
-                } else if let Some(text) = join(text) {
-                    add(Check::Text { label, place, text });
-                }
-            }
-            "set" | "change" | "fill" => {
-                let body = if verb == "fill" && body.first().is_some_and(|t| matches!(t.low.as_str(), "in" | "out")) { &body[1..] } else { body };
-                let (short, place) = trailing_place(body);
-                if let Some(found) = pairs(short, if verb == "fill" { &["with", "as"] } else { &["to"] }, &place) {
-                    for c in found {
-                        add(c);
-                    }
-                }
-            }
-            "turn" | "switch" | "enable" | "disable" | "check" | "uncheck" | "tick" | "untick" => {
-                let word = position(body, &["on", "off"]);
-                let on = match verb {
-                    "enable" | "check" | "tick" => Some(true),
-                    "disable" | "uncheck" | "untick" => Some(false),
-                    _ => word.map(|i| body[i].low == "on"),
-                };
-                let mut rest = body.to_vec();
-                if matches!(verb, "turn" | "switch") {
-                    if let Some(i) = word {
-                        rest.remove(i);
-                    }
-                }
-                let (label, place) = place_of(&rest);
-                let label = strip(label);
-                if let (Some(on), false) = (on, label.is_empty()) {
-                    add(Check::Switched { label, on, place });
-                }
-            }
-            "delete" | "remove" | "erase" => {
-                let (what, place) = match last_position(body, &["from", "in"]) {
-                    Some(i) if i > 0 => (&body[..i], strip(&body[i + 1..])),
-                    _ => (body, vec![]),
-                };
-                let name = if what.iter().any(|t| t.quoted) { join(what) } else { Some(strip(what).join(" ")) };
-                if let Some(name) = name.filter(|n| !n.is_empty()) {
-                    add(Check::Gone { name, place });
-                }
-            }
-            "save" => match position(body, &["as"]) {
-                Some(i) => {
-                    if let Some(name) = join(&body[i + 1..]) {
-                        add(Check::Saved { name: Some(name) });
-                    }
-                }
-                _ if strip(body).is_empty() => add(Check::Saved { name: None }),
-                _ => {}
-            },
-            "send" | "email" | "message" if body.iter().any(|t| !FILLER.contains(&t.low.as_str())) => {
-                if let Some((contents, about)) = mail(body) {
-                    for c in contents {
-                        add(c);
-                    }
-                    add(Check::Did { risk: Risk::Send, about, by: &[] });
-                }
-            }
-            "send" | "submit" | "post" | "publish" => add(Check::Did { risk: Risk::Send, about: thing(body), by: &[] }),
-            "pay" | "buy" => add(Check::Did { risk: Risk::Pay, about: thing(body), by: &[] }),
-            "merge" => add(Check::Did { risk: Risk::Merge, about: thing(body), by: &[] }),
-            "shut" | "shutdown" | "restart" | "reboot" => {
-                let about: Vec<String> = strip(body).into_iter().filter(|w| !matches!(w.as_str(), "down" | "computer" | "pc" | "laptop" | "machine")).collect();
-                let by: &[&str] = if verb.starts_with("shut") { &["shut down", "shutdown", "power off", "turn off"] } else { &["restart", "reboot"] };
-                add(Check::Did { risk: Risk::PowerOff, about, by });
-            }
-            _ => {}
-        }
-        if out.len() == before {
-            open.push(clause.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "));
-        }
-    }
-    out
-}
-
-/// "B2 in the budget" or "the sheet": a box and a window, or only one of them.
-fn target(tokens: &[Token]) -> (Vec<String>, Vec<String>) {
-    match last_position(tokens, &["in", "of", "on"]) {
-        Some(i) if i > 0 => (strip(&tokens[..i]), strip(&tokens[i + 1..])),
-        _ => (vec![], strip(tokens)),
-    }
-}
-
-/// Like `place_of`, but "to" belongs to the text here.
-fn trailing_place(tokens: &[Token]) -> (&[Token], Vec<String>) {
-    let quoted = tokens.iter().rposition(|t| t.quoted).map_or(0, |i| i + 1);
-    match last_position(&tokens[quoted..], &["in", "inside", "on"]) {
-        Some(i) if quoted + i > 0 && quoted + i + 1 < tokens.len() => (&tokens[..quoted + i], strip(&tokens[quoted + i + 1..])),
-        _ => (tokens, Vec::new()),
     }
 }
