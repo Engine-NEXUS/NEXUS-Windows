@@ -21,7 +21,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("ghostmode", "ghost mode"), ("gostmode", "ghost mode"), ("what sap", "whatsapp"), ("whats up", "whatsapp"), ("what is up", "whatsapp"), ("what's up", "whatsapp"), ("win dough", "window"), ("get hub", "github"), ("mini mice", "minimize"), ("maxi mice", "maximize"), ("fullscream", "full screen"), ("time table", "timetable"),
     ("e mails", "emails"), ("e mail", "email"), ("in box", "inbox"), ("in books", "inbox"), ("re mind", "remind"), ("remind her me", "remind me"), ("four cast", "forecast"), ("for cast", "forecast"), ("count down", "countdown"), ("turn of", "turn off"), ("switch of", "switch off"), ("work flow", "workflow"), ("near by", "nearby"),
     ("full request", "pull request"), ("full requests", "pull requests"), ("poll request", "pull request"), ("pee ars", "prs"), ("pee are", "pr"), ("p r s", "prs"), ("mini mise", "minimize"), ("maxi mise", "maximize"), ("many mize", "minimize"), ("navi gate", "navigate"), ("the rections", "directions"), ("a prove", "approve"), ("a t m", "atm"),
-    ("reminder too", "reminder to"), ("reminder two", "reminder to"), ("remind me too", "remind me to"), ("navigate two", "navigate to"), ("get two", "get to"), ("take me too", "take me to"), ("what eye", "what i"), ("out side", "outside"), ("sum music", "some music"), ("ghost more", "ghost mode"), ("per cent", "percent"), ("to morrow", "tomorrow"), ("to day", "today"), ("what's at message", "whatsapp message"), ("whats at message", "whatsapp message"), ("wats at message", "whatsapp message"),
+    ("reminder too", "reminder to"), ("reminder two", "reminder to"), ("remind me too", "remind me to"), ("navigate two", "navigate to"), ("get two", "get to"), ("take me too", "take me to"), ("what eye", "what i"), ("out side", "outside"), ("sum music", "some music"), ("ghost more", "ghost mode"), ("per cent", "percent"), ("to morrow", "tomorrow"), ("weather reports", "weather report"), ("to day", "today"), ("what's at message", "whatsapp message"), ("whats at message", "whatsapp message"), ("wats at message", "whatsapp message"),
     ("whatsu message", "whatsapp message"), ("what's up message", "whatsapp message"), ("get up desktop", "github desktop"), ("tax manager", "task manager"), ("open sittings", "open settings"), ("open shittings", "open settings"), ("brite ness", "brightness"),
 
 ];
@@ -125,6 +125,11 @@ pub(super) fn stutters(t: &str) -> String {
         x if x.to_lowercase().ends_with(" file explore") => format!("{x}r"),
         _ => t.to_string(),
     };
+    // "Stop. Stop."
+    let bare: Vec<String> = t.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
+    if (2..=4).contains(&bare.len()) && bare.iter().all(|w| *w == bare[0]) && matches!(bare[0].as_str(), "stop" | "pause" | "cancel" | "next" | "mute" | "play" | "unmute" | "resume" | "quiet") {
+        return bare[0].clone();
+    }
     let t = &clock(t);
     const FIRST: &[&str] = &["remind", "set", "open", "close", "play", "turn", "show", "start", "send", "tell", "take", "what", "what's", "volume", "switch"];
     const TWICE: &[&str] = &["the", "to", "a"];
@@ -153,7 +158,8 @@ fn clock(t: &str) -> String {
     const ABOUT: &[&str] = &["alarm", "wake", "remind", "reminder", "meeting", "schedule", "lunch", "dinner", "appointment", "event"];
     let words: Vec<&str> = t.split_whitespace().collect();
     let plain = |i: usize| words.get(i).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).unwrap_or_default();
-    if !(0..words.len()).any(|i| ABOUT.contains(&plain(i).as_str())) {
+    let up = (0..words.len()).any(|i| plain(i) == "get" && plain(i + 1) == "me" && plain(i + 2) == "up");
+    if !up && !(0..words.len()).any(|i| ABOUT.contains(&plain(i).as_str())) {
         return t.to_string();
     }
     let mut out: Vec<String> = Vec::new();
@@ -250,7 +256,7 @@ mod tests {
     fn a_word_written_twice_counts_once() {
         for (said, want) in [
             ("Remind remind me to take my medicine.", "Remind me to take my medicine."), ("schedule a meeting at elevenam on thursday", "schedule a meeting at eleven am on thursday"),
-            ("i am very very tired", "i am very very tired"), ("Open File Explore.", "Open File Explorer"), ("Turn of the music", "Turn off the music"),
+            ("i am very very tired", "i am very very tired"), ("Stop. Stop.", "stop"), ("no no", "no no"), ("get me up at eight a m.", "get me up at eight am"), ("Open File Explore.", "Open File Explorer"), ("Turn of the music", "Turn off the music"),
             ("at the turn of the century", "at the turn of the century"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
         ] {
             assert_eq!(stutters(said), want, "{said}");

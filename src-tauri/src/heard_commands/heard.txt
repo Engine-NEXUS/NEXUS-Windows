@@ -32,3 +32,5 @@ wake me up at 6:15 am | wake me up at 615 am
 set an alarm for eight am | set an alarm for 8 a m
 please check the weather in kansas | Place check the weather in Kansas.
 could you please play believer | Call you please play believer.
+stop | Stop. Stop.
+weekly weather report | Weekly weather reports.
