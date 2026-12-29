@@ -163,3 +163,20 @@ fn full_screen_is_not_the_window_button() {
     assert_eq!(hit(&r, "click maximize"), ["Maximize"]);
     assert_ne!(hit(&r, "click full screen"), ["Maximize"]);
 }
+
+/// Windows draws smooth letters with coloured edges: "Search customer" was taken for a blue button.
+#[test]
+fn smoothed_letters_give_a_button_no_colour() {
+    use crate::control_tree::{color_in, Color};
+    let row = |sign: &[[u8; 3]]| {
+        let px: Vec<u8> = (0..30 * 130)
+            .flat_map(|i| {
+                let [r, g, b] = if i % 130 > 20 && i % 130 < 110 && (10..20).contains(&(i / 130)) { sign[i % 130 % sign.len()] } else { [253, 253, 253] };
+                [b, g, r, 255]
+            })
+            .collect();
+        color_in(&px, 130, Area::new(0, 0, 130, 30))
+    };
+    assert_eq!(row(&[[200, 120, 60], [10, 10, 10], [60, 120, 210], [253, 253, 253]]), Some(Color::White));
+    assert_eq!(row(&[[30, 100, 220], [253, 253, 253], [253, 253, 253]]), Some(Color::Blue));
+}

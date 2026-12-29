@@ -888,8 +888,11 @@ pub fn color_in(bgra: &[u8], width: usize, area: Area) -> Option<Color> {
         }
     }
     let (best, n) = count[..8].iter().enumerate().max_by_key(|(_, n)| **n)?;
+    // Windows smooths black letters with a warm edge on one side and a cold one on the other: as much of both is text
+    let (warm, cold) = (count[0] + count[1] + count[2] + count[7], count[4] + count[5]);
+    let letters = *n * 100 < all * 30 && warm.min(cold) * 3 > warm.max(cold);
     // a colour is a colour even as a thin sign on a white button
-    if *n * 100 >= all * 6 {
+    if *n * 100 >= all * 6 && !letters {
         return Some(ALL[best]);
     }
     let (plain, n) = count[8..].iter().enumerate().max_by_key(|(_, n)| **n)?;

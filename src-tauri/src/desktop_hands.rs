@@ -402,6 +402,47 @@ pub fn see_colors(reading: &mut Reading) {
     }
 }
 
+/// The drop-down list of older programs. Setting its row changes what it shows, but its program is told only when a
+/// person does it; so it gets the same three messages as then.
+mod older_list {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageTimeoutW, CBN_CLOSEUP, CBN_SELCHANGE, CBN_SELENDOK, CB_FINDSTRINGEXACT, CB_GETCURSEL, CB_SETCURSEL, CB_SHOWDROPDOWN, SMTO_ABORTIFHUNG,
+    };
+
+    fn say(to: HWND, message: u32, w: usize, l: isize) -> Option<isize> {
+        let mut answer = 0usize;
+        let sent = unsafe { SendMessageTimeoutW(to, message, WPARAM(w), LPARAM(l), SMTO_ABORTIFHUNG, 1_000, &mut answer) };
+        // the answer is a 32-bit number, -1 for "no"
+        (sent.0 != 0).then_some(answer as i32 as isize)
+    }
+
+    /// `None`: it is another kind of list, or it has no row with exactly this name.
+    pub fn choose(list: &UIElement, option: &str, may: &dyn Fn(&str) -> Result<(), String>) -> Result<Option<bool>, String> {
+        let Ok(hwnd) = list.get_native_window_handle().map(Into::<isize>::into).map(HWND) else { return Ok(None) };
+        let mut class = [0u16; 64];
+        let n = unsafe { GetClassNameW(hwnd, &mut class) }.max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..n]).to_lowercase();
+        if hwnd.0 == 0 || !(class == "combobox" || class.starts_with("windowsforms") && class.contains(".combobox.")) {
+            return Ok(None);
+        }
+        let name: Vec<u16> = option.trim().encode_utf16().chain([0]).collect();
+        let Some(row) = say(hwnd, CB_FINDSTRINGEXACT, usize::MAX, name.as_ptr() as isize).filter(|r| *r >= 0) else { return Ok(None) };
+        may(option.trim())?;
+        let was = say(hwnd, CB_GETCURSEL, 0, 0);
+        say(hwnd, CB_SHOWDROPDOWN, 0, 0);
+        if was == Some(row) {
+            return Ok(Some(true));
+        }
+        say(hwnd, CB_SETCURSEL, row as usize, 0);
+        let (id, parent) = unsafe { (GetDlgCtrlID(hwnd), GetParent(hwnd)) };
+        for what in [CBN_SELENDOK, CBN_CLOSEUP, CBN_SELCHANGE] {
+            say(parent, WM_COMMAND, id as usize & 0xFFFF | (what as usize) << 16, hwnd.0);
+        }
+        Ok(Some(say(hwnd, CB_GETCURSEL, 0, 0) == Some(row)))
+    }
+}
+
 // ── looking whether it did something ────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq)]
@@ -885,6 +926,11 @@ impl Live {
         let started = Instant::now();
         let end = started + Duration::from_millis(1200);
         let ask = Request { act: Act::Press, target: option.to_string() };
+        if let Hit::Control(n) = list {
+            if let Some(seen) = older_list::choose(&self.parts[reading.controls[n].at], option, may)? {
+                return Ok(Ok(Done { way: Way::Program, seen, ms: started.elapsed().as_millis() as u64 }));
+            }
+        }
         let mut names: Vec<String> = Vec::new();
         let mut looks = 0;
         while Instant::now() < end && !stop() {
