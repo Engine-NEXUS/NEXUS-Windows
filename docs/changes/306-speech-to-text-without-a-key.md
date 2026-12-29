@@ -96,7 +96,7 @@ Before either goes in: a test on the owner's Windows laptop with a microphone.
 | 4 | More real recordings | 200,000 text commands | 73.7 % | 73.8 % | "turn of the music", "show poell request" |
 | 5 | 4,139 real recordings as Parakeet Ultra hears them | 622 commands | 65.3 % | 66.9 % | "530" and "1230" for a time, "8 a m", "place check the weather" |
 | 6 | 2,160 more of them | 135 commands | 63.7 % | 63.7 % | 36 mistakes, each a different one. Nothing to put right |
-| 7 | The 800 sample as seven other engines hear it | 141 mistakes | 0 of 141 | 3 of 141 | "Stop. Stop.", "get me up at eight a m", "weather reports" |
+| 7 | The 800 sample as seven other engines hear it | 141 mistakes | 0 of 141 | 6 of 141 | "Stop. Stop.", "get me up at eight a m", "weather reports" |
 | Final | Data never used for fixing, nothing changed after it | about 4,210,000 | below | below | |
 
 I stopped here. The rule was three rounds in a row that bring nothing; rounds 4, 6 and 7 brought next to nothing, but not
@@ -126,8 +126,15 @@ understanding brings.
 
 The held-out totals were taken after round 4 and again at the end. Only totals were looked at, never a mistake; they did not
 change in between.
-The 110m read all 22,124 real recordings and 21,649 computer voices. **Ultra read 10,800 of the real ones (all that
-are held out) and the 2,400 new computer voices**: it is four times as slow. The other engines read the sample of 800 only.
+Both engines read all 22,124 real recordings. The part used for fixing (17,563) gives the same picture, so nothing was fitted to it:
+
+| Not held out | Words wrong | Indian speakers | 1,562 commands right, before → after |
+|---|---|---|---|
+| Parakeet 110m | 11.9 % | 8.9 % | 56.0 → 57.0 % |
+| Parakeet Ultra | 9.1 % | 6.1 % | 63.4 → 65.0 % |
+
+The 110m also read all 21,649 computer voices, Ultra the 2,400 new ones; for the first 19,249 it is too slow. The other engines read the sample of 800 only;
+today's engine read the held-out part as well.
 
 **The goal of 97 of 100 is not reached, and it could not be measured properly.** The open collections hold almost no Indian
 speaker giving commands: 30 recordings, 10 of them held out. Common Voice, the large Indian collection, is read sentences. The best
@@ -140,9 +147,6 @@ How to read the low numbers:
   2,340 held-out recordings of real Indian speakers. The Telugu and Malayalam voices were made for another language. In a
   quiet room 76 % of the commands of the Kokoro voices were right, and 12 to 41 % of those of the Malayalam and Telugu voices.
 - The new sentences are the rare ones: most carry a name, a song or a message.
-
-Words wrong with Parakeet 110m on the 17,563 real recordings used for fixing: 11.9 %, on the held-out 4,561: 12.1 % (29.1 hours in all). The Indian
-speakers of Common Voice: 8.9 % and 9.1 %. The two agree, so nothing was fitted to the recordings used for fixing.
 
 ## Open faults
 
