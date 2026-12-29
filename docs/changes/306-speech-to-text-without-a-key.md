@@ -3,7 +3,8 @@
 2026-12-29. Without a key NEXUS hears with an engine on the laptop. This change measures which engine hears Indian English
 best, makes the wait after a command shorter, and lets NEXUS use the commands and names it knows when the engine writes
 something that sounds alike. **All measured on a shared Linux machine with 4 slow cores and no microphone. No time here is a
-laptop time, and nothing was run live.** No rating was changed. The shipped model is the same as before.
+laptop time, and nothing was run live.** No rating was changed. The owner chose Parakeet Ultra; it can be
+switched on in the settings now. The default is still Moonshine until it was tried on the owner's laptop.
 
 ## What was wrong
 
@@ -70,7 +71,7 @@ with a far microphone; one is Indian. With so few, 3 points are one or two comma
 
 The two streaming engines got the whole clip at once and a second of silence; the time is for all of it.
 
-## Recommendation (the owner decides; the shipped model is unchanged)
+## Recommendation (the owner chose Parakeet Ultra on 2026-12-29)
 
 **Parakeet 110m** is the one that keeps both limits (0.5 s, 700 MB). On the 4,561 held-out recordings it gets 12.1 % of the
 words wrong instead of 15.3 % (Indian speakers 9.1 instead of 11.6 %), needs a seventh of the time and half of the memory.
@@ -83,6 +84,31 @@ command here. It is no heavier than today's engine and faster. **If the owner ca
 Both may be used in a product if NVIDIA is named (CC BY 4.0).
 
 Before either goes in: a test on the owner's Windows laptop with a microphone.
+
+## Parakeet Ultra in NEXUS
+
+- **Switch it on:** Command Hub, "Local speech model", *Parakeet Ultra*; save; then *Download now* on the Features page, under
+  Voice (410 MB, once). Moonshine goes on working until the download is ready, then NEXUS changes the engine by itself in a
+  quiet moment, within about 20 seconds. The same way back.
+- **Default:** still Moonshine medium. After the test on the laptop it is one line, `DEFAULT_MOONSHINE_MODEL` in `lazy_stt.rs`.
+- **A new Python package:** `sherpa-onnx` 2.0.4 (Apache-2.0). The installer brings it. A checkout needs it once:
+  `.venv\Scripts\python.exe -m pip install sherpa-onnx==2.0.4`. Without it the Command Hub says so, and Moonshine is used.
+- **The files** come from `threebobss/parakeet-tdt-0.6b-v3-int4-sherpa` on Hugging Face at a fixed version, and each one is
+  checked against its SHA-256. A stopped download goes on where it was. It is the repository of one person: if it goes away,
+  nobody can switch to Ultra any more, and those who have it keep it. Before it becomes the default, a copy of our own would be
+  better.
+- **English letters only:** the server makes that joiner itself from the downloaded one; byte for byte the weights measured above.
+- **Reading early** works: the pieces are kept and the whole command is read in the first pause. **Live captions** (off by default)
+  read what was said so far again, every 0.6 s of new speech, and never while a command is being read.
+- **Threads:** up to four, never more than half of the processor. Here a command of 2.8 s takes 0.42 s with one, 0.27 with two,
+  0.17 with four; one of 10 s takes 1.4, 0.75 and 0.42 s. On a laptop this has to be measured (change 286 found many threads
+  slower with Moonshine).
+
+Tried with the real server on Linux: 90 of 90 recordings gave exactly the words measured above, 40 of 40 when sent in pieces, 40
+of 40 with four requests at once; a recording of 79 s lost no word; memory 730 MB, 805 MB at most after the long one. That found
+two faults, both put right: without half a second of silence behind it one recording in five came back with slightly other words,
+and a muted microphone as "OH". Noise of any loudness gives no words. Moonshine answers commands exactly as before
+(28 of 28 answers, old and new server side by side); its live captions differ from run to run, with the old server too.
 
 ## Rounds
 
@@ -173,11 +199,14 @@ How to read the low numbers:
 - The waiting time after a command was not measured in NEXUS itself. What was measured is the engine alone.
 - Memory is that of the Python process here, not of the shipped program.
 - Whether the engine that stays loaded disturbs other work on a small laptop.
+- Parakeet Ultra was not run on Windows: not the package, the download into `%LOCALAPPDATA%\NEXUS\speech-models`, nor the change of
+  the engine while NEXUS runs (its rule has a test).
 - The dead-code check was run on Linux, where the list for Windows does not fit; none of the changed files has a new entry.
-  Not run: the frontend, worker and desktop harness checks (none of their files changed), and the full Windows `ci` job.
+  Not run here: the worker and desktop harness checks (none of their files changed).
 
-Tests: the whole Rust library suite, 4,571 of 4,572 pass (the one above), 58 are skipped as before. The local checks for hygiene, events, features,
-turn ends and Python pass. Every case that was put right is in `src-tauri/src/heard_commands/heard.txt`, the ordinary
+Tests: the whole Rust library suite, 4,573 of 4,574 pass (the one above), 58 are skipped as before; 199 tests of
+the settings pages; 9 new ones of the speech server (`scripts/test_stt_server.py`). The local checks for hygiene, events,
+features, turn ends and Python pass. Every case that was put right is in `src-tauri/src/heard_commands/heard.txt`, the ordinary
 sentences in `ordinary.txt`.
 
 ## Do it again
@@ -188,7 +217,7 @@ test `heard_commands::measure`.
 
 ## Recordings and models used for the measurement
 
-None of them is in git or in NEXUS. Loaded onto the test machine only.
+None of them is in git. Loaded onto the test machine only; NEXUS can download Moonshine and Parakeet Ultra.
 
 | Recordings | Clips | Licence |
 |---|---|---|

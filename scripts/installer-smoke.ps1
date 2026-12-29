@@ -146,7 +146,7 @@ if (-not $pyExe) {
 Add-Check "a real Python 3.11+ is installed" ([bool]$pyExe) ("" + $pyExe)
 if ($pyExe) {
   $frozen = (& $pyExe -m pip list --format=freeze 2>$null) | ForEach-Object { ($_ -split "==")[0].ToLower().Replace("_", "-") }
-  foreach ($pkg in @("fastapi", "uvicorn", "numpy", "onnxruntime", "pydantic", "transformers", "moonshine-voice", "python-multipart", "websockets")) {
+  foreach ($pkg in @("fastapi", "uvicorn", "numpy", "onnxruntime", "pydantic", "transformers", "moonshine-voice", "sherpa-onnx", "python-multipart", "websockets")) {
     Add-Check "pip package $pkg" ($frozen -contains $pkg)
   }
 }

@@ -41,7 +41,7 @@ describe("speech and key texts", () => {
   it("names the engine only after a command", () => {
     expect(lastHeardLine(null)).toBe("");
     expect(lastHeardLine(status({}))).toBe("");
-    expect(lastHeardLine(status({ lastEngine: "local", lastAtMs: 1 }))).toContain("Moonshine on this computer");
+    expect(lastHeardLine(status({ lastEngine: "local", lastAtMs: 1 }))).toContain("speech model on this computer");
   });
   it("calls a key working only when the service said so", () => {
     expect(keyTestLine({ result: "valid", ms: 90 })).toEqual({ ok: true, text: "The key works (answered in 90 ms)." });
@@ -53,5 +53,6 @@ describe("speech and key texts", () => {
     expect(moonshineChoice("small_streaming")).toBe("medium_streaming");
     expect(moonshineChoice(undefined)).toBe("medium_streaming");
     expect(moonshineChoice("small")).toBe("small");
+    expect(moonshineChoice("parakeet_ultra")).toBe("parakeet_ultra");
   });
 });

@@ -7,6 +7,8 @@
 # STT server (Moonshine fallback)
 moonshine-voice>=0.1.6,<0.2
 python-multipart>=0.0.9,<1.0
+# Parakeet Ultra, the other local speech model (docs/changes/306)
+sherpa-onnx>=2.0.4,<2.1
 
 # NLU server (BERT-Mini ONNX)
 numpy>=1.26,<3.0

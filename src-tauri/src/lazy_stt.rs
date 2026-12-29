@@ -1,4 +1,5 @@
-//! Starts the speech engine on this computer (`server/stt_server.py`, Moonshine, up to about 720 MB) and stops it again.
+//! Starts the speech engine on this computer (`server/stt_server.py`: Moonshine, or Parakeet Ultra when it is chosen, up to
+//! about 750 MB) and stops it again.
 //!
 //! While commands are read by it (no key, privacy mode, or the cloud refuses) it stays: starting it takes 2.7 to 5 s, and
 //! every command after a quiet minute paid for that (docs/changes/306). When it only helped out for a cloud engine it is
@@ -16,6 +17,8 @@ static STT_RUNNING: AtomicBool = AtomicBool::new(false);
 /// before spawning, so a second caller sees it and returns immediately.
 static STT_STARTING: AtomicBool = AtomicBool::new(false);
 static LAST_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
+/// The model that the running engine was started with.
+static STARTED_WITH: Mutex<String> = Mutex::new(String::new());
 
 /// Only for an engine that commands do not use.
 const STT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -91,13 +94,26 @@ pub(crate) fn is_stt_responsive() -> bool {
 /// here rather than inherited from the operator shell: English-only operation
 /// must not depend on ambient process configuration.
 pub(crate) fn stt_child_env() -> Vec<(String, String)> {
-    vec![
+    let folder = crate::stt_model::speech_models_dir().map(|d| ("NEXUS_SPEECH_MODELS".to_string(), d.to_string_lossy().to_string()));
+    let mut env = vec![
         ("MOONSHINE_MODEL".to_string(), read_moonshine_model()),
         ("MOONSHINE_LANG".to_string(), "en".to_string()),
         // The engine starts one thread per core by default, and they slow each other down: a short command took 1.9 s on
         // 16 cores and 0.4 s on one, with the same words (docs/changes/286).
         ("MOONSHINE_ORT_SINGLE_THREAD".to_string(), "1".to_string()),
-    ]
+    ];
+    env.extend(folder);
+    env
+}
+
+/// The model to start now: the chosen one, or Moonshine as long as Parakeet Ultra is not on the disk. Then the 390 MB never
+/// stand between the owner and a command.
+fn model_to_start() -> String {
+    let chosen = read_moonshine_model();
+    if chosen == ULTRA_MODEL && !crate::stt_model::can_start(ULTRA_MODEL) {
+        return DEFAULT_MOONSHINE_MODEL.to_string();
+    }
+    chosen
 }
 
 /// Where a build made in a checkout looks for its Python, in order: the path it was built with, then the `.venv` of the
@@ -300,9 +316,11 @@ pub(crate) fn start_stt() -> Result<(), String> {
         }
     };
 
+    let model = model_to_start();
     let child = crate::no_window::command(&python_cmd)
         .arg(&script)
         .envs(stt_child_env())
+        .env("MOONSHINE_MODEL", &model)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn();
@@ -336,6 +354,7 @@ pub(crate) fn start_stt() -> Result<(), String> {
                     .ok();
             }
             *STT_CHILD.lock().unwrap() = Some(c);
+            *STARTED_WITH.lock().unwrap_or_else(|e| e.into_inner()) = model;
             STT_RUNNING.store(true, Ordering::Relaxed);
             STT_STARTING.store(false, Ordering::SeqCst);
             *LAST_REQUEST.lock().unwrap() = Some(Instant::now());
@@ -374,12 +393,35 @@ fn idle_kill_due(idle: Duration, for_commands: bool, ghost_session_active: bool,
     !for_commands && !ghost_session_active && !cloud_limited && idle > STT_IDLE_TIMEOUT
 }
 
-/// Stop an engine that is no longer needed. Called every 10 s from a thread of its own.
+/// Another model was chosen, or the chosen one is downloaded now: the running engine is the wrong one. Only between commands.
+fn restart_due(idle: Duration, started_with: &str, wanted: &str) -> bool {
+    idle > Duration::from_secs(8) && started_with != wanted
+}
+
+fn stop_child() -> bool {
+    let child = STT_CHILD.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(mut child) = child else { return false };
+    let _ = child.kill();
+    let _ = child.wait();
+    STT_RUNNING.store(false, Ordering::Relaxed);
+    true
+}
+
+/// Stop an engine that is no longer needed, or start the one that was chosen instead. Called every 10 s from a thread of its
+/// own.
 fn check_stt_idle<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if !STT_RUNNING.load(Ordering::Relaxed) {
         return;
     }
     let Some(idle) = LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed()) else { return };
+    let started_with = STARTED_WITH.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !started_with.is_empty() && !crate::ghost::session_active() && restart_due(idle, &started_with, &model_to_start()) {
+        if stop_child() && crate::stt::reads_locally(app) {
+            tracing::info!("lazy_stt: another speech model was chosen, starting it");
+            ensure_stt_running();
+        }
+        return;
+    }
     // the settings are only read once it has been quiet long enough
     if idle <= STT_IDLE_TIMEOUT
         || !idle_kill_due(idle, crate::stt::reads_locally(app), crate::ghost::session_active(), crate::stt::cloud_stt_limited())
@@ -387,10 +429,7 @@ fn check_stt_idle<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         return;
     }
     tracing::info!("lazy_stt: commands use another engine and this one was idle for {} s, stopping it", idle.as_secs());
-    if let Some(mut child) = STT_CHILD.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    stop_child();
     STT_RUNNING.store(false, Ordering::Relaxed);
     *LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -461,6 +500,9 @@ pub fn spawn_prewarm(app_data_dir: std::path::PathBuf, on_unusable: impl FnOnce(
 /// every installation has always run: until 2026-12-23 the server ignored the size in the setting and loaded medium.
 pub const DEFAULT_MOONSHINE_MODEL: &str = "medium_streaming";
 
+/// Parakeet Ultra: hears clearly better than Moonshine for the same memory (docs/changes/306). Chosen in the Command Hub.
+pub(crate) const ULTRA_MODEL: &str = "parakeet_ultra";
+
 /// The model that a setting means. The old default "small_streaming" is in most settings files although nobody chose it,
 /// and medium ran under that name; it stays medium, or an update would change the engine and download another model
 /// unasked. Small is chosen with the new value "small". Pure.
@@ -468,6 +510,7 @@ fn moonshine_arch(setting: &str) -> &'static str {
     match setting.trim() {
         "small" => "small_streaming",
         "tiny_streaming" => "tiny_streaming",
+        ULTRA_MODEL => ULTRA_MODEL,
         _ => DEFAULT_MOONSHINE_MODEL,
     }
 }
@@ -516,6 +559,15 @@ mod tests {
         assert_eq!(moonshine_arch("small"), "small_streaming");
         assert_eq!(moonshine_arch("tiny_streaming"), "tiny_streaming");
         assert_eq!(moonshine_arch("nonsense"), "medium_streaming");
+        assert_eq!(moonshine_arch("parakeet_ultra"), "parakeet_ultra");
+    }
+
+    #[test]
+    fn another_model_is_started_between_two_commands_and_only_then() {
+        let quiet = Duration::from_secs(10);
+        assert!(restart_due(quiet, DEFAULT_MOONSHINE_MODEL, ULTRA_MODEL), "Ultra was chosen, or its download is ready");
+        assert!(!restart_due(quiet, ULTRA_MODEL, ULTRA_MODEL));
+        assert!(!restart_due(Duration::from_secs(3), DEFAULT_MOONSHINE_MODEL, ULTRA_MODEL), "a command may still be going on");
     }
 
     /// 2026-12-24: the build folder moved, its Python path was the only one tried, and NEXUS heard nothing for two days.
