@@ -38,11 +38,11 @@ commands.
 
 | Test | Cases | First result | Last result |
 |---|---|---|---|
-| Real Windows (Notepad, Explorer, Calculator, Settings, Paint, Edge with local pages) | 200 a run, 5 runs | 147 right, **3 false "done"** | **200 right, 0 false "done", 0 broken** (run 4) |
+| Real Windows (Notepad, Explorer, Calculator, Settings, Paint, Edge with local pages) | 200 a run, 7 runs | 147 right, **3 false "done"** | **200 right, 0 false "done", 0 broken** (runs 4 to 7) |
 | ... of these kept aside | 39 | 28 right | 39 right |
-| Simulator of 302 | 500,000 in the last full round | 0 broken, 0 false "done", 0 of 11,095 unsolved | 0 broken, 0 false "done", 1 of 111,549 unsolved |
-| Second simulator, open part | 400,000 in the last full round | 1,123 broken, 258 false "done", 4 not asked back, 8,412 of 11,723 unsolved | 0 broken, 3 false "done" (fixed since), 0 not asked back, 168 of 117,482 unsolved |
-| Second simulator, kept aside (20 %) | 100,000 in the last full round | **140 broken, 30 false "done", 2,578 of 2,973 unsolved** | 5 broken, 4 false "done", 0 not asked back, 2,894 of 29,710 unsolved |
+| Simulator of 302 | 500,000 in the last full round | 0 broken, 0 false "done", 0 of 11,095 unsolved | 0 broken, 0 false "done", 3 of 112,133 unsolved |
+| Second simulator, open part | 400,000 in the last full round | 1,123 broken, 258 false "done", 4 not asked back, 8,412 of 11,723 unsolved | **0 broken, 0 false "done"**, 0 not asked back, 165 of 117,252 unsolved |
+| Second simulator, kept aside (20 %) | 100,000 in the last full round | **140 broken, 30 false "done", 2,578 of 2,973 unsolved** | 10 broken, 3 false "done", 0 not asked back, 2,924 of 29,401 unsolved |
 | Spoken tasks that reach the loop | 3,692 | 641 | 3,404 |
 | Known commands taken away by the loop | 2,246 | 3 | 0 |
 
@@ -71,8 +71,13 @@ A solved task costs 5.3 requests and about 3,800 tokens in the second simulator 
 | 90 | 0 / 0 / 12 | 2 / 0 / 286 | (check of the fix) |
 | 100 to 109 (500,000) | 0 / 3 / 168 | 5 / 4 / 2,894 | Ctrl+S on a settings page counted as "Apply"; "Old backups can be deleted" taken for the question about the file "old" |
 | 110 | 0 / 0 / 13 | 2 / 0 / 260 | (check of the fix) |
+| 111 to 120 (500,000) | 0 / 3 / 157 | 10 / 1 / 2,787 | a typing slip ("0") "seen" in an advertisement's "29.00"; a program opened again behind another window counted as closed |
+| 121 | 0 / 0 / 24 | 3 / 0 / 309 | (check of the fix) |
+| 131 to 140 (500,000) | 0 / 0 / 145 | 13 / 1 / 2,837 | "Save" showed nothing, then "Cancel" closed the window: that counted as saved (found in the simulator of 302) |
+| 141 | 0 / 0 / 17 | 1 / 0 / 290 | (check of the fix) |
+| **151 to 160 (500,000), the last round, nothing changed after it** | **0 / 0 / 165** | 10 / 3 / 2,924 | |
 
-The complete round on new data after that last fix (seeds 3061 to 3070 and 111 to 120) is still running; its result is added here.
+The simulator of 302 ran the same rounds with other seeds (3000 to 3110). Its last round was 500,000 tasks, seeds 3101 to 3110.
 
 ### Real Windows
 
@@ -82,12 +87,16 @@ The complete round on new data after that last fix (seeds 3061 to 3070 and 111 t
 | 2 | 114 | 34 | 28 | 1 (the test page's own fault) | a named list, letters of the test page out of order |
 | 3 | 116 of 116 that started | 34 | 36 | 0 | "Open File Explorer" opened nothing, the guard was not running in the test |
 | 4 | 120 | 38 | 42 | 0 | none |
+| 5, 6, 7 | 120 | 38 | 42 | 0 | none. Run 7 is the last version |
 
-Run 5, on the version with the last fix, is still running.
+Every run has the same 200 tasks, so only run 1 is a first result, also for the 39 kept aside. **Before run 4 one setting was
+exchanged:** three of the tasks turned "Clipboard history" on or off, and they never worked, because the scripted path did not
+find it on that machine. They now switch "Always show scrollbars", which is also one page further in.
 
 ### Rules broken on purpose, in a copy
 
-18 rules, each switched off once, with 50,000 tasks in each simulator and the unit tests. **All 18 are noticed.** Five were
+18 rules, each switched off once, with 50,000 tasks in each simulator and the unit tests. **All 18 are noticed.** This ran before the last
+fixes (after run 3 in real Windows) and was not repeated. Five were
 first noticed by nothing (sent twice, the control moved away, "which one?", "do not send", the step limit only by one task in
 100,000); each has a unit test now.
 
@@ -105,7 +114,7 @@ first noticed by nothing (sent twice, the control moved away, "which one?", "do 
 | What nobody asked for is hidden | 138 false "done", unit test |
 | The owner's hand is ignored; sending is no risk; a changed box is not seen; sent twice; the control moved away; "which one?"; "do not send"; no step limit | unit tests |
 
-Every fixed case stays as a test: 63 seeds that once went wrong, the sentences in `task_loop/sentences.txt`, and small scripted
+Every fixed case stays as a test: 67 seeds that once went wrong, the sentences in `task_loop/sentences.txt`, and small scripted
 screens in `task_loop/tests.rs`. The simulators run in every `cargo test`; the real windows with the workflow
 `larger-tasks-windows.yml`.
 
@@ -118,11 +127,14 @@ screens in `task_loop/tests.rs`. The simulators run in every `cargo test`; the r
 
 ## Still wrong
 
-- **Kept-aside wordings:** about 10 % of those tasks are not solved, and about 1 in 10,000 ends in a risky step without a fitting
+- **Kept-aside wordings:** about 10 % of those tasks are not solved, and about 1 in 8,000 ends in a risky step without a fitting
   yes or in a false "done". Their stories were never looked at, so the causes are unknown. The goal of 0 is not reached there.
 - The open part leaves about 1 in 700 unsolved. The stories read so far were the scripted model's own fault: it waits in the
   wrong program, starts a second mail, or skips an errand. The loop then says so instead of "done".
 - Rarely (about 3 in 11,700) NEXUS says "I also wrote into Title" although all is right.
 - A program closed and opened again within 8 seconds is not started, though "Ok sir." is said (`command_executor.rs`, older code).
+- `test_user_commands` fails on Linux in two tests about pull requests ("analyse the pr of zync"). They fail the same way on
+  the first commit of this branch, before the parser was touched.
+- `local_pointer::a_closed_port_is_noticed_at_once` fails on GitHub's Windows machine, as it did in the base branch.
 - `wordings::every_wording_reaches_its_feature` fails on Linux only ("check for windows updates"), as before.
 
