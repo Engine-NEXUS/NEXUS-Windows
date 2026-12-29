@@ -659,6 +659,11 @@ pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
 }
 
 fn parse_request(transcript: &str) -> Option<ParseResult> {
+    parse_in_any_words(transcript, true)
+}
+
+/// `by_sound`: also try the commands it sounds like. Not for a sentence that came from there.
+fn parse_in_any_words(transcript: &str, by_sound: bool) -> Option<ParseResult> {
     // The laptop's own volume, brightness, clock, battery ...: whole sentences no other grammar has.
     if let Some(slots) = crate::laptop::parse(&crate::rephrase::bare(transcript)) {
         // "cut the sound" was a little less of it
@@ -704,17 +709,15 @@ fn parse_request(transcript: &str) -> Option<ParseResult> {
         }
     }
     // The same with a misheard command word: "increase the volumn", "opan the calender".
-    let named = as_said.or(loose);
+    // of an app nobody has the name without "please" behind it
+    let named = if as_said.as_ref().is_some_and(|r| names_nothing_here(r, false)) { loose.or(as_said) } else { as_said.or(loose) };
     if let Some(result) = crate::rephrase::exact_misheard(transcript).and_then(|t| parse_known(&t)).filter(|r| named.is_none() || !is_loose(&r.intent)) {
         return Some(result);
     }
     // A command by how it sounds: "dim the skin". Before an app of a name nobody has ("close the winter").
-    let open_name = match named.as_ref().map(|r| &r.intent) {
-        Some(ParsedIntent::OpenApp { target } | ParsedIntent::CloseApp { target }) => crate::app_registry::lookup_strict(target).is_none(),
-        _ => false,
-    };
-    if named.is_none() || open_name {
-        if let Some(result) = crate::rephrase::by_sound(transcript, open_name).iter().find_map(|t| parse_known(t)) {
+    let open_name = named.as_ref().is_some_and(|r| names_nothing_here(r, false));
+    if by_sound && (named.is_none() || open_name) {
+        if let Some(result) = crate::rephrase::by_sound(transcript, open_name).iter().find_map(|t| parse_in_any_words(t, false).filter(|r| !names_nothing_here(r, true))) {
             return Some(result);
         }
     }
@@ -750,6 +753,15 @@ fn is_vague_pr_list(text: &str) -> bool {
     let words: Vec<String> = text.to_lowercase().split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string()).collect();
     words.iter().any(|w| w == "list" || w == "lists")
         && (words.iter().any(|w| ABOUT_PRS.contains(&w.as_str())) || words.iter().all(|w| EMPTY.contains(&w.as_str())))
+}
+
+/// An app that is not here by exactly this name, or (`alike`) by none that sounds like it.
+fn names_nothing_here(result: &ParseResult, alike: bool) -> bool {
+    use crate::app_registry::{lookup, lookup_phonetic, lookup_strict};
+    match &result.intent {
+        ParsedIntent::OpenApp { target } | ParsedIntent::CloseApp { target } => lookup_strict(target).is_none() && !(alike && (lookup(target).is_some() || lookup_phonetic(target).is_some())),
+        _ => false,
+    }
 }
 
 /// Did a grammar match that accepts any words as a name? Then a rule for the whole sentence knows better.

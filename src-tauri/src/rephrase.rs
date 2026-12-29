@@ -470,7 +470,9 @@ pub(crate) fn stutters(text: &str) -> String {
 /// The same by how it sounds ("dim the skin"): known sentences to try, in this order.
 pub(crate) fn by_sound(text: &str, open_name: bool) -> Vec<String> {
     let t = short(&bare(text));
-    if t.is_empty() || t.split(' ').count() > 24 || refused(text) {
+    // "is there an alarm for ten am" asks and orders nothing
+    let asks = ["is there ", "are there ", "do i have ", "did i ", "was there ", "why "].iter().any(|q| norm(text).starts_with(q));
+    if t.is_empty() || t.split(' ').count() > 24 || asks || refused(text) {
         return Vec::new();
     }
     let mut out = heard::by_sound(&t, open_name);

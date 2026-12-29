@@ -260,6 +260,29 @@ pub(super) fn small_words(t: &str) -> Option<String> {
             changed = true;
         }
     }
+    // "set an alarm for six arm"
+    if matches!(w[0], "set" | "wake" | "remind") {
+        for i in 1..w.len() {
+            let half = match w[i] {
+                "arm" | "m" | "em" | "ham" | "aim" | "hem" | "um" | "yam" => "am",
+                "bm" | "pim" | "beam" | "pn" | "p.m" => "pm",
+                _ => continue,
+            };
+            if super::super::when::number(&[w[i - 1], ""]).is_some_and(|(n, _)| (1..=12).contains(&n)) {
+                w[i] = half;
+                changed = true;
+            }
+        }
+    }
+    // "messaged teja saying ...", "sent harpreet a whatsapp message saying ...": nobody is named who did it
+    if w.len() > 4 && w[2..].contains(&"saying") && matches!(w[0], "messaged" | "texted" | "sent") {
+        w[0] = match w[0] {
+            "messaged" => "message",
+            "texted" => "text",
+            _ => "send",
+        };
+        changed = true;
+    }
     if w.len() > 5 && matches!(w[0], "send" | "message" | "text" | "tell") && !w.iter().any(|x| matches!(*x, "saying" | "that")) {
         let from = if w[0] == "send" { 4 } else { 2 };
         if let Some(i) = (from..w.len().min(from + 3)).find(|i| w.len() > i + 1 && matches!(w[*i], "saint" | "seeing" | "sing" | "sane" | "sayin" | "staying" | "singh" | "sign" | "sain" | "scene")) {
@@ -268,6 +291,87 @@ pub(super) fn small_words(t: &str) -> Option<String> {
         }
     }
     changed.then(|| w.join(" "))
+}
+
+/// One word is wrong and the words around it leave only one meaning: "set an theme for eight am", "tubel me when claude is
+/// done", "how is codex dang". A merge is still asked about, and nothing here switches the laptop off.
+pub(super) fn frame(t: &str) -> Option<String> {
+    const AGENTS: &[&str] = &["claude", "cloud", "codex", "gemini", "cursor", "antigravity", "copilot"];
+    const OTHER: &[&str] = &["cancel", "stop", "delete", "remove", "clear", "need", "want", "had", "has", "have", "is", "was", "got", "bought", "forgot", "not", "about", "without", "and", "but", "with", "there's", "it's", "hear", "heard",
+        "there", "any", "this", "that", "what", "which", "when", "why", "how", "my", "the", "your", "her", "his", "our", "for", "to", "of", "in", "on", "at", "i", "we", "he", "she", "they", "you", "it", "put", "see", "show", "check", "tell", "ask", "like", "use", "missed", "slept"];
+    let w: Vec<&str> = t.split(' ').collect();
+    let n = w.len();
+    let number = |from: usize| super::super::when::number(w.get(from..)?).map(|(_, used)| from + used);
+    // "... for ten minutes", "... for half past seven", "... for eight am": where it ends
+    let long = |from: usize| number(from).is_some_and(|i| i + 1 == n && matches!(w[i], "minutes" | "minute" | "seconds" | "hours" | "hour"));
+    let clock = |from: usize| number(from).is_some_and(|i| matches!(w.get(i..), Some(["am" | "pm"] | ["am" | "pm", "tomorrow"])));
+    if n >= 5 && matches!(w[1], "a" | "an" | "the") && w[3] == "for" && !OTHER.contains(&w[0]) {
+        let known = matches!(w[0], "set" | "start") || matches!(w[2], "timer" | "alarm");
+        if known && long(4) && matches!(w[2], "timer" | "time" | "tamer" | "tyre" | "tire" | "team" | "tema" | "tiger" | "dimer" | "diamond" | "theme" | "demo") {
+            return Some(format!("set a timer for {}", w[4..].join(" ")));
+        }
+        if known && clock(4) {
+            return Some(format!("set an alarm for {}", w[4..].join(" ")));
+        }
+    }
+    let agent = |x: &str| -> Option<&'static str> {
+        let (heard, sayable) = (phrase_phones(x), x.len() > 3 && !matches!(x, "class" | "course" | "close" | "closed" | "clouds" | "clothes" | "cause"));
+        AGENTS.iter().copied().find(|a| *a == x).or_else(|| {
+            AGENTS.iter().filter(|_| sayable).map(|a| (phrase_phones(a), *a)).map(|(p, a)| (phoneme_distance(&heard, &p) / p.len() as f32, a)).filter(|(c, _)| *c <= 0.2).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, a)| a)
+        })
+    };
+    match w[..] {
+        [_, "me", "when", x, "is", "done" | "finished"] => {
+            if let Some(a) = agent(x) {
+                return Some(format!("tell me when {a} is done"));
+            }
+        }
+        ["how", "is", x] | ["how", "is", x, _] => {
+            if let Some(a) = agent(x) {
+                return Some(format!("how is {a} doing"));
+            }
+        }
+        ["is", x, "done"] | ["is", x, "finished"] => {
+            if let Some(a) = agent(x) {
+                return Some(format!("is {a} done"));
+            }
+        }
+        // only looked at, never merged: "shople request twelve"
+        [x, "request", ..] if number(2).is_some() && !x.starts_with('m') && !matches!(x, "close" | "approve" | "a" | "the" | "my") => return Some(format!("show pull request {}", w[2..].join(" "))),
+        ["reduce" | "revue" | "renew" | "reveal" | "with" | "view", "pull", "request", ..] => return Some(format!("review {}", w[1..].join(" "))),
+        ["merge", "request", ..] if number(2).is_some() => return Some(format!("merge pull request {}", w[2..].join(" "))),
+        ["merge", "pull", _, ..] | ["merge", _, "request", ..] if number(3).is_some() => return Some(format!("merge pull request {}", w[3..].join(" "))),
+        [x, "to", ..] if n <= 5 && !matches!(x, "talk" | "listen" | "speak" | "say" | "reply" | "welcome" | "thanks" | "due" | "want" | "used" | "compared" | "next" | "add" | "send" | "according" | "similar" | "need" | "have" | "like") => {
+            let name = w[2..].join(" ");
+            if crate::app_registry::lookup_strict(&name).is_some() {
+                return Some(format!("switch to {name}"));
+            }
+        }
+        _ => {}
+    }
+    // "puts on some music", "changes the name of ...": nobody is named, so it is an order
+    let power = w.iter().any(|x| matches!(*x, "laptop" | "computer" | "pc" | "system"));
+    let base = match w[0] {
+        "changes" => "change",
+        x => x.strip_suffix('s').unwrap_or(""),
+    };
+    if n >= 3 && !power && matches!(base, "put" | "change" | "open" | "play" | "show" | "set" | "turn" | "close" | "send" | "take" | "increase" | "decrease" | "reduce" | "remind" | "tell") {
+        return Some(format!("{base} {}", w[1..].join(" ")));
+    }
+    None
+}
+
+/// "Open my covered with ayesha", "open gurpreet's cat": an app of that name is not here, a chat is meant.
+pub(super) fn chat(t: &str) -> Option<String> {
+    let w: Vec<&str> = t.split(' ').collect();
+    match w[..] {
+        ["open", "my", "with", _, ..] if w.len() <= 5 => Some(format!("open my chat with {}", w[3..].join(" "))),
+        ["open", "my", _, "with", _, ..] if w.len() <= 6 && !matches!(w[2], "file" | "document" | "folder" | "project" | "notes") => Some(format!("open my chat with {}", w[4..].join(" "))),
+        ["open", who, "cat" | "chats" | "chart" | "jat" | "chad" | "shot" | "chit" | "that" | "hat"] if who.ends_with("'s") => Some(format!("open {who} chat")),
+        // "open simran shack", "open sized chit"
+        ["open", who, "chad" | "ched" | "chit" | "jat" | "shack" | "shat"] if !matches!(who, "the" | "a" | "my" | "new" | "this" | "google" | "team" | "teams" | "group" | "live" | "snap") => Some(format!("open {who}'s chat")),
+        _ => None,
+    }
 }
 
 /// "Upon chrome", "clothes the notepad": the verb is misheard, the app is one that is here.
@@ -282,7 +386,7 @@ pub(super) fn app(t: &str) -> Option<String> {
         crate::app_registry::lookup_strict(&name)?;
         let heard = phrase_phones(&w[..n].join(" "));
         let (far, verb) = VERBS.iter().map(|(said, verb)| (phoneme_distance(&heard, &phrase_phones(said)), *verb)).min_by(|a, b| a.0.total_cmp(&b.0))?;
-        (far <= 0.8).then(|| format!("{verb} {name}"))
+        (far <= if n == 1 { 1.0 } else { 0.8 }).then(|| format!("{verb} {name}"))
     })
 }
 
@@ -321,10 +425,22 @@ mod tests {
         ] {
             assert_eq!(percent(heard).as_deref(), order, "{heard}");
         }
+        for (heard, order) in [
+            ("set an theme for eight am", Some("set an alarm for eight am")), ("said a timer for five minutes", Some("set a timer for five minutes")), ("start a team for ten minutes", Some("set a timer for ten minutes")),
+            ("tubel me when claude is done", Some("tell me when claude is done")), ("how is codex dang", Some("how is codex doing")), ("merge poell request three in nexus", Some("merge pull request three in nexus")),
+            ("puts on some music", Some("put on some music")), ("how is kursa doing", Some("how is cursor doing")), ("how is mom doing", None), ("is dinner done", None), ("shople request twelve nexus", Some("show pull request twelve nexus")), ("puts the laptop to sleep", None), ("set the table for ten people", None), ("cancel the alarm for eight am", None), ("there an alarm for ten am", None), ("i want a break for ten minutes", None),
+        ] {
+            assert_eq!(frame(heard).as_deref(), order, "{heard}");
+        }
+        assert_eq!(chat("open my covered with ayesha").as_deref(), Some("open my chat with ayesha"));
+        assert_eq!(chat("open simran shack").as_deref(), Some("open simran's chat"));
+        assert_eq!(chat("open gurpreet's cat").as_deref(), Some("open gurpreet's chat"));
         assert_eq!(small_words("prees launch paint").as_deref(), Some("launch paint"));
         assert_eq!(small_words("send a message to mira saint i reached home").as_deref(), Some("send a message to mira saying i reached home"));
         assert_eq!(small_words("you mind me to send the report at one pm").as_deref(), Some("remind me to send the report at one pm"));
         assert_eq!(small_words("said an alarm for two am").as_deref(), Some("set an alarm for two am"));
+        assert_eq!(small_words("set an alarm for six arm").as_deref(), Some("set an alarm for six am"));
+        assert_eq!(small_words("messaged teja saying i reached home").as_deref(), Some("message teja saying i reached home"));
         assert_eq!(small_words("play some music"), None);
         for no in ["the skin is dry", "we went back", "the winter was long", "thanks", "i love my window", "turn on the vacuum", "shock down my laptop", "sit down the laptop", "close the laptop"] {
             assert_eq!(whole(no), None, "{no}");

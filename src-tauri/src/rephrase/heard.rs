@@ -21,7 +21,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("ghostmode", "ghost mode"), ("gostmode", "ghost mode"), ("what sap", "whatsapp"), ("whats up", "whatsapp"), ("what is up", "whatsapp"), ("what's up", "whatsapp"), ("win dough", "window"), ("get hub", "github"), ("mini mice", "minimize"), ("maxi mice", "maximize"), ("fullscream", "full screen"), ("time table", "timetable"),
     ("e mails", "emails"), ("e mail", "email"), ("in box", "inbox"), ("in books", "inbox"), ("re mind", "remind"), ("remind her me", "remind me"), ("four cast", "forecast"), ("for cast", "forecast"), ("count down", "countdown"), ("turn of", "turn off"), ("switch of", "switch off"), ("work flow", "workflow"), ("near by", "nearby"),
     ("full request", "pull request"), ("full requests", "pull requests"), ("poll request", "pull request"), ("pee ars", "prs"), ("pee are", "pr"), ("p r s", "prs"), ("mini mise", "minimize"), ("maxi mise", "maximize"), ("many mize", "minimize"), ("navi gate", "navigate"), ("the rections", "directions"), ("a prove", "approve"), ("a t m", "atm"),
-    ("reminder too", "reminder to"), ("reminder two", "reminder to"), ("remind me too", "remind me to"), ("navigate two", "navigate to"), ("get two", "get to"), ("take me too", "take me to"), ("what eye", "what i"), ("out side", "outside"), ("sum music", "some music"), ("ghost more", "ghost mode"), ("per cent", "percent"), ("brite ness", "brightness"),
+    ("reminder too", "reminder to"), ("reminder two", "reminder to"), ("remind me too", "remind me to"), ("navigate two", "navigate to"), ("get two", "get to"), ("take me too", "take me to"), ("what eye", "what i"), ("out side", "outside"), ("sum music", "some music"), ("ghost more", "ghost mode"), ("per cent", "percent"), ("to morrow", "tomorrow"), ("to day", "today"), ("what's at message", "whatsapp message"), ("whats at message", "whatsapp message"), ("wats at message", "whatsapp message"),
+    ("whatsu message", "whatsapp message"), ("what's up message", "whatsapp message"), ("get up desktop", "github desktop"), ("tax manager", "task manager"), ("open sittings", "open settings"), ("open shittings", "open settings"), ("brite ness", "brightness"),
 
 ];
 /// Command words a slip of one or two letters is put right to.
@@ -113,6 +114,11 @@ fn big_numbers(t: &str) -> String {
 /// What an engine writes twice or glues together: "remind remind me", "at elevenam". Only the first word and the little words:
 /// "please please me" is a song.
 pub(super) fn stutters(t: &str) -> String {
+    // "open file explore": before the search for files takes it
+    let t = &match t.trim_end_matches(['.', '?', '!']) {
+        x if x.to_lowercase().ends_with(" file explore") => format!("{x}r"),
+        _ => t.to_string(),
+    };
     const FIRST: &[&str] = &["remind", "set", "open", "close", "play", "turn", "show", "start", "send", "tell", "take", "what", "what's", "volume", "switch"];
     const TWICE: &[&str] = &["the", "to", "a"];
     let words: Vec<&str> = t.split_whitespace().collect();
@@ -184,7 +190,7 @@ pub(super) fn usual(t: &str) -> Option<String> {
 /// The commands this sentence sounds like, the surest first. `open_name`: a grammar took a part of it for the name of an app
 /// that is not here; then only a whole command counts.
 pub(super) fn by_sound(t: &str, open_name: bool) -> Vec<String> {
-    let mut out: Vec<String> = sayings::small_words(t).into_iter().chain(sayings::percent(t)).chain(sayings::whole(t)).collect();
+    let mut out: Vec<String> = sayings::small_words(t).into_iter().chain(sayings::percent(t)).chain(sayings::chat(t)).chain(sayings::frame(t)).chain(sayings::whole(t)).collect();
     if !open_name {
         out.extend(sayings::app(t));
         out.extend(sayings::opening(t));
@@ -206,7 +212,7 @@ mod tests {
     fn a_word_written_twice_counts_once() {
         for (said, want) in [
             ("Remind remind me to take my medicine.", "Remind me to take my medicine."), ("schedule a meeting at elevenam on thursday", "schedule a meeting at eleven am on thursday"),
-            ("i am very very tired", "i am very very tired"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
+            ("i am very very tired", "i am very very tired"), ("Open File Explore.", "Open File Explorer"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
         ] {
             assert_eq!(stutters(said), want, "{said}");
         }
