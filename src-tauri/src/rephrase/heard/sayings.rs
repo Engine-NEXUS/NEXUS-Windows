@@ -243,6 +243,15 @@ pub(super) fn small_words(t: &str) -> Option<String> {
         w.remove(0);
         changed = true;
     }
+    // "place check the weather", "call you please play believer"
+    if w.len() > 2 && w[0] == "place" && matches!(w[1], "check" | "open" | "play" | "turn" | "show" | "close" | "search" | "start" | "stop" | "remind" | "tell") {
+        w.remove(0);
+        changed = true;
+    }
+    if w.len() > 3 && w[..3] == ["call", "you", "please"] {
+        w.drain(..3);
+        changed = true;
+    }
     // the first word of an order, with the word behind it: "at meeting to my calendar", "said an alarm for two"
     const FIRST: &[(&str, &str, &str)] = &[
         ("at", "add", "meeting|a|an|event|appointment|dentist|reminder|lunch|dinner"), ("said", "set", "a|an|the|volume|brightness|alarm|timer|up"), ("sat", "set", "a|an|the|volume|brightness|alarm|timer"),

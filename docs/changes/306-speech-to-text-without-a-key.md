@@ -66,7 +66,7 @@ with a far microphone; one is Indian. With so few, 3 points are one or two comma
 | Earlybird (Benson) | 27.4 % | 24.6 % | 38.4 % | 73.7 % | 0.10 s | 926 MB, most of it PyTorch |
 | Zipformer, Indian English (streaming) | 38.3 % | 26.7 % | 11.0 % | 61.5 % | 0.12 s | 221 MB |
 
-The two streaming engines got the whole clip at once; the time is for all of it.
+The two streaming engines got the whole clip at once and a second of silence; the time is for all of it.
 
 ## Recommendation (the owner decides; the shipped model is unchanged)
 

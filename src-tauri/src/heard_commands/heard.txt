@@ -27,3 +27,8 @@ launch task manager | Please Lunch Task Manager.
 open simran's chat | Hey, open, Simran Shack.
 turn off the music | Hello turn of the music.
 show pull request seven in nexus | show poell request seven in nexus
+set an alarm for five thirty | Set an alarm for 530.
+wake me up at 6:15 am | wake me up at 615 am
+set an alarm for eight am | set an alarm for 8 a m
+please check the weather in kansas | Place check the weather in Kansas.
+could you please play believer | Call you please play believer.

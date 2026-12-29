@@ -125,6 +125,7 @@ pub(super) fn stutters(t: &str) -> String {
         x if x.to_lowercase().ends_with(" file explore") => format!("{x}r"),
         _ => t.to_string(),
     };
+    let t = &clock(t);
     const FIRST: &[&str] = &["remind", "set", "open", "close", "play", "turn", "show", "start", "send", "tell", "take", "what", "what's", "volume", "switch"];
     const TWICE: &[&str] = &["the", "to", "a"];
     let words: Vec<&str> = t.split_whitespace().collect();
@@ -143,6 +144,37 @@ pub(super) fn stutters(t: &str) -> String {
             Some(n) => out.extend([w[..n].to_string(), w[n..].to_string()]),
             None => out.push(w.to_string()),
         }
+    }
+    out.join(" ")
+}
+
+/// A time as some engines write it: "an alarm for 530" is 5:30, "8 a m" is 8 am. Only where a time is meant.
+fn clock(t: &str) -> String {
+    const ABOUT: &[&str] = &["alarm", "wake", "remind", "reminder", "meeting", "schedule", "lunch", "dinner", "appointment", "event"];
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let plain = |i: usize| words.get(i).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).unwrap_or_default();
+    if !(0..words.len()).any(|i| ABOUT.contains(&plain(i).as_str())) {
+        return t.to_string();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let (w, next) = (plain(i), plain(i + 1));
+        let hour = |x: &str| super::when::number(&[x, ""]).is_some_and(|(h, _)| (1..=12).contains(&h));
+        if i > 0 && matches!(w.as_str(), "a" | "p") && next == "m" && (hour(&plain(i - 1)) || out.last().is_some_and(|x| x.contains(':'))) {
+            out.push(format!("{w}m"));
+            i += 2;
+            continue;
+        }
+        let (h, m) = if matches!(w.len(), 3 | 4) && w.bytes().all(|b| b.is_ascii_digit()) { w.split_at(w.len() - 2) } else { ("0", "0") };
+        let ends = i + 1 == words.len() || matches!(next.as_str(), "am" | "pm" | "a" | "p" | "a.m" | "p.m" | "tomorrow" | "today" | "tonight" | "in" | "on");
+        let (hh, mm) = (h.parse().unwrap_or(0), m.parse().unwrap_or(99));
+        if i > 0 && matches!(plain(i - 1).as_str(), "at" | "for" | "by") && ends && (1..=23).contains(&hh) && mm < 60 {
+            out.push(format!("{hh}:{m}"));
+        } else {
+            out.push(words[i].to_string());
+        }
+        i += 1;
     }
     out.join(" ")
 }
@@ -220,6 +252,17 @@ mod tests {
             ("Remind remind me to take my medicine.", "Remind me to take my medicine."), ("schedule a meeting at elevenam on thursday", "schedule a meeting at eleven am on thursday"),
             ("i am very very tired", "i am very very tired"), ("Open File Explore.", "Open File Explorer"), ("Turn of the music", "Turn off the music"),
             ("at the turn of the century", "at the turn of the century"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
+        ] {
+            assert_eq!(stutters(said), want, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_time_without_its_colon_is_a_time() {
+        for (said, want) in [
+            ("Set an alarm for 530.", "Set an alarm for 5:30"), ("wake me up at 615 am", "wake me up at 6:15 am"), ("lunch at 1230 tomorrow", "lunch at 12:30 tomorrow"),
+            ("wake me up at 8 a m", "wake me up at 8 am"), ("set an alarm for eight p m tomorrow", "set an alarm for eight pm tomorrow"), ("tune in to 897 fm", "tune in to 897 fm"),
+            ("remind me to pay for 530 bricks", "remind me to pay for 530 bricks"), ("remind me to buy it for 999", "remind me to buy it for 999"), ("he was born at 530", "he was born at 530"),
         ] {
             assert_eq!(stutters(said), want, "{said}");
         }
