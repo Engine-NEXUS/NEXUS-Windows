@@ -138,7 +138,7 @@ fn see(raw: &[Raw], window: Area, colors: &HashMap<usize, Color>) -> Vec<Seen> {
     let area = |i: usize| Area::new(raw[i].x, raw[i].y, raw[i].w, raw[i].h);
     let parent = |i: usize| raw[i].parent.map(|p| p as usize);
     let up = |i: usize| std::iter::successors(parent(i), |p| parent(*p));
-    let is_over = |i: usize| i != 0 && !raw[i].hidden && raw[i].w > 4 && raw[i].h > 4 && (raw[i].kind == "Menu" || raw[i].dialog || raw[i].modal || raw[i].kind == "Window" && raw[i].window != 0);
+    let is_over = |i: usize| i != 0 && !raw[i].hidden && raw[i].w > 4 && raw[i].h > 4 && (raw[i].kind == "Menu" || raw[i].dialog || raw[i].modal || raw[i].kind == "Window" && raw[i].window != 0 && raw[i].w as i64 * raw[i].h as i64 * 2 <= window.w as i64 * window.h as i64);
     let overs: Vec<usize> = (0..n).filter(|i| is_over(*i)).collect();
     let modal: Option<usize> = overs.iter().copied().filter(|i| raw[*i].modal).last();
     let mut out = Vec::new();
@@ -146,10 +146,14 @@ fn see(raw: &[Raw], window: Area, colors: &HashMap<usize, Color>) -> Vec<Seen> {
         let r = &raw[i];
         let p = parent(i).map(|p| &raw[p]);
         let Some(kind) = kind_of(r, p) else { continue };
+        // a picture that nothing happens on
+        if kind == K::Image && !r.invoke { continue; }
+        // the window's own menu, which nobody sees
+        if p.is_some_and(|p| p.kind == "MenuBar") && up(i).any(|p| raw[p].kind == "TitleBar") { continue; }
         if r.w < 3 || r.h < 3 { continue; }
         if up(i).any(|p| matches!(raw[p].kind.as_str(), "ScrollBar") || raw[p].kind == "Window" && raw[p].hidden) { continue; }
         // parts of a control: the arrow of a list, the picture and text in a button
-        if up(i).any(|p| matches!(raw[p].kind.as_str(), "ComboBox" | "Spinner" | "Slider" | "Edit")) || kind == K::Image && p.is_some_and(|p| kind_of(p, None).is_some_and(|k| !matches!(k, K::Item | K::Row | K::Cell))) { continue; }
+        if up(i).any(|p| matches!(raw[p].kind.as_str(), "ComboBox" | "Spinner" | "Slider" | "Edit")) || kind == K::Image && p.is_some_and(|p| kind_of(p, None).is_some_and(|k| !matches!(k, K::Item | K::Row | K::Cell) || r.w.min(r.h) <= 40)) { continue; }
         let mut said = say(&r.name);
         if said.is_empty() && matches!(kind, K::Button | K::Link | K::Tab | K::Menu | K::Item | K::Check | K::Radio) {
             // what is written on it
@@ -174,7 +178,7 @@ fn see(raw: &[Raw], window: Area, colors: &HashMap<usize, Color>) -> Vec<Seen> {
             color: colors.get(&i).copied(),
             entry: up(i).find(|p| matches!(raw[*p].kind.as_str(), "ListItem" | "TreeItem" | "DataItem") && !up(*p).any(|q| raw[q].kind == "DataItem") || matches!(raw[*p].word.as_str(), "article" | "row")),
             checkable: r.on.is_some() || matches!(kind, K::Check | K::Switch),
-            caption: a.y - window.y < 34 && kind == K::Button && window.right() - a.right() < 150,
+            caption: up(i).any(|p| raw[p].kind == "TitleBar" || matches!(raw[p].id.as_str(), "TitleBar" | "AppTitleBar")) || a.y - window.y < 34 && kind == K::Button && window.right() - a.right() < 150,
         });
     }
     // the words in front of a box, behind a tick
@@ -325,6 +329,9 @@ fn truth_of(w: &World, all: Vec<usize>, exact: bool) -> Truth {
     }
     // an open menu is what one looks at
     let top: Vec<usize> = some.iter().copied().filter(|i| w.on_top(*i)).collect();
+    // a dialog's own "Close" does what the cross above it does
+    let plain: Vec<usize> = some.iter().copied().filter(|i| !w.seen[*i].caption).collect();
+    if plain.len() < some.len() && w.things(&plain).len() == 1 { return Truth::One { right: plain, ask: true }; }
     if !top.is_empty() && w.things(&top).len() == 1 { return Truth::One { right: top, ask: true }; }
     Truth::Ask(things)
 }
@@ -442,6 +449,10 @@ fn make(w: &World, rng: &mut Rng, ask_only: bool, family: usize) -> Option<Case>
             let pick = |v: &Vec<Vec<usize>>| if back { v[v.len() - 1].clone() } else { v[n].clone() };
             let mut right = pick(&across);
             right.extend(pick(&things));
+            // one list alone, counted from its own top
+            let mut by_list: HashMap<i32, Vec<Vec<usize>>> = HashMap::new();
+            for g in &things { by_list.entry(w.raw[w.seen[g[0]].at].parent.map_or(-1, |p| p as i32)).or_default().push(g.clone()); }
+            for list in by_list.values().filter(|l| l.len() > n.max(1)) { right.extend(pick(list)); }
             if right.iter().any(|i| !w.seen[*i].enabled) { return None; }
             let nth = if back { "last" } else { ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"][n] };
             let said = if named { format!("{nth} {} {noun}", words.join(" ")) } else { format!("{nth} {noun}") };
@@ -449,6 +460,7 @@ fn make(w: &World, rng: &mut Rng, ask_only: bool, family: usize) -> Option<Case>
         }
         // by colour
         2 => {
+            let open: Vec<usize> = open.iter().copied().filter(|i| !w.seen[*i].caption).collect();
             let colored: Vec<usize> = open.iter().copied().filter(|i| w.seen[*i].color.is_some() && w.seen[*i].in_view).collect();
             if colored.is_empty() { return None; }
             let s = &w.seen[*rng.pick(&colored)];
@@ -549,12 +561,15 @@ fn make(w: &World, rng: &mut Rng, ask_only: bool, family: usize) -> Option<Case>
             let p = (if x == 0 { w.window.x } else { w.window.right() }, if y == 0 { w.window.y } else { w.window.bottom() });
             let mut far: Vec<(i64, usize)> = open.iter().copied().filter(|i| w.seen[*i].kind == k && w.seen[*i].in_view && w.seen[*i].enabled).map(|i| { let c = w.seen[i].area.center(); (((c.0 - p.0) as i64 * 1000 / w.window.w.max(1) as i64).pow(2) + ((c.1 - p.1) as i64 * 1000 / w.window.h.max(1) as i64).pow(2), i) }).collect();
             far.sort();
+            // greyed ones there too: which is meant is a matter of taste
+            let near = far.first().map_or(i64::MAX, |x| x.0);
+            if open.iter().any(|i| w.seen[*i].in_view && !w.seen[*i].enabled && { let c = w.seen[*i].area.center(); ((c.0 - p.0) as i64 * 1000 / w.window.w.max(1) as i64).pow(2) + ((c.1 - p.1) as i64 * 1000 / w.window.h.max(1) as i64).pow(2) < near.max(40_000) }) { return None; }
             // nobody says "in the corner" for something far from it
             if far.iter().find(|(_, i)| w.on_page(*i) || !w.raw.iter().any(|r| r.kind == "Document")).is_none_or(|(d, _)| *d > 90_000) { return None; }
             let text = format!("click the {noun} in the {} {} corner", ["top", "bottom"][y], ["left", "right"][x]);
             // the window's own buttons are counted, or the page alone: a person may mean either
             let mut right: Vec<usize> = far.iter().take(3).map(|x| x.1).collect();
-            right.extend(far.iter().filter(|(_, i)| w.seen[*i].area.y - w.window.y > 78).take(3).map(|x| x.1));
+            right.extend(far.iter().filter(|(_, i)| w.seen[*i].area.y - w.window.y > 50).take(3).map(|x| x.1));
             plain("corner", text, Truth::One { right, ask: true })
         }
         // ticks and switches
@@ -697,7 +712,8 @@ fn change(l: &Layout, names: &HashMap<String, Vec<String>>, rng: &mut Rng, ask_o
         let k = raw[i].kind.clone();
         let whole = matches!(k.as_str(), "Button" | "Hyperlink" | "TabItem" | "MenuItem" | "CheckBox" | "RadioButton" | "Edit" | "ComboBox" | "ListItem");
         if !whole { continue; }
-        if renamed && rng.chance(share) && !raw[i].name.is_empty() {
+        let own_button = raw[i].parent.is_some_and(|p| raw[p as usize].kind == "TitleBar" || raw[p as usize].id == "TitleBar") || matches!(raw[i].name.as_str(), "Close" | "Minimize" | "Maximize" | "Restore" | "Back");
+        if renamed && rng.chance(share) && !raw[i].name.is_empty() && !own_button {
             if let Some(new) = names.get(&k).filter(|v| !v.is_empty()).map(|v| rng.pick(v).clone()) {
                 let old = std::mem::replace(&mut raw[i].name, new.clone());
                 // the words written on it change with it

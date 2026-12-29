@@ -64,7 +64,7 @@ const PROPERTIES: [UIProperty; 27] = [
 ];
 
 /// A window as it was read, with the handles needed to press something in it.
-pub(crate) struct Live {
+pub struct Live {
     pub window: WindowIdentity,
     pub raw: Vec<Raw>,
     parts: Vec<UIElement>,
@@ -127,7 +127,7 @@ fn describe(e: &UIElement, parent: Option<u32>) -> Raw {
         on: if yes(e, UIProperty::IsTogglePatternAvailable) { number(e, UIProperty::ToggleToggleState).filter(|n| *n < 2).map(|n| n == 1) } else { None },
         selected: yes(e, UIProperty::IsSelectionItemPatternAvailable).then(|| yes(e, UIProperty::SelectionItemIsSelected)),
         expanded: if yes(e, UIProperty::IsExpandCollapsePatternAvailable) { number(e, UIProperty::ExpandCollapseExpandCollapseState).filter(|n| *n < 3).map(|n| n != 0) } else { None },
-        window: e.get_cached_native_window_handle().map(|h| isize::from(h)).unwrap_or(0),
+        window: e.get_cached_native_window_handle().map(Into::<isize>::into).unwrap_or(0),
         modal: kind == "Window" && yes(e, UIProperty::WindowIsModal),
         dialog: yes(e, UIProperty::IsDialog),
         heading: number(e, UIProperty::HeadingLevel).filter(|n| (80_051..=80_059).contains(n)).map_or(0, |n| (n - 80_050) as u8),
@@ -173,7 +173,7 @@ fn window_area(hwnd: isize) -> Area {
 }
 
 /// Reads a window. `whole` also takes what is scrolled away or folded in, which is slower on long pages.
-pub(crate) fn read_window(window: &WindowIdentity, whole: bool) -> Result<Live, String> {
+pub fn read_window(window: &WindowIdentity, whole: bool) -> Result<Live, String> {
     let a = crate::desktop_native::ui_automation().map_err(err)?;
     let request = a.create_cache_request().map_err(err)?;
     for p in PROPERTIES {
@@ -221,13 +221,13 @@ impl Live {
         }
     }
 
-    pub(crate) fn reading(&self) -> Reading {
+    pub fn reading(&self) -> Reading {
         crate::control_tree::read(&self.raw, self.area)
     }
 }
 
 /// The colour of every control in view, from one picture of the window.
-pub(crate) fn see_colors(reading: &mut Reading) {
+pub fn see_colors(reading: &mut Reading) {
     let win = reading.window;
     let Some(bgra) = crate::screen::capture_bgra(win.x, win.y, win.w, win.h) else { return };
     for c in reading.controls.iter_mut().filter(|c| c.in_view) {
@@ -292,14 +292,14 @@ fn inside(raw: &[Raw]) -> u64 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Way {
+pub enum Way {
     /// The program did it itself.
     Program,
     Mouse,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Done {
+pub struct Done {
     pub way: Way,
     /// Something changed in the window or in the control.
     pub seen: bool,
@@ -326,12 +326,12 @@ pub(crate) mod mouse {
         let n = unsafe { SendInput(events, std::mem::size_of::<INPUT>() as i32) };
         if n as usize == events.len() { Ok(()) } else { Err("Windows did not accept the mouse press.".into()) }
     }
-    pub(crate) fn position() -> (i32, i32) {
+    pub fn position() -> (i32, i32) {
         let mut p = POINT::default();
         unsafe { GetCursorPos(&mut p) };
         (p.x, p.y)
     }
-    pub(crate) fn go(x: i32, y: i32) -> Result<(), String> {
+    pub fn go(x: i32, y: i32) -> Result<(), String> {
         let m = |i| unsafe { GetSystemMetrics(i) };
         let (vx, vy, vw, vh) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN).max(1), m(SM_CYVIRTUALSCREEN).max(1));
         // the middle of the pixel: its edge lands one pixel short on some scaled screens
@@ -345,7 +345,7 @@ pub(crate) mod mouse {
         if right != swapped { (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) } else { (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) }
     }
     /// Presses at a place and puts the pointer back where the owner had it.
-    pub(crate) fn press(x: i32, y: i32, right: bool, times: u8, check: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+    pub fn press(x: i32, y: i32, right: bool, times: u8, check: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
         let before = position();
         go(x, y)?;
         std::thread::sleep(Duration::from_millis(12));
@@ -368,7 +368,7 @@ pub(crate) mod mouse {
         Ok(())
     }
     /// Holds the button from one place to the other. Lets go at once when it has to stop.
-    pub(crate) fn drag(from: (i32, i32), to: (i32, i32), stop: &dyn Fn() -> bool) -> Result<(), String> {
+    pub fn drag(from: (i32, i32), to: (i32, i32), stop: &dyn Fn() -> bool) -> Result<(), String> {
         let (down, up) = buttons(false);
         go(from.0, from.1)?;
         std::thread::sleep(Duration::from_millis(40));
@@ -477,7 +477,7 @@ impl Live {
 
     /// Does it, then looks whether it had an effect. `to` is where a drag ends. `front`: the window must be in front (a
     /// spoken click); without it the press may go to a window behind (several hands at once).
-    pub(crate) fn act(&self, reading: &Reading, hit: Hit, act: &Act, to: Option<Area>, front: bool, stop: &dyn Fn() -> bool) -> Result<Done, String> {
+    pub fn act(&self, reading: &Reading, hit: Hit, act: &Act, to: Option<Area>, front: bool, stop: &dyn Fn() -> bool) -> Result<Done, String> {
         let started = Instant::now();
         let a = crate::desktop_native::ui_automation().map_err(err)?;
         let check = || -> Result<(), String> {
@@ -639,13 +639,13 @@ impl Live {
     }
 
     /// Closes a list that was opened to choose from it.
-    pub(crate) fn fold(&self, reading: &Reading, n: usize) {
+    pub fn fold(&self, reading: &Reading, n: usize) {
         if let Ok(p) = self.parts[reading.controls[n].at].get_pattern::<UIExpandCollapsePattern>() {
             let _ = p.collapse();
         }
     }
 
-    pub(crate) fn state_line(&self, reading: &Reading, n: usize) -> String {
+    pub fn state_line(&self, reading: &Reading, n: usize) -> String {
         format!("{:?}", state(&self.parts[reading.controls[n].at]))
     }
 }

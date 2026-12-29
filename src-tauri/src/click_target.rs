@@ -57,6 +57,7 @@ pub fn words_of(name: &str) -> Vec<String> {
         lower
     };
     plain
+        .replace(" & ", " and ")
         .replace('&', "")
         .replace(['\'', '\u{2019}'], "")
         .split(|c: char| !c.is_alphanumeric())
@@ -900,12 +901,16 @@ fn follow(w: &Want, act: &Act, r: &Reading, before: &Before) -> Option<(i32, Cho
             0
         };
         // a nameless kind ("the second button") never means the buttons of the title bar
-        if bare && (c.in_title_bar() || !c.in_view) {
+        if bare && (c.in_title_bar() && w.rel.is_empty() || !c.in_view) {
+            continue;
+        }
+        // a frame round half the window that its program calls a button
+        if bare && c.name.is_empty() && c.area.size() * 8 > r.window.size() {
             continue;
         }
         fits.push((name + kind, Hit::Control(i)));
     }
-    if !bare && !matches!(act, Act::Fill { .. } | Act::Tick { .. }) && matches!(w.noun, None | Some("text" | "link" | "button" | "option" | "entry" | "icon" | "menu" | "tab")) {
+    if !bare && !matches!(act, Act::Fill { .. } | Act::Tick { .. }) && matches!(w.noun, None | Some("text" | "link" | "button" | "option" | "entry" | "icon" | "menu" | "tab" | "picture")) {
         for (i, words) in r.words.iter().enumerate().filter(|(_, x)| x.in_view) {
             let f = label.fits(&words.text);
             // only words that are that name; a sentence that has them in it is no target
@@ -922,6 +927,10 @@ fn follow(w: &Want, act: &Act, r: &Reading, before: &Before) -> Option<(i32, Cho
                 fits.push((PART_OF_ASKED, Hit::Control(i)));
             }
         }
+    }
+    // nothing else there: "the button in the top right corner" is the one that closes the window
+    if bare && fits.is_empty() && w.corner.is_some() && w.rel.is_empty() {
+        fits = title_buttons(r);
     }
     // "the third button" of a web page counts the page, not the browser around it
     if bare && (w.nth.is_some() || w.corner.is_some()) && w.rel.is_empty() {
@@ -986,7 +995,11 @@ fn narrow(w: &Want, act: &Act, r: &Reading, before: &Before, mut fits: Vec<(i32,
     }
     if let Some(at) = w.corner {
         lost += 2;
-        fits = in_corner(at, r, w, fits);
+        let there = in_corner(at, r, w, fits);
+        // what is a third of the window away is in no corner
+        let edge = (if at.x < 0 { r.window.x } else { r.window.right() }, r.window.y);
+        let far = there.iter().all(|(_, h)| { let c = r.area_of(*h).center(); f64::from(c.0 - edge.0).hypot(f64::from(c.1 - edge.1)) > f64::from(r.window.w) * 0.3 });
+        fits = if far && w.label.is_empty() && w.rel.is_empty() && at.y == -1 && at.x != 0 { Some(in_corner(at, r, w, title_buttons(r))).filter(|t| !t.is_empty()).unwrap_or(there) } else { there };
     }
     let best = fits.iter().filter(|(_, h)| seen(*h)).map(|(f, _)| *f).max();
     let hidden = fits.iter().filter(|(_, h)| !seen(*h)).map(|(f, _)| *f).max();
@@ -1114,7 +1127,13 @@ fn place(rel: Rel, said: &str, marks: &[(Area, Option<Hit>)], r: &Reading, w: &W
     let others: Vec<(i32, Hit)> = fits.iter().copied().filter(|(_, h)| !mark_hits.contains(h)).collect();
     // "the box for budget 2027" is itself called "Select Budget 2027"
     let named_so = rel == Rel::For && w.label.is_empty() && others.len() < fits.len();
-    let fits = if others.is_empty() || named_so { fits } else { others };
+    let mut fits = if others.is_empty() || named_so { fits } else { others };
+    // the window's own buttons are beside each other, not beside a tab of the browser
+    let at_the_top = |h: &Hit| control(r, *h).is_some_and(Control::in_title_bar);
+    let from_there = marks.iter().any(|(a, h)| h.is_none() && r.controls.iter().any(|c| c.in_title_bar() && c.area == *a));
+    if w.label.is_empty() && !from_there && !mark_hits.iter().any(at_the_top) && !fits.iter().all(|(_, h)| at_the_top(h)) {
+        fits.retain(|(_, h)| !at_the_top(h));
+    }
     match rel {
         Rel::In => {
             let label = Label::new(&words_of(article(said)));
@@ -1199,14 +1218,16 @@ fn belonging(marks: &[(Area, Option<Hit>)], r: &Reading, fits: Vec<(i32, Hit)>) 
     fits.into_iter().filter(|(_, h)| kept.contains(h)).collect()
 }
 
+/// The window's own buttons: minimise, maximise, close.
+fn title_buttons(r: &Reading) -> Vec<(i32, Hit)> {
+    r.controls.iter().enumerate().filter(|(_, c)| c.in_title_bar() && c.in_view && c.role == Role::Button).map(|(i, _)| (SAME_NAME, Hit::Control(i))).collect()
+}
+
 fn in_corner(at: Corner, r: &Reading, w: &Want, fits: Vec<(i32, Hit)>) -> Vec<(i32, Hit)> {
     let win = if r.window.size() > 0 { r.window } else { return fits };
     let part = |v: i32, from: i32, size: i32| f64::from(v - from) / f64::from(size.max(1));
     let mut far: Vec<(f64, (i32, Hit))> = Vec::new();
     for (f, h) in &fits {
-        if control(r, *h).is_some_and(Control::in_title_bar) && w.label.is_empty() {
-            continue;
-        }
         let (cx, cy) = r.area_of(*h).center();
         let (px, py) = (part(cx, win.x, win.w), part(cy, win.y, win.h));
         let ok_x = match at.x {
@@ -1249,29 +1270,63 @@ fn end_of(s: &str) -> String {
     s.trim().trim_end_matches(['.', ',', '!', '?', ';']).trim().to_string()
 }
 
+/// "The export button in the top right corner": the button is what counts.
+static CORNER: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(.+?) (?:in|at|on|from) the (?:(?:top|bottom|upper|lower|left|right|very|far) )+(?:corner|side|edge|half|part)?(?: of .+)?$|^(.+?) (?:in|at) the (?:top|bottom)$").expect("corner"));
+
+/// The request without the words around it, in lower case. "Ok" at the end is mostly a filler word, but not in
+/// "click ok" or "scroll to ok".
+pub fn without_fillers(text: &str, bare: impl Fn(&str) -> String) -> String {
+    static OK: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(click|tap|press|hit|push|select|choose|on|see|find|to|onto|of|below|beside|above|under|the|called|says|saying|named) ok(ay)?\b").expect("ok"));
+    let kept = OK.replace_all(text, "$1 okbutton");
+    bare(&kept).replace("okbutton", "ok")
+}
+
 /// Does a phrase name a kind of control ("... button", "... box"), or say where one is?
 fn sounds_like_control(p: &str, clicked: bool) -> bool {
     static WHERE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(?:next to|beside|left of|right of|above|below|underneath|under)\b").expect("where"));
-    let p = article(p);
+    let p = article(CORNER.captures(p).and_then(|c| c.get(1)).map_or(p, |m| m.as_str()));
     let head = RELATIONS.iter().take_while(|(_, r)| *r != Rel::In).find_map(|(s, _)| p.find(&format!(" {s} ")).map(|i| &p[..i])).unwrap_or(p);
     // "open my shopping list" is no control
     let kind = |p: &str| p.ends_with("column header") || noun_at_end(p).is_some_and(|(n, _)| !matches!(n, "entry" | "thing" | "text" | "row" | "column" | "picture")) && (!p.ends_with(" list") || p.ends_with("down list"));
     let pushed = clicked && (p.ends_with(" list") || p.starts_with("list "));
-    let kind = |p: &str| kind(p) || clicked && ["entry", "item", "row", "column", "result"].iter().any(|w| p.strip_suffix(w).is_some_and(|r| r.ends_with(' ')) || p.starts_with(&format!("{w} ")));
+    let kind = |p: &str| kind(p) || clicked && ["entry", "item", "row", "column", "result", "picture", "image", "photo"].iter().any(|w| p.strip_suffix(w).is_some_and(|r| r.ends_with(' ')) || p.starts_with(&format!("{w} ")));
     let front = noun_in_front(p).is_some_and(|(n, _)| !matches!(n, "text")) && !p.starts_with("list ");
     kind(p) || kind(head) || front || pushed || WHERE.is_match(p)
+}
+
+/// "Add to cart to the basket": what is dragged, and where to. A "to" that belongs to a name is passed over, and "in" or
+/// "on" only count when there is no "to" ("zoom in to the tray").
+fn drag(rest: &str) -> Option<(String, String)> {
+    const OPENS: &[&str] = &["add", "reply", "back", "go", "sort", "send", "share", "save", "move", "copy", "jump", "switch", "connect", "how", "link", "next", "close", "export"];
+    let mut unsure = None;
+    for middle in [&[" onto ", " on to ", " over to ", " into ", " to "][..], &[" over ", " on ", " in "][..]] {
+        let mut cuts: Vec<(usize, usize)> = middle.iter().flat_map(|m| rest.match_indices(m).map(|(i, m)| (i, i + m.len()))).collect();
+        cuts.sort_by_key(|(from, to)| (*from, std::cmp::Reverse(*to)));
+        for (from, to) in cuts {
+            let what = rest[..from].trim().trim_end_matches(" and drop it").trim();
+            if !what.is_empty() && !OPENS.contains(&article(what)) {
+                return Some((what.to_string(), end_of(&rest[to..])));
+            }
+            unsure = unsure.or_else(|| (!what.is_empty()).then(|| (what.to_string(), end_of(&rest[to..]))));
+        }
+    }
+    unsure
 }
 
 /// What the sentence asks for, or nothing. `text` is the request without the words around it, in lower case.
 pub fn parse(text: &str) -> Option<Request> {
     static FILL_WITH: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:fill in|fill out|fill) (.+?) (?:with|as) (.+)$").expect("fill"));
+    static FILL_WITH_ONLY: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:fill in|fill out|fill) (.+?) with (.+)$").expect("fill with"));
     static PUT_IN: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"^(?:put|enter|insert|type|write|fill|fill in|add) (.+) (?:in|into|in to|inside|on) (?:the |my |this |that )?(.+? (?:field|box|text box|textbox|text field|input|input field|search bar|bar)|address bar|search box|search bar)$").expect("put"));
+    static PUT_IN_THE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"^(?:put|enter|insert|type|write|fill|fill in|add) (.+) (?:in|into|in to|inside|on) (?:the |my |this |that )(.+? (?:field|box|text box|textbox|text field|input|input field|search bar|bar)|address bar|search box|search bar)$").expect("put in the"));
     static SET_TO: Lazy<Regex> = Lazy::new(|| Regex::new(r"^set (?:the )?(.+? (?:field|box|text box|text field|input|slider)) to (.+)$").expect("set"));
     static CHOOSE_FROM: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"^(?:choose|select|pick|set|take) (.+) (?:from|in|on|out of) (?:the )?(.+? (?:list|drop ?down|drop ?down list|drop ?down menu|menu|combo ?box)|list|drop ?down|drop ?down list|drop ?down menu)$").expect("choose"));
+    static CHOOSE_FROM_ONLY: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"^(?:choose|select|pick|set|take) (.+?) (?:from|out of) (?:the )?(.+? (?:list|drop ?down|drop ?down list|drop ?down menu|menu|combo ?box))$").expect("choose from"));
     static DROP_TO: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|change|switch) (?:the )?(.+? (?:list|drop ?down|drop ?down list|drop ?down menu|combo ?box)) to (.+)$").expect("drop"));
-    static DRAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:drag(?: and drop)?|drag and move) (.+?) (?:and drop it )?(?:to|onto|on to|into|over to|over|on|in) (.+)$").expect("drag"));
     static SCROLL: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"^(?:scroll|go|page|move) ?(?:down |up |all the way |across )*(?:to|until you (?:see|find|get to|reach)|till you (?:see|find|get to|reach)|until i (?:see|can see)|till i see) (.+)$").expect("scroll")
     });
@@ -1289,14 +1344,19 @@ pub fn parse(text: &str) -> Option<Request> {
     }
     let after = |verbs: &[&str]| verbs.iter().find_map(|v| t.strip_prefix(v)).map(str::to_string);
 
+    // the pointer's own click, a tab of the browser, "tick down my laptop"
+    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off|over)\b").expect("others"));
+    if OTHERS.is_match(&t) {
+        return None;
+    }
     if let Some(rest) = after(&["double click on ", "double click ", "double tap on ", "double tap ", "double press "]) {
         return ask(Act::Double, &rest);
     }
     if let Some(rest) = after(&["right click on ", "right click ", "secondary click on ", "open the context menu of ", "open the context menu for ", "open the right click menu of ", "open the right click menu for "]) {
         return ask(Act::Right, &rest);
     }
-    if let Some(c) = DRAG.captures(&t) {
-        return ask(Act::Drag { to: end_of(&c[2]) }, &c[1]);
+    if let Some(rest) = after(&["drag and drop ", "drag and move ", "drag "]) {
+        return drag(&rest).and_then(|(what, to)| ask(Act::Drag { to }, &what));
     }
     if t.starts_with("scroll") || t.contains(" until ") || t.contains(" till ") {
         if let Some(c) = SCROLL.captures(&t) {
@@ -1308,10 +1368,10 @@ pub fn parse(text: &str) -> Option<Request> {
             return ask(Act::Show, &c[1]);
         }
     }
-    if let Some(c) = FILL_WITH.captures(&t) {
+    if let Some(c) = FILL_WITH_ONLY.captures(&t).or_else(|| FILL_WITH.captures(&t)) {
         return ask(Act::Fill { text: end_of(&c[2]) }, &c[1]);
     }
-    if let Some(c) = CHOOSE_FROM.captures(&t) {
+    if let Some(c) = CHOOSE_FROM_ONLY.captures(&t).or_else(|| CHOOSE_FROM.captures(&t)) {
         return ask(Act::Choose { option: end_of(&c[1]) }, &c[2]);
     }
     if let Some(c) = DROP_TO.captures(&t) {
@@ -1320,7 +1380,7 @@ pub fn parse(text: &str) -> Option<Request> {
     if let Some(c) = SET_TO.captures(&t) {
         return ask(Act::Fill { text: end_of(&c[2]) }, &c[1]);
     }
-    if let Some(c) = PUT_IN.captures(&t) {
+    if let Some(c) = PUT_IN_THE.captures(&t).or_else(|| PUT_IN.captures(&t)) {
         return ask(Act::Fill { text: end_of(&c[1]) }, &c[2]);
     }
     if let Some(c) = TICK.captures(&t) {

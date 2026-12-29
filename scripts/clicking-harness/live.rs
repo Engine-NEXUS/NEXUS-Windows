@@ -66,6 +66,12 @@ pub fn to_front(hwnd: isize) {
         sleep(20);
     }
 }
+pub fn key(vk: u16) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: crate::ghost_guard::NEXUS_INPUT_TAG } } };
+    unsafe { SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32) };
+    sleep(40);
+}
 pub fn place(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
     unsafe {
         ShowWindow(HWND(hwnd), SW_RESTORE);

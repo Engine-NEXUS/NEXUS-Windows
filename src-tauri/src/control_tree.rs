@@ -262,7 +262,8 @@ pub struct Reading {
 // ── what a part is ──────────────────────────────────────────────────────────
 
 /// Never told, with everything in it.
-const NEVER: &[&str] = &["ScrollBar", "Thumb", "Separator", "ToolTip", "ProgressBar"];
+// not the progress bar: Explorer has its address bar in one
+const NEVER: &[&str] = &["ScrollBar", "Thumb", "Separator", "ToolTip"];
 /// What holds others and says little about each.
 const HOLDERS: &[&str] = &["Pane", "Group", "Custom", "ToolBar", "List", "Tree", "Table", "DataGrid", "Tab", "Menu", "MenuBar", "Window", "StatusBar", "Header", "Document", "TitleBar"];
 
@@ -469,7 +470,9 @@ impl Reader<'_> {
             return;
         }
         if i != 0 {
-            let floats = r.kind == "Menu" || r.dialog || r.kind == "Window" && (r.modal || r.window != 0);
+            // a document's own window fills most of the program (Device Manager, Notepad++): it covers nothing
+            let whole = r.kind == "Window" && !r.modal && !r.dialog && area.size() * 2 > self.area(0).size();
+            let floats = !whole && (r.kind == "Menu" || r.dialog || r.kind == "Window" && (r.modal || r.window != 0));
             if floats && area.large_enough() && !r.hidden {
                 self.over.push(Over { area, around: at.over, order: self.over.len(), modal: r.modal, has_controls: false, name: clean(&r.name) });
                 at.over = Some(self.over.len() - 1);
@@ -536,7 +539,8 @@ impl Reader<'_> {
             at.row = Some(i);
         }
         if HOLDERS.contains(&r.kind.as_str()) && i != 0 {
-            at.parts.push(r.kind.clone());
+            // Settings and Store apps draw their own title bar and say so in its id
+            at.parts.push(if matches!(r.id.as_str(), "TitleBar" | "AppTitleBar") { "TitleBar".into() } else { r.kind.clone() });
             if !name.is_empty() && name.chars().count() <= 60 && at.within.last() != Some(&name) && r.kind != "Document" {
                 at.within.push(name);
             }
