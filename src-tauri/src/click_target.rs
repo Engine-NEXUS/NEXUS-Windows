@@ -1336,7 +1336,7 @@ pub fn parse(text: &str) -> Option<Request> {
     let after = |verbs: &[&str]| verbs.iter().find_map(|v| t.strip_prefix(v)).map(str::to_string);
 
     // the pointer's own click, a tab of the browser, "tick down my laptop"
-    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off|over)\b|\b(?:open|create|make) a new tab$").expect("others"));
+    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off)\b|^tick over$|\b(?:open|create|make) a new tab$").expect("others"));
     if OTHERS.is_match(&t) {
         return None;
     }

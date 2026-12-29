@@ -906,7 +906,9 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
         return Some(local_label(crate::hands_run::LABEL, serde_json::json!({ "parts": parts })));
     }
     // "Click the blue button next to search", "tick the second box": a control in the window in front.
-    if let Some(cmd) = crate::click_target::parse(&crate::click_target::without_fillers(&text, crate::rephrase::bare)) {
+    // "Open sign in options" is a page of the Windows settings.
+    let page = text.strip_prefix("open ").is_some_and(|t| crate::windows_settings::page_for(t).is_some());
+    if let Some(cmd) = (!page).then(|| crate::click_target::parse(&crate::click_target::without_fillers(&text, crate::rephrase::bare))).flatten() {
         return Some(local_label(crate::click_target::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
     if let Some(cmd) = crate::remembered_steps::parse(&text) {

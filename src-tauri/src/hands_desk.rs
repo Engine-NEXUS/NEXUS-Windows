@@ -16,6 +16,16 @@ pub trait Desk: Send + Sync + 'static {
     fn look(&self, steps: &[(usize, Step, bool)]) -> Vec<(usize, Found)>;
     /// Presses it when it is still there, then looks whether it had an effect.
     fn press(&self, step: &Step, spot: &Spot, front: bool, stop: &dyn Fn() -> bool) -> Pressed;
+    /// The thread that worked for one program ends: it lets go of what it kept. Windows itself does that too late: it then
+    /// holds a lock that every other thread of NEXUS needs, and all of them stand still.
+    fn leave(&self) {}
+}
+/// Also when a job panics.
+struct Leave(Arc<dyn Desk>);
+impl Drop for Leave {
+    fn drop(&mut self) {
+        self.0.leave();
+    }
 }
 
 pub enum End {
@@ -34,11 +44,15 @@ type Job = Box<dyn FnOnce() + Send>;
 #[derive(Default)]
 struct Threads(HashMap<String, mpsc::Sender<Job>>);
 impl Threads {
-    fn run(&mut self, program: &str, job: Job) {
+    fn run(&mut self, desk: &Arc<dyn Desk>, program: &str, job: Job) {
         let to = self.0.entry(program.to_lowercase()).or_insert_with(|| {
             let (to, jobs) = mpsc::channel::<Job>();
             // ends when the plan is over and `to` is gone
-            std::thread::spawn(move || jobs.into_iter().for_each(|job| job()));
+            let leave = Leave(desk.clone());
+            std::thread::spawn(move || {
+                let _leave = leave;
+                jobs.into_iter().for_each(|job| job());
+            });
             to
         });
         let _ = to.send(job);
@@ -51,6 +65,7 @@ pub fn carry_out(desk: Arc<dyn Desk>, mut hands: Hands, first: Event, stop: &dyn
     let (tell, told) = mpsc::channel::<Event>();
     let now = || CLOCK.elapsed().as_millis() as u64;
     let mut threads = Threads::default();
+    let whose = desk.clone();
     let mut event = first;
     loop {
         if let Some(why) = stop() {
@@ -69,12 +84,12 @@ pub fn carry_out(desk: Arc<dyn Desk>, mut hands: Hands, first: Event, stop: &dyn
                     let steps: Vec<(usize, Step, bool)> = all.iter().map(|n| (*n, hands.step(*n).clone(), hands.is_turn(*n))).collect();
                     let Some(program) = steps.first().map(|s| s.1.program.clone()) else { continue };
                     let (desk, tell) = (desk.clone(), tell.clone());
-                    threads.run(&program, Box::new(move || drop(tell.send(Event::Found(desk.look(&steps))))));
+                    threads.run(&whose, &program, Box::new(move || drop(tell.send(Event::Found(desk.look(&steps))))));
                 }
                 Order::Press { step, spot, front } => {
                     let (desk, tell, off, what) = (desk.clone(), tell.clone(), off.clone(), hands.step(step).clone());
                     let program = what.program.clone();
-                    threads.run(&program, Box::new(move || {
+                    threads.run(&whose, &program, Box::new(move || {
                         let how = desk.press(&what, &spot, front, &|| off.load(Ordering::SeqCst));
                         let _ = tell.send(Event::Pressed(step, how));
                     }));
@@ -193,6 +208,11 @@ mod on_windows {
     }
 
     impl Desk for WindowsDesk {
+        fn leave(&self) {
+            let kept = SEEN.with(|s| std::mem::replace(&mut *s.borrow_mut(), Seen { watch: None, live: None, pid: 0 }));
+            drop(kept);
+        }
+
         fn look(&self, steps: &[(usize, Step, bool)]) -> Vec<(usize, Found)> {
             let Some((_, first, _)) = steps.first() else { return Vec::new() };
             let all = |f: Found| steps.iter().map(|(n, _, _)| (*n, f.clone())).collect::<Vec<_>>();

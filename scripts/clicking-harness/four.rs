@@ -29,6 +29,9 @@ mod real {
     /// The real desk, with a clock beside it.
     struct Watched { desk: WindowsDesk, log: Mutex<Vec<Press>>, looks: Mutex<Vec<u64>> }
     impl Desk for Watched {
+        fn leave(&self) {
+            self.desk.leave();
+        }
         fn look(&self, steps: &[(usize, Step, bool)]) -> Vec<(usize, Found)> {
             let from = Instant::now();
             let found = self.desk.look(steps);

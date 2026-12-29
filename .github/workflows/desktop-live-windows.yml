@@ -30,7 +30,7 @@ jobs:
   live:
     if: github.event_name != 'push'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1
@@ -112,7 +112,7 @@ jobs:
   clicks:
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1
@@ -130,7 +130,7 @@ jobs:
       MESSAGE: ${{ github.event.head_commit.message }}
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1

@@ -180,3 +180,12 @@ fn smoothed_letters_give_a_button_no_colour() {
     assert_eq!(row(&[[200, 120, 60], [10, 10, 10], [60, 120, 210], [253, 253, 253]]), Some(Color::White));
     assert_eq!(row(&[[30, 100, 220], [253, 253, 253], [253, 253, 253]]), Some(Color::Blue));
 }
+
+/// Found by the settings test on Windows, which Linux does not run.
+#[test]
+fn a_page_of_the_windows_settings_is_no_button() {
+    let click = |t: &str| matches!(crate::intent_parser::parse_deterministic(t).map(|r| r.intent), Some(crate::intent_parser::ParsedIntent::NluResult { intent, .. }) if intent == crate::click_target::LABEL);
+    assert!(!click("open sign in options"));
+    assert!(click("click sign in options"));
+    assert!(click("tick over 50"));
+}
