@@ -15,6 +15,13 @@ const SAME: &[(&[&str], &[&str])] = &[
     (&["flip"], &["turn"]),
     (&["google"], &["search", "google", "for"]),
     (&["mail"], &["email"]),
+    (&["type", "out"], &["type"]),
+    (&["shut", "off"], &["turn", "off"]),
+    (&["wipe"], &["delete"]),
+    (&["bin"], &["delete"]),
+    (&["dump"], &["delete"]),
+    (&["ditch"], &["delete"]),
+    (&["erase"], &["delete"]),
     (&["drop", "an", "email"], &["send", "an", "email"]),
     (&["drop", "a", "mail"], &["send", "a", "mail"]),
     (&["check", "out", "in"], &["pay", "in"]),
@@ -85,6 +92,12 @@ fn end(t: &[Token], i: usize) -> usize {
     (i + 1..t.len())
         .find(|&k| {
             let next = (k..t.len()).find(|&n| !t[n].is(LINKS)).unwrap_or(t.len());
+            // "… and in Notepad, write": an errand of its own
+            let next = if t.get(next).is_some_and(|x| x.is(&["in", "inside"])) {
+                (next + 1..t.len().min(next + 5)).find(|&n| t[n].pause || t.get(n + 1).is_some_and(|x| x.is(VERBS))).map_or(next, |n| n + 1)
+            } else {
+                next
+            };
             let verb = t.get(next).is_some_and(|x| x.is(VERBS) || SAME.iter().any(|(w, _)| starts(t, next, w)) || x.is(DROPS));
             verb && (t[k - 1].pause || t[k].is(LINKS))
         })
@@ -114,6 +127,8 @@ fn one(t: &mut Vec<Token>, i: usize) {
             let next = &t[i + words.len()];
             let deed = match words[0] {
                 "mail" => next.quoted || next.low.contains('@') || next.is_to() || next.text.starts_with(char::is_uppercase),
+                // A file, not "wipe the disk" and not the folder "Bin"
+                "wipe" | "bin" | "dump" | "ditch" | "erase" => t[i + 1..end(t, i)].iter().any(|x| x.quoted || x.low.trim_matches('.').contains('.')),
                 "update" | "store" => t[i + 1..end(t, i)].iter().any(|x| x.is(&["to", "as"])),
                 _ => true,
             };
@@ -127,6 +142,7 @@ fn one(t: &mut Vec<Token>, i: usize) {
             break;
         }
     }
+    small(t, i);
     let stop = end(t, i);
     let find = |t: &[Token], any: &[&str]| (i + 1..stop.min(t.len())).find(|&k| t[k].is(any));
     let article = |x: &Token| x.is(&["a", "an", "the", "some"]);
@@ -628,4 +644,44 @@ fn other(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Words that say nothing: "the number 12", "cell B4", "the words buy milk"; and other names for saving.
+fn small(t: &mut Vec<Token>, i: usize) {
+    const INPUT: &[&str] = &["put", "enter", "type", "write", "set", "fill", "change"];
+    let here = |t: &[Token], k: usize, any: &[&str]| t.get(k).is_some_and(|x| x.is(any));
+    // "store it under plan.txt", "keep it as plan.txt", "saving it as plan.txt"
+    if here(t, i, &["store", "keep", "saving", "save"]) && here(t, i + 1, &["it", "that", "this"]) && here(t, i + 2, &["as", "under"]) {
+        swap(t, i, i + 3, &["save", "it", "as"]);
+        return;
+    }
+    if here(t, i, &["save"]) && (here(t, i + 1, &["your", "my"]) && here(t, i + 2, &["work"])) {
+        swap(t, i, i + 3, &["save"]);
+        return;
+    }
+    // "press Ctrl S"
+    if here(t, i, &["press", "hit"]) && here(t, i + 1, &["ctrl", "control"]) && t.get(i + 2).is_some_and(|x| !x.quoted && x.low.chars().count() == 1) {
+        let key = format!("ctrl+{}", t[i + 2].low);
+        swap(t, i + 1, i + 3, &[&key]);
+        return;
+    }
+    if !here(t, i, INPUT) {
+        return;
+    }
+    let mut k = i + 1;
+    while k < end(t, i) {
+        let number = |x: Option<&Token>| x.is_some_and(|x| !x.quoted && x.low.starts_with(|c: char| c.is_ascii_digit()));
+        if here(t, k, &["cell"]) && t.get(k + 1).is_some_and(|x| cell(&x.low)) {
+            swap(t, k, k + 1, &[]);
+        } else if k == i + 1 && here(t, k, &["the"]) && here(t, k + 1, &["number", "value"]) && number(t.get(k + 2)) {
+            swap(t, k, k + 2, &[]);
+        } else if k == i + 1 && here(t, k, &["a", "an"]) && number(t.get(k + 1)) && here(t, k + 2, &["in", "into"]) {
+            swap(t, k, k + 1, &[]);
+        } else if k == i + 1 && here(t, k, &["the"]) && here(t, k + 1, &["words", "word"]) && k + 2 < end(t, i) && !here(t, k + 2, &["in", "into"]) {
+            swap(t, k, k + 2, &[]);
+        } else if here(t, k, &["under"]) && t.get(k + 1).is_some_and(|x| cell(&x.low)) {
+            swap(t, k, k + 1, &["in"]);
+        }
+        k += 1;
+    }
 }

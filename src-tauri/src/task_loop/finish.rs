@@ -1290,12 +1290,12 @@ impl Finish {
             let (old, new) = (page(e.before), page(e.after));
             for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Gone { .. }) && t.waiting.as_ref().is_some_and(|p| !p.failed)) {
                 let mine = |v: &View| t.source.as_deref() == Some(v.window.title.as_str()) && !v.busy;
-                if !mine(e.before) || !mine(e.after) || old.contains(&t.name) || new.contains(&t.name) || new.is_empty() {
+                if !mine(e.before) || !mine(e.after) || old.contains(&t.name) || new.contains(&t.name) {
                     t.sweep = None;
                     continue;
                 }
                 // The page the last scroll left is the one this scroll began with, and the two overlap.
-                let goes_on = t.sweep.take().filter(|(d, last)| d == down && *last == old && new.iter().any(|r| old.contains(r)));
+                let goes_on = t.sweep.take().filter(|(d, last)| d == down && *last == old && (old.is_empty() || new.is_empty() || new.iter().any(|r| old.contains(r))));
                 if e.changed {
                     t.sweep = goes_on.map(|_| (*down, new.clone()));
                 } else {
@@ -1484,7 +1484,8 @@ impl Finish {
             let still = match there {
                 Some(v) => match again(&v, t.control, &t.label) {
                     Some(c) if t.document => count(c.value.as_deref().unwrap_or(""), &t.text) > count(&t.before, &t.text),
-                    Some(c) => c.value.as_deref().unwrap_or("") != t.before,
+                    // A box that does not say what is in it may well hold it.
+                    Some(c) => c.value.as_deref().is_none_or(|v| v != t.before),
                     None => true, // out of sight is not gone
                 },
                 None => true, // nor is a window that closed: programs keep drafts

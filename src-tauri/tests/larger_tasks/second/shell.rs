@@ -759,6 +759,9 @@ impl Desktop for Shell {
                 let cursor = self.cursor;
                 let written = self.screen(w).els.iter().any(|e| Some(e.id) == cursor && e.value.as_deref().is_some_and(|v| !v.trim().is_empty()));
                 let does = self.screen(w).keys.iter().find(|(k, _)| k == key && (key != "enter" || written)).map(|(_, d)| d.clone());
+                // In the search box of a chat it looks for people and sends nothing.
+                let searching = self.screen(w).els.iter().any(|e| Some(e.id) == cursor && e.key() == "Search");
+                let does = does.filter(|d| !(key == "enter" && searching && d.iter().any(|f| matches!(f, Fx::Deed(..)))));
                 if let Some(does) = does {
                     self.start(w, self.cursor, does, yes);
                     return Ok(());
