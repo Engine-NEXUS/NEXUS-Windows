@@ -412,8 +412,10 @@ mod imp {
             .filter(|(vk, _)| key_down(*vk))
             .fold(0u8, |acc, (_, b)| acc | b);
         *ARBITER.lock() = Some(Arbiter::new(takeover, held_keys, held_buttons));
-        if cfg!(test) {
-            return; // unit tests that run drills must never install system-wide hooks
+        // Unit tests that run drills must never install system-wide hooks. The tasks in real windows
+        // (`task_desktop::real`) run on a machine nobody uses, and there the hooks are what is tested.
+        if cfg!(test) && std::env::var_os("NEXUS_REAL_TASKS").is_none() {
+            return;
         }
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let spawned = std::thread::Builder::new().name("ghost-guard-hooks".into()).spawn(move || hook_thread(generation));

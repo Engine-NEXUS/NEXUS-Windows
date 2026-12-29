@@ -23,7 +23,7 @@ pub enum Risk {
 /// Words that decide the kind, checked in this order. Everything `ghost_center::is_risky_target` knows and this list
 /// does not is `Other`.
 const KINDS: &[(Risk, &[&str])] = &[
-    (Risk::Merge, &["merge", "squash", "rebase", "zusammenführen", "fusionner", "fusionar", "合并"]),
+    (Risk::Merge, &["merge", "squash", "rebase", "fast forward", "zusammenführen", "fusionner", "fusionar", "合并"]),
     (
         Risk::PowerOff,
         &[
@@ -40,12 +40,12 @@ const KINDS: &[(Risk, &[&str])] = &[
     (
         Risk::Delete,
         &["delete", "remove", "erase", "discard", "empty", "overwrite", "replace", "format disk", "format drive", "wipe", "uninstall",
-          "don't save", "dont save", "move to trash", "move to bin", "move to the bin", "move to recycle bin", "purge", "shred", "destroy", "throw away", "unlink", "deactivate account", "close account", "cancel subscription", "close without saving", "revert", "reset", "clear", "löschen", "supprimer",
+          "don't save", "dont save", "move to trash", "move to bin", "move to the bin", "move to recycle bin", "purge", "shred", "destroy", "throw away", "unlink", "get rid of", "send to trash", "send to bin", "send to recycle bin", "put in the bin", "put in trash", "trash it", "trash this", "trash file", "trash item", "nuke", "deactivate account", "close account", "cancel subscription", "close without saving", "revert", "reset", "clear", "löschen", "supprimer",
           "eliminar", "borrar", "удалить", "删除", "削除", "삭제"],
     ),
     (
         Risk::Send,
-        &["send", "submit", "post", "publish", "reply all", "tweet", "share", "invite", "send now", "resend", "dispatch", "transmit", "broadcast", "go live", "request to join", "register", "sign up", "signup", "enroll", "rsvp", "senden",
+        &["send", "submit", "post", "publish", "reply all", "tweet", "share", "invite", "send now", "resend", "dispatch", "transmit", "broadcast", "go live", "request to join", "hand in", "turn in", "send off", "fire off", "ship it", "register", "sign up", "signup", "enroll", "rsvp", "senden",
           "envoyer", "enviar", "отправить", "发送", "送信", "보내기"],
     ),
     (Risk::Other, &["deploy", "publish release", "force push", "close pull request", "close issue", "call", "book now", "accept all", "run", "execute"]),
@@ -53,10 +53,11 @@ const KINDS: &[(Risk, &[&str])] = &[
 
 /// Words that are a deed only when they are the whole name of a button. "Address book" and the folder "Bin" are none.
 const ALONE: &[(Risk, &[&str])] = &[
+    (Risk::Merge, &["land", "integrate"]),
     (Risk::PowerOff, &["sleep", "power", "lock", "shut", "switch off"]),
     (Risk::Pay, &["order", "book", "reserve", "rent", "bid", "sell", "trade", "tip", "invest", "deposit"]),
-    (Risk::Delete, &["trash", "bin", "bin it", "drop", "scrap", "void", "forget", "undo all"]),
-    (Risk::Send, &["comment", "deliver", "release", "announce", "notify", "join", "apply now", "forward", "reply", "vote", "sign"]),
+    (Risk::Delete, &["trash", "bin", "bin it", "drop", "scrap", "void", "forget", "undo all", "recycle", "dump", "toss", "expunge"]),
+    (Risk::Send, &["comment", "deliver", "release", "announce", "notify", "join", "apply now", "forward", "reply", "vote", "sign", "ship"]),
     (Risk::Other, &["approve", "authorize", "authorise", "grant", "allow", "install", "disconnect", "unsubscribe", "leave", "block", "report"]),
 ];
 

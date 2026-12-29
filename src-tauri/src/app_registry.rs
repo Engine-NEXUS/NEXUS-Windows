@@ -1186,6 +1186,10 @@ pub(crate) fn window_matches_entry(
     if is_own_window {
         return false;
     }
+    // The desktop itself is a window of explorer.exe. "Open File Explorer" brought it to the front and opened nothing.
+    if title == "Program Manager" {
+        return false;
+    }
 
     // When entry is an AUMID app:
     // A window matches ONLY if its window AUMID equals that aumid (case-insensitive)
@@ -2999,6 +3003,10 @@ mod tests {
         assert!(window_matches_entry("New Tab", "brave.exe", &brave, false, None));
         let notepad = app("Notepad", &["notepad"], r"C:\x\notepad.exe");
         assert!(window_matches_entry("Untitled - Notepad", "notepad.exe", &notepad, false, None));
+        // The desktop is a window of explorer.exe too, and always there.
+        let files = app("File Explorer", &["explorer"], r"C:\Windows\explorer.exe");
+        assert!(!window_matches_entry("Program Manager", "explorer.exe", &files, false, None));
+        assert!(window_matches_entry("Downloads - File Explorer", "explorer.exe", &files, false, None));
     }
 
     #[test]

@@ -320,6 +320,16 @@ fn number(name: &str, or: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or)
 }
 
+/// Each of these once ended wrongly.
+#[test]
+fn what_once_went_wrong_stays_right() {
+    const SEEDS: &[u64] =
+        &[30_010_013_176, 30_010_024_808, 30_010_040_512, 30_010_016_321, 30_020_051_356, 30_050_000_512, 30_050_009_704, 30_090_046_491, 30_140_013_876];
+    for r in SEEDS.iter().map(|&s| play(s)) {
+        assert!(r.broken.is_empty() && !(r.done() && r.truth.is_err()) && (r.done() || !r.must), "{:?} {}", r.broken, r.story());
+    }
+}
+
 #[test]
 fn ten_thousand_tasks() {
     let count = number("NEXUS_TASKS", 12_000);

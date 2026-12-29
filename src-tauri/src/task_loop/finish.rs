@@ -599,7 +599,15 @@ impl Finish {
             // "Pay the bill in full" names no program.
             return names_words(place, w) || self.goes_on(i, w);
         }
-        if !place.is_empty() { names_words(place, w) } else { self.goes_on(i, w) }
+        if !place.is_empty() { names_words(place, w) && !self.only_a_page(place, w) } else { self.goes_on(i, w) }
+    }
+
+    /// "… in HubSpot, and … in People": the page "People" of HubSpot is not the program People.
+    fn only_a_page(&self, place: &[String], w: &Window) -> bool {
+        const BOTH: &[&str] = &["people", "contacts", "calendar", "mail", "tasks", "notes", "files", "photos", "messages"];
+        let app = words(&w.app);
+        let named = |p: &[String]| !p.is_empty() && p.iter().all(|x| app.contains(x));
+        matches!(place, [one] if BOTH.contains(&one.as_str())) && !named(place) && self.tracks.iter().any(|t| t.check.place() != place && named(t.check.place()))
     }
 
     fn goes_on(&self, i: usize, w: &Window) -> bool {
@@ -1038,7 +1046,15 @@ impl Finish {
                         t.beside = (name(i.checked_sub(1)).or(t.beside.0.take()), name(Some(i + 1)).or(t.beside.1.take()));
                     }
                     // A long list is never there as a whole: the rows around it stand together now.
-                    let closed_up = matches!(&t.beside, (Some(a), Some(b)) if all.windows(2).any(|w| w[0] == *a && w[1] == *b));
+                    let at = |label: &Option<String>| label.as_ref().and_then(|l| all.iter().position(|x| x == l));
+                    let row = |i: Option<usize>| i.and_then(|i| around.get(i)).is_some_and(|c| c.role == Role::Item);
+                    let closed_up = match (at(&t.beside.0), at(&t.beside.1)) {
+                        (Some(a), Some(b)) => a + 1 == b,
+                        // The other one is out of sight: another row stands right where this one was.
+                        (Some(a), None) => row(Some(a)) && row(Some(a + 1)),
+                        (None, Some(b)) => row(Some(b)) && row(b.checked_sub(1)),
+                        (None, None) => false,
+                    };
                     if let Some(p) = &mut t.waiting {
                         p.notice_failure(view);
                         let gone = !there && (!view.cut || closed_up || t.seen) && !view.busy && t.source.is_some();

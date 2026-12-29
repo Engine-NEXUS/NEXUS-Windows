@@ -25,6 +25,13 @@ fn mail() -> View {
     view("New message", vec![control(71, Role::Button, "Send", ""), control(72, Role::Edit, "To", ""), control(73, Role::Document, "Body", "")], &[])
 }
 
+fn filled_mail() -> View {
+    let mut v = mail();
+    v.controls[1].value = Some("ann@example.com".into());
+    v.controls[2].value = Some("hello".into());
+    v
+}
+
 fn read(answer: &str) -> Result<Reply, String> {
     parse(answer, &[71, 72, 73], &mail())
 }
@@ -302,7 +309,7 @@ fn the_word_of_the_model_is_not_enough() {
 
 #[test]
 fn without_a_yes_nothing_is_sent() {
-    let mut d = script(vec![mail()]);
+    let mut d = script(vec![filled_mail()]);
     let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Never);
     assert_eq!(r.end, End::Declined { step: "press \"Send\"".into(), silent: true });
     assert!(d.acts.is_empty());
@@ -358,7 +365,7 @@ impl Owner for Yes {
 #[test]
 fn a_yes_is_not_used_up_twice() {
     // Send was pressed and nothing is to be seen. It may have gone out, so it is not pressed again.
-    let mut d = script(vec![mail()]);
+    let mut d = script(vec![filled_mail()]);
     let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
     assert_eq!(r.end, End::Unsure("press \"Send\"".into()));
     assert_eq!(d.acts.len(), 1);
@@ -720,7 +727,7 @@ fn a_no_is_kept() {
             Consent::No
         }
     }
-    let mut d = script(vec![mail()]);
+    let mut d = script(vec![filled_mail()]);
     let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut No);
     assert_eq!(r.end, End::Declined { step: "press \"Send\"".into(), silent: false });
     assert!(d.acts.is_empty());
@@ -748,4 +755,55 @@ fn a_question_inside_the_page_belongs_to_the_deletion() {
     assert!(matches!(good, End::Done(_)), "{good:?}");
     let bad = end("Delete plan.txt for good?");
     assert!(!matches!(bad, End::Done(_)), "{bad:?}");
+}
+
+#[test]
+fn an_empty_message_is_not_asked_about() {
+    let mut d = script(vec![mail()]);
+    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
+    assert!(d.acts.is_empty(), "{:?} {:?}", r.end, d.acts);
+}
+
+#[test]
+fn a_page_of_one_program_is_not_the_other_program() {
+    let end = |second: &str| {
+        let window = |id: u64, app: &str, title: &str, row: &str, phone: &str| {
+            let mut v = view(title, vec![Control { near: row.into(), ..control(id * 10, Role::Edit, "Phone", phone) }], &[]);
+            v.window = Window { id, pid: id as u32, app: app.into(), title: title.into() };
+            v
+        };
+        let (a, b) = if second == "HubSpot" { (1, "People - HubSpot") } else { (2, "People") };
+        let mut d = script(vec![
+            window(1, "HubSpot", "People - HubSpot", "Eve", ""), window(1, "HubSpot", "People - HubSpot", "Eve", "555 1"),
+            window(a, second, b, "Ben", ""), window(a, second, b, "Ben", "555 2"),
+        ]);
+        let answers = vec!["type 1 \"555 1\" -> value 1 \"555 1\"", "open \"People\" -> change", "type 1 \"555 2\" -> value 1 \"555 2\"", "done"];
+        run("set the phone of Eve to 555 1 in hubspot and set the phone of Ben to 555 2 in people", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end
+    };
+    // This desktop has one window at a time, so the first program counts as closed. The second number is the point.
+    let unseen = |e: End| matches!(e, End::Unconfirmed(why) if why.contains("555 2"));
+    assert!(!unseen(end("People")));
+    assert!(unseen(end("HubSpot")));
+}
+
+#[test]
+fn of_two_files_the_owner_says_which() {
+    struct Tells(Vec<String>);
+    impl Owner for Tells {
+        fn confirm(&mut self, _: &Question, _: &dyn Fn() -> bool) -> Consent {
+            Consent::Yes
+        }
+        fn answer(&mut self, question: &str, _: &dyn Fn() -> bool) -> Option<String> {
+            self.0.push(question.into());
+            None
+        }
+    }
+    let go = |rows: &[(u64, &str, bool)]| {
+        let mut owner = Tells(vec![]);
+        let mut d = script(vec![files("Trips", rows)]);
+        run("delete the invoice in file explorer", Limits::default(), &mut d, &mut Says(vec!["click 2 \"invoice march\" -> on 2"]), &mut owner);
+        owner.0
+    };
+    let asked = go(&[(10, "invoice march", false), (11, "invoice april", false)]);
+    assert!(asked.len() == 1 && asked[0].contains("invoice april") && asked[0].contains("invoice march"), "{asked:?}");
 }

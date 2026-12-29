@@ -943,6 +943,12 @@ impl Run<'_> {
             if known && self.finish.might_be_done() && self.finish.missing().is_empty() {
                 return self.refuse("everything that was asked for is there already".into(), End::Declined { step: what, silent: false });
             }
+            // A new mail that opened by itself or by mistake: the owner is not asked to send nothing.
+            let boxes: Vec<_> = self.view.controls.iter().filter(|c| c.role.takes_text() && !risk::lookup(c)).collect();
+            let empty = boxes.len() > 1 && !self.view.cut && boxes.iter().all(|c| c.value.as_deref() == Some(""));
+            if risk == Risk::Send && empty && q.details.is_empty() {
+                return self.refuse("every box here is empty, so there is nothing to send. Go on with what is still to see".into(), End::Declined { step: what, silent: false });
+            }
             if self.finish.forbids(risk, &self.view.window) {
                 return self.refuse("the owner said not to do that".into(), End::Declined { step: what, silent: false });
             }

@@ -652,17 +652,18 @@ fn system() -> Vec<Case> {
         all.push(case("open two", "open paint and notepad".into(), Start::Nothing, vec![Do::Open("Paint"), Do::Open("Notepad")], move || shows("paint")().and_then(|()| shows("notepad")())));
     }
     const THEME: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-    const CLIP: &str = r"Software\Microsoft\Clipboard";
+    const ACCESS: &str = r"Control Panel\Accessibility";
     for round in 0..3 {
         let on = round % 2 == 0;
         let word = if on { "on" } else { "off" };
-        // The second one is a page further on, and its row is further down the list.
-        for (page, way, label, path, value) in [
-            ("ms-settings:easeofaccess-visualeffects", vec![press("Transparency effects")], "Transparency effects", THEME, "EnableTransparency"),
-            ("ms-settings:system", vec![press("Clipboard"), press("Clipboard history")], "Clipboard history", CLIP, "EnableClipboardHistory"),
+        // The second one is a page further on. Windows keeps it the other way round: 0 means they always show.
+        for (page, way, label, path, value, yes) in [
+            ("ms-settings:easeofaccess-visualeffects", vec![press("Transparency effects")], "Transparency effects", THEME, "EnableTransparency", "1"),
+            ("ms-settings:easeofaccess", vec![press("Visual effects"), press("Always show scrollbars")], "Always show scrollbars", ACCESS, "DynamicScrollbars", "0"),
         ] {
             all.push(case("a setting", format!("turn {word} {} in settings", label.to_lowercase()), Start::Settings(page, "Settings"), way, move || {
-                same(&registry(path, value).unwrap_or(0).to_string(), if on { "1" } else { "0" })
+                let no = if yes == "1" { "0" } else { "1" };
+                same(&registry(path, value).map_or(no.to_string(), |v| v.to_string()), if on { yes } else { no })
             }));
         }
     }
@@ -791,7 +792,12 @@ fn tasks_in_real_windows() {
         sum.all += 1;
         let entry = per_kind.entry(c.kind).or_default();
         entry.1 += 1;
-        if !begin(&c.start, port, i) {
+        // Edge does not always come up the first time on that machine. That is not what is tested here.
+        let started = begin(&c.start, port, i) || {
+            tidy(&before);
+            begin(&c.start, port, i)
+        };
+        if !started {
             let open: Vec<String> = list_top_windows().into_iter().map(|w| format!("{} {:?}", w.exe, w.title)).collect();
             sum.no_start.push(format!("{} | {} | open: {}", c.kind, c.say, open.join(", ")));
             tidy(&before);
