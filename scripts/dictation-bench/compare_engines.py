@@ -88,15 +88,17 @@ def letters(a, rows):
             continue
         asked = said not in NOTHING and not detail.startswith("?")
         g = "commands" if asked else "talk"
-        for k in (g, g + " indian" if rows[i]["accent"] == "indian" else None):
+        loud = rows[i].get("noise")
+        for k in (g, g + " indian" if rows[i]["accent"] == "indian" else None, None if loud is None else g + (" in noise" if loud == 2 else " quiet")):
             if k:
                 c[e, k][mark] += 1
         if mark != "=" and asked:
             wrong[e].append((i, said, detail, got, other))
-    print("| engine | what | n | right | asks about the right thing | right feature, wrong name | nothing done | something else done |\n|---|---|---|---|---|---|---|---|")
+    print("| engine | what | n | right | asks about the right thing | right feature, wrong name | nothing done | something else done | names right |\n|---|---|---|---|---|---|---|---|---|")
     for (e, g), m in sorted(c.items()):
         n = sum(m.values())
-        print(f"| {e} | {g} | {n} | " + " | ".join(f"{100 * m[k] / n:.1f}" for k in "=?~-!") + " |")
+        named = m["="] + m["?"] + m["~"]
+        print(f"| {e} | {g} | {n} | " + " | ".join(f"{100 * m[k] / n:.1f}" for k in "=?~-!") + f" | {100 * (named - m['~']) / max(1, named):.1f} |")
     if a.mistakes and not a.held:
         heard_by = heard(a.heard)
         for e, w in wrong.items():

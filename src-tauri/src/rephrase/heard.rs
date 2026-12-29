@@ -2,6 +2,8 @@
 //! word alone never does anything: only when the sentence matched nothing as it was written is it read again with the
 //! usual word, and then the WHOLE sentence has to be a request. Pure.
 
+mod sayings;
+
 /// Real words that are written for a command word. Left as they are they mean something else, so they are read the other
 /// way only here.
 const SOUNDS: &[(&str, &str)] = &[
@@ -19,7 +21,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("ghostmode", "ghost mode"), ("gostmode", "ghost mode"), ("what sap", "whatsapp"), ("whats up", "whatsapp"), ("what is up", "whatsapp"), ("what's up", "whatsapp"), ("win dough", "window"), ("get hub", "github"), ("mini mice", "minimize"), ("maxi mice", "maximize"), ("fullscream", "full screen"), ("time table", "timetable"),
     ("e mails", "emails"), ("e mail", "email"), ("in box", "inbox"), ("in books", "inbox"), ("re mind", "remind"), ("remind her me", "remind me"), ("four cast", "forecast"), ("for cast", "forecast"), ("count down", "countdown"), ("turn of", "turn off"), ("switch of", "switch off"), ("work flow", "workflow"), ("near by", "nearby"),
     ("full request", "pull request"), ("full requests", "pull requests"), ("poll request", "pull request"), ("pee ars", "prs"), ("pee are", "pr"), ("p r s", "prs"), ("mini mise", "minimize"), ("maxi mise", "maximize"), ("many mize", "minimize"), ("navi gate", "navigate"), ("the rections", "directions"), ("a prove", "approve"), ("a t m", "atm"),
-    ("reminder too", "reminder to"), ("reminder two", "reminder to"), ("remind me too", "remind me to"), ("navigate two", "navigate to"), ("get two", "get to"), ("take me too", "take me to"), ("what eye", "what i"), ("out side", "outside"), ("sum music", "some music"), ("ghost more", "ghost mode"), ("brite ness", "brightness"),
+    ("reminder too", "reminder to"), ("reminder two", "reminder to"), ("remind me too", "remind me to"), ("navigate two", "navigate to"), ("get two", "get to"), ("take me too", "take me to"), ("what eye", "what i"), ("out side", "outside"), ("sum music", "some music"), ("ghost more", "ghost mode"), ("per cent", "percent"), ("brite ness", "brightness"),
 
 ];
 /// Command words a slip of one or two letters is put right to.
@@ -75,9 +77,67 @@ fn near(a: &str, b: &str) -> bool {
     one[b.len()] <= most
 }
 
+/// Numbers the grammars do not read in words: "one hundred and seventeen" is 117, and "pull request one one seven" too.
+fn big_numbers(t: &str) -> String {
+    let w: Vec<&str> = t.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::with_capacity(w.len());
+    let mut i = 0;
+    while i < w.len() {
+        let hundreds = if w[i] == "a" { Some((1, 1)) } else { super::when::number(&w[i..]).filter(|(n, _)| *n < 10 || *n == 100) };
+        // `when::number` reads "one hundred" as one number of two words
+        let hundreds = hundreds.and_then(|(n, used)| match (n, used, w.get(i + used)) {
+            (100, 2, _) => Some((100, 2)),
+            (1..=9, 1, Some(&"hundred")) => Some((n * 100, 2)),
+            _ => None,
+        });
+        if let Some((n, used)) = hundreds {
+            let and = usize::from(w.get(i + used) == Some(&"and"));
+            let rest = w.get(i + used + and..).and_then(super::when::number).filter(|(r, _)| (1..100).contains(r));
+            let (n, used) = rest.map_or((n, used), |(r, more)| (n + r, used + and + more));
+            out.push(n.to_string());
+            i += used;
+            continue;
+        }
+        let digits: String = w[i..].iter().map_while(|x| super::when::number(&[*x, ""]).filter(|(n, _)| *n < 10).map(|(n, _)| n.to_string())).collect();
+        if digits.len() > 1 && i > 0 && matches!(w[i - 1], "request" | "pr" | "number" | "pull") {
+            i += digits.len();
+            out.push(digits);
+            continue;
+        }
+        out.push(w[i].to_string());
+        i += 1;
+    }
+    out.join(" ")
+}
+
+/// What an engine writes twice or glues together: "remind remind me", "at elevenam". Only the first word and the little words:
+/// "please please me" is a song.
+pub(super) fn stutters(t: &str) -> String {
+    const FIRST: &[&str] = &["remind", "set", "open", "close", "play", "turn", "show", "start", "send", "tell", "take", "what", "what's", "volume", "switch"];
+    const TWICE: &[&str] = &["the", "to", "a"];
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let half = |w: &str| {
+        let low = w.to_lowercase();
+        let n = low.strip_suffix("am").or_else(|| low.strip_suffix("pm"))?;
+        super::when::number(&[n, ""]).filter(|(h, _)| (1..=12).contains(h) && n.chars().all(|c| c.is_ascii_alphabetic())).map(|_| n.len())
+    };
+    let twice = |i: usize| i > 0 && words[i].eq_ignore_ascii_case(words[i - 1]) && (i == 1 && FIRST.contains(&words[1].to_lowercase().as_str()) || TWICE.contains(&words[i]));
+    if !(0..words.len()).any(|i| twice(i) || half(words[i]).is_some()) {
+        return t.to_string();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (i, w) in words.iter().enumerate().filter(|(i, _)| !twice(*i)) {
+        match half(words[i]) {
+            Some(n) => out.extend([w[..n].to_string(), w[n..].to_string()]),
+            None => out.push(w.to_string()),
+        }
+    }
+    out.join(" ")
+}
+
 /// The sentence with its command words in the usual spelling, or None when there is nothing to put right.
 pub(super) fn usual(t: &str) -> Option<String> {
-    let mut s = format!(" {t} ");
+    let mut s = format!(" {} ", big_numbers(t));
     for (from, to) in PAIRS {
         if s.contains(from) {
             s = s.replace(&format!(" {from} "), &format!(" {to} "));
@@ -121,6 +181,17 @@ pub(super) fn usual(t: &str) -> Option<String> {
     (usual != t).then_some(usual)
 }
 
+/// The commands this sentence sounds like, the surest first. `open_name`: a grammar took a part of it for the name of an app
+/// that is not here; then only a whole command counts.
+pub(super) fn by_sound(t: &str, open_name: bool) -> Vec<String> {
+    let mut out: Vec<String> = sayings::small_words(t).into_iter().chain(sayings::percent(t)).chain(sayings::whole(t)).collect();
+    if !open_name {
+        out.extend(sayings::app(t));
+        out.extend(sayings::opening(t));
+    }
+    out
+}
+
 /// A corrected sentence that no rule here had, but one of the grammars may: it has to begin like an order.
 pub(super) fn whole_order(t: &str) -> bool {
     let first = t.split(' ').next().unwrap_or("");
@@ -130,6 +201,26 @@ pub(super) fn whole_order(t: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_written_twice_counts_once() {
+        for (said, want) in [
+            ("Remind remind me to take my medicine.", "Remind me to take my medicine."), ("schedule a meeting at elevenam on thursday", "schedule a meeting at eleven am on thursday"),
+            ("i am very very tired", "i am very very tired"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
+        ] {
+            assert_eq!(stutters(said), want, "{said}");
+        }
+    }
+
+    #[test]
+    fn large_numbers_and_single_digits_become_one_number() {
+        for (said, want) in [
+            ("merge pull request one hundred and seventeen in nexus", "merge pull request 117 in nexus"), ("pull request two hundred thirty", "pull request 230"), ("review pr one one seven", "review pr 117"),
+            ("volume a hundred", "volume 100"), ("one hundred", "100"), ("remind me at five", "remind me at five"), ("play one two three", "play one two three"), ("two minutes", "two minutes"), ("a cup", "a cup"),
+        ] {
+            assert_eq!(big_numbers(said), want, "{said}");
+        }
+    }
 
     #[test]
     fn command_words_are_put_right() {

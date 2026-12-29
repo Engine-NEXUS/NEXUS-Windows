@@ -654,6 +654,7 @@ fn strip_wake_prefix(text: &str) -> Option<String> {
 }
 
 pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
+    let transcript = &crate::rephrase::stutters(transcript);
     parse_request(transcript).filter(|r| !crate::rephrase::only_mentions(transcript, &r.intent))
 }
 
@@ -706,6 +707,16 @@ fn parse_request(transcript: &str) -> Option<ParseResult> {
     let named = as_said.or(loose);
     if let Some(result) = crate::rephrase::exact_misheard(transcript).and_then(|t| parse_known(&t)).filter(|r| named.is_none() || !is_loose(&r.intent)) {
         return Some(result);
+    }
+    // A command by how it sounds: "dim the skin". Before an app of a name nobody has ("close the winter").
+    let open_name = match named.as_ref().map(|r| &r.intent) {
+        Some(ParsedIntent::OpenApp { target } | ParsedIntent::CloseApp { target }) => crate::app_registry::lookup_strict(target).is_none(),
+        _ => false,
+    };
+    if named.is_none() || open_name {
+        if let Some(result) = crate::rephrase::by_sound(transcript, open_name).iter().find_map(|t| parse_known(t)) {
+            return Some(result);
+        }
     }
     if named.is_some() {
         return named;

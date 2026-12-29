@@ -29,8 +29,9 @@ del m.metadata_props[:]
 for k, v in meta.items():
     p = m.metadata_props.add()
     p.key, p.value = k, v
-onnx.save(m, f"{out}/encoder.int4.onnx")
+# the weights in a file of their own: the engine maps it instead of holding it twice (752 MB in memory, not 986)
+onnx.save(m, f"{out}/encoder.int4.onnx", save_as_external_data=True, location="encoder.int4.weights", size_threshold=1024)
 shutil.rmtree(tmp)
 for f in ("decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"):
     shutil.copy(f"{small}/{f}", out)
-print(round(os.path.getsize(f"{out}/encoder.int4.onnx") / 1e6), "MB encoder")
+print(round(os.path.getsize(f"{out}/encoder.int4.weights") / 1e6), "MB encoder")

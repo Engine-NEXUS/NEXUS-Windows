@@ -2,6 +2,7 @@
 
     python spoken_commands.py commands N SEED > commands.txt      one command a line, a short one up to 12 times
     python spoken_commands.py sentences N SEED > sentences.txt    built sentences that ask NEXUS for nothing
+    python spoken_commands.py last N SEED > last.txt              the same with other words, for the last round
 
 The names are common first names, the songs are well-known titles; nobody's own data. Which commands NEXUS knows is decided
 by its own parser (`heard_commands::measure`), not here.
@@ -121,7 +122,36 @@ def sentences(n, rng):
             yield s
 
 
+# for the last round only: other people, other things, other forms (nothing was ever repaired with these)
+WHO = "my uncle|the plumber|our landlord|the nurse|a tourist|the conductor|my classmate|the carpenter|her aunt|the captain|two strangers|the judge|my grandfather|the farmers|a journalist|the twins".split("|")
+DID = """borrowed|painted|argued about|dreamed of|carried|was proud of|could not find|almost dropped|paid for|had never seen|described|kept talking about|gave away|was afraid of|took a picture of|
+measured|cleaned|asked nobody about|sold|spent the whole day with""".replace("\n", "").split("|")
+WHAT = """the mouse in the attic|the pages of the diary|the switch behind the door|the search for the missing dog|the copy of the contract|the paste made of rice|the note on the fridge|the call of the owl|
+the map of the old city|the brightness of the stars|the mute swan|the pause in his speech|the record player|the chrome on the motorcycle|the notepad in her bag|the alarm at the bank|the window seat|
+the desktop made of teak|the branch of the mango tree|the request of the villagers|the merge of the two rivers|the screen door|the tab at the restaurant|the timer of the bomb in the film|the hand of the clock|
+the messages in the bottle|the settings of the novel|the camera from nineteen eighty|the discord in the family|the slack rope|the word of a friend|the paint on the wall|the reminder of old times|
+the close friends of my mother|the play about a king|the next door neighbour|the volume of poems|the sleep of the baby|the lock of hair|the reports of rain""".replace("\n", "").split("|")
+WHEN = "|two weeks ago|before sunrise|in the monsoon|at the wedding|while it rained|without a word|every single time|until the lights went out|near the border|for his birthday|since march|in the hospital".split("|")
+LEAD = "|apparently |as far as i know |my mother says |back then |it turns out |sadly |to be fair |the paper says |in my dream |no wonder |because ".split("|")
+FORMS = """the train to {c} was {n} minutes late {w}|{p} married a doctor from {c} {w}|there were {n} goats on the road {w}|i would never sell {t}|we should have bought {t} {w}|{p} is taller than {q}|
+{t} belongs to {q}|it costs {n} rupees to repair {t}|how could {q} forget {t}|nobody in {c} remembers {t}|{q} and {p} are not speaking {w}|i felt sorry for {q} {w}|the tea was cold and {q} left {w}|
+{n} people signed the letter {w}|{t} reminds me of {c}|you should have seen {t} {w}|{q} snores louder than {p}|they closed the school in {c} {w}|she opened up about {t} {w}|he turned down the offer {w}""".replace("\n", "").split("|")
+
+
+def last_sentences(n, rng):
+    seen = set()
+    while len(seen) < n:
+        if rng.random() < 0.5:
+            s = f"{rng.choice(LEAD)}{rng.choice(WHO)} {rng.choice(DID)} {rng.choice(WHAT)} {rng.choice(WHEN)}"
+        else:
+            s = rng.choice(LEAD) + rng.choice(FORMS).format(c=rng.choice(CITIES), n=words(rng.randrange(2, 99)), w=rng.choice(WHEN), t=rng.choice(WHAT), q=rng.choice(WHO), p=rng.choice(PEOPLE[:52]))
+        s = " ".join(s.split())
+        if s not in seen:
+            seen.add(s)
+            yield s
+
+
 if __name__ == "__main__":
     kind, n, seed = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    for line in {"commands": commands, "sentences": sentences}[kind](n, random.Random(seed)):
+    for line in {"commands": commands, "sentences": sentences, "last": last_sentences}[kind](n, random.Random(seed)):
         print(line)

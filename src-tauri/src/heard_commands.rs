@@ -68,6 +68,10 @@ fn judge(said: &Outcome, heard: &Outcome) -> char {
     if said.label == heard.label {
         return if said.detail.starts_with('?') || !heard.detail.starts_with('?') { '~' } else { '-' };
     }
+    // "sit down the laptop": NEXUS asks whether to shut down
+    if heard.label.strip_prefix("ask ").is_some_and(|x| said.label.strip_prefix("power ") == Some(x)) {
+        return '?';
+    }
     if does_nothing(&heard.label) { '-' } else { '!' }
 }
 
@@ -121,4 +125,30 @@ fn measure() {
     });
     std::fs::write(std::env::var("NEXUS_HEARD_OUT").expect("NEXUS_HEARD_OUT"), parts.concat()).expect("write");
     println!("{} lines in {:.1} s", lines.len(), started.elapsed().as_secs_f32());
+}
+
+/// `said | heard`: each went wrong once on a real or a computer voice and was put right.
+const HEARD: &str = include_str!("heard_commands/heard.txt");
+/// Sentences that did something once and must do nothing.
+const ORDINARY: &str = include_str!("heard_commands/ordinary.txt");
+
+#[test]
+fn every_heard_command_still_works() {
+    let _apps = apps();
+    let wrong: Vec<String> = HEARD
+        .lines()
+        .filter_map(|l| l.split_once(" | "))
+        .filter_map(|(said, heard)| {
+            let (want, got) = (outcome(said), outcome(heard));
+            (does_nothing(&want.label) || !matches!(judge(&want, &got), '=' | '?')).then(|| format!("{said:?} heard as {heard:?}: {got:?}, wanted {want:?}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{} commands go wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn ordinary_sentences_stay_ordinary() {
+    let _apps = apps();
+    let wrong: Vec<String> = ORDINARY.lines().filter(|l| !l.is_empty()).map(|l| (l, outcome(l))).filter(|(_, o)| !does_nothing(&o.label)).map(|(l, o)| format!("{l:?}: {o:?}")).collect();
+    assert!(wrong.is_empty(), "{} sentences do something:\n{}", wrong.len(), wrong.join("\n"));
 }

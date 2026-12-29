@@ -52,7 +52,7 @@ def _(m, t): return _sherpa_offline(f"{m}/pkuni", t)
 
 
 @engine("parakeet-v2-int4")  # made by shrink_parakeet.py
-def _(m, t): return _sherpa_offline(f"{m}/pk2int4", t, 4)
+def _(m, t): return _sherpa_offline(f"{m}/pk2int4x", t, 4)
 
 
 @engine("parakeet-ultra-int4")
@@ -61,6 +61,28 @@ def _(m, t): return _sherpa_offline(f"{m}/pkultra4", t, 4)
 
 @engine("parakeet-redux-int4")
 def _(m, t): return _sherpa_offline(f"{m}/pkredux4", t, 4)
+
+
+# the same two, writing English letters only (only_english.py)
+@engine("parakeet-ultra-english")
+def _(m, t): return _sherpa_offline(f"{m}/pkultra4en", t, 4)
+
+
+@engine("parakeet-redux-english")
+def _(m, t): return _sherpa_offline(f"{m}/pkredux4en", t, 4)
+
+
+# the commands and the apps are more likely than other words: a list (data/hotwords.txt, made from sayings.rs and the apps of
+# heard_commands.rs, never from the clips) and a search with four paths
+def _with_list(score):
+    def make(m, t):
+        return _sherpa_offline(f"{m}/pkultra4en", t, 4, decoding_method="modified_beam_search", max_active_paths=4, modeling_unit="bpe",
+                               bpe_vocab=f"{m}/pkredux4/bpe.vocab", hotwords_file=f"{m}/../data/hotwords.txt", hotwords_score=score)
+    return make
+
+
+for _score in (0.0, 1.0, 2.0):
+    ENGINES[f"parakeet-ultra-list{_score:.0f}"] = _with_list(_score)
 
 
 @engine("parakeet-redux-int2")

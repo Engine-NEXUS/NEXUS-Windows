@@ -63,6 +63,9 @@ const TAKE_CONTROL_PHRASES: &[&str] = &[
     "take my cursor", "take the controls",
 ];
 
+/// A ghost that is no mode.
+const GHOST_TALES: &[&str] = &["ghost story", "ghost stories", "ghost movie", "ghost movies", "ghost film", "ghost town", "ghost house"];
+
 fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
@@ -88,8 +91,8 @@ fn count(ws: &[String], list: &[&str]) -> i32 {
 }
 
 fn has_stem(ws: &[String], stems: &[&str]) -> bool {
-    // "i used cursor for the whole project" tells about the past
-    ws.iter().any(|w| !matches!(w.as_str(), "used" | "user" | "users" | "useful" | "useless") && stems.iter().any(|s| w.starts_with(s)))
+    // "i used cursor for the whole project" tells about the past; "our manager", "the driver" are people
+    ws.iter().any(|w| !matches!(w.as_str(), "used" | "user" | "users" | "useful" | "useless" | "manager" | "managers" | "management" | "driver" | "drivers" | "driveway") && stems.iter().any(|s| w.starts_with(s)))
 }
 
 fn phrase(joined: &str, p: &str) -> bool {
@@ -159,7 +162,7 @@ fn score(ws: &[String], joined: &str, who: Agent) -> Scores {
 
     let voice_cues = count(ws, VOICE_CUES);
     let command_cue = has(ws, &["command", "commands", "order", "orders", "instruction", "instructions"]);
-    let ghost_word = has(ws, &["ghost"]);
+    let ghost_word = has(ws, &["ghost"]) && !any_phrase(joined, GHOST_TALES);
     let voice_phrase = any_phrase(joined, &["voice control", "do what i say", "do as i say", "listen to me", "listen to my", "give me my mouse back", "give me my cursor back", "give me my control back"]);
     let how_voice = hands_free || voice_cues > 0 || command_cue || ghost_word || voice_phrase;
 
@@ -249,7 +252,7 @@ pub fn resolve(text: &str) -> Option<(Verdict, i32)> {
     if !domain {
         return None;
     }
-    let exit = has(&ws, EXIT_CUES)
+    let exit = has(&ws, EXIT_CUES) && !phrase(&joined, "in the end")
         || (phrase(&joined, "give me my") && phrase(&joined, "back"))
         || any_phrase(&joined, &["done with", "no more", "don't want", "dont want"]);
     let wants = has_stem(&ws, CONTROL_STEMS)
@@ -309,6 +312,18 @@ pub fn parse(text: &str) -> Option<ParseResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Found with 200,000 built sentences (docs/changes/306).
+    #[test]
+    fn a_manager_a_driver_and_a_ghost_story_start_nothing() {
+        for t in [
+            "maybe our manager told everyone about the ghost story before the exam", "the driver complained about the screen in the cinema", "the driver lost the ghost story last night",
+            "her cousin will never forget the ghost story in the end", "i think our manager wanted to buy the cursor of time", "we watched a ghost movie please",
+        ] {
+            assert_eq!(v(t), None, "{t}");
+        }
+        assert_eq!(v("start the ghost thing please"), Some(Verdict::Enter(Mode::Ghost)));
+    }
 
     fn v(t: &str) -> Option<Verdict> {
         resolve(t).map(|(v, _)| v)

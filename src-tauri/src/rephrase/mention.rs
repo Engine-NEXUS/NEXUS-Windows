@@ -8,7 +8,7 @@ use super::shape;
 /// Verbs that tell what happened or how something is.
 const TELLS: &[&str] = &[
     "is", "was", "were", "are", "has", "had", "sat", "sits", "came", "comes", "took", "takes", "went", "goes", "fell", "falls", "opened", "closed", "broke", "breaks", "crashed", "stopped", "started", "said", "says", "told", "looked", "looks", "saw", "made", "makes", "got", "gave", "gives", "left",
-    "lost", "died", "kept", "felt", "feels", "ran", "runs", "grew", "moved", "scared", "seems", "sounds", "works", "worked", "helped", "helps", "used", "uses", "sent", "bought", "ate", "loved", "liked", "hated", "wrote", "played", "plays", "changed", "costs", "cost", "happened", "happens", "met", "lives", "lived", "hired", "ended", "blows", "began", "burned", "burnt", "flooded", "charges", "charged", "sells", "sold", "serves",
+    "remembered", "forgot", "noticed", "lost", "died", "kept", "felt", "feels", "ran", "runs", "grew", "moved", "scared", "seems", "sounds", "works", "worked", "helped", "helps", "used", "uses", "sent", "bought", "ate", "loved", "liked", "hated", "wrote", "played", "plays", "changed", "costs", "cost", "happened", "happens", "met", "lives", "lived", "hired", "ended", "blows", "began", "burned", "burnt", "flooded", "charges", "charged", "sells", "sold", "serves",
 ];
 /// With one of these in it a sentence may be a question or an order after all ("the airport is how far", "i am hungry, find ...").
 const ASKS: &[&str] = &[
@@ -40,7 +40,10 @@ pub(super) fn only(t: &str, feature: &ParsedIntent, refused: bool) -> bool {
     }
     let w: Vec<&str> = t.split(' ').collect();
     let has = |x: &str| w.contains(&x);
+    // "what did you think of the calendar on the wall", "why is the stop near the temple so important"
+    let opinion = has("think") && has("did") || w[0] == "why" && has("so");
     match feature {
+        ParsedIntent::CalendarAgenda { .. } | ParsedIntent::PlacesSearch { .. } if opinion => true,
         ParsedIntent::OpenApp { target } => {
             // "open source software is ...", "we need to open a bank account"
             let first = target.split(' ').next().unwrap_or("");
@@ -80,7 +83,7 @@ mod tests {
     fn a_mention_is_no_command() {
         for said in [
             "whatsapp was down for two hours yesterday", "the bus stop is near my house", "mom sat near the window in the train", "open source software is interesting to me", "the reminder came too late", "google maps took us to the wrong place",
-            "what is the difference between the gregorian and the hindu calendar", "how far is the moon", "i used cursor for the whole project", "don't start ghost mode", "don't add anything to my calendar", "don't open chrome", "send an email to harpreet saying the meeting is moved to four",
+            "what is the difference between the gregorian and the hindu calendar", "how far is the moon", "i used cursor for the whole project", "don't start ghost mode", "don't add anything to my calendar", "don't open chrome", "honestly what did you think of the calendar on the wall", "why is the stop near the temple so important to you", "so a student remembered the stop near the temple", "send an email to harpreet saying the meeting is moved to four",
         ] {
             assert!(parse_deterministic(said).is_none(), "{said}: {:?}", parse_deterministic(said).map(|r| r.intent));
         }
