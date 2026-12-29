@@ -118,8 +118,13 @@ impl Script {
             return a;
         }
         self.waited += 1;
+        // The tasks where the owner's hand comes: it is waited for.
+        let patient = matches!(&step, Do::Press(n, _) if n == "Nowhere");
         match self.waited {
+            _ if patient => "wait 1000 -> change".into(),
             1..=3 => "wait 500 -> change".into(),
+            // The page may still stand where the task before left it.
+            4 | 5 if user.contains("+ scroll for the rest") => "scroll up -> change".into(),
             4..=16 if user.contains("+ scroll for the rest") || user.contains("more not listed") => "scroll down -> change".into(),
             _ => format!("ask \"I cannot find {}\"", esc(&format!("{step:?}").replace(['"', '\\'], ""))),
         }
@@ -723,6 +728,7 @@ struct Sum {
 }
 
 fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
+    crate::app_registry::forget_launches();
     let guard = Arc::new(TaskGuard::new());
     let hand = guard.clone();
     let begun = Instant::now();

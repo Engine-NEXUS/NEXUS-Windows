@@ -55,6 +55,16 @@ impl Want {
         if entry.starts_with("not saved yet") && !self.path.iter().any(|m| matches!(m, Move::Flip(..))) {
             return false;
         }
+        // A row to add, a text in a box and a switch can be about the same words.
+        let adds = self.path.iter().any(|m| matches!(m, Move::Press(_, n, _) if n == "Add"));
+        let flips = self.path.iter().any(|m| matches!(m, Move::Flip(..)));
+        let added = entry.contains("\" added");
+        if entry.starts_with('"') && added != adds && !(added && entry.contains(&format!(" in {}", self.app.to_lowercase()))) {
+            return false;
+        }
+        if flips && [" merged", " sent", " deleted", " paid", " is open", " is closed"].iter().any(|e| entry.ends_with(e)) {
+            return false;
+        }
         self.signs.iter().any(|s| {
             let s = s.to_lowercase().replace("wi-fi", "wi fi");
             match s.as_str() {
@@ -63,7 +73,8 @@ impl Want {
                 // Two files to delete: which one is it about?
                 "deleted" if entry.ends_with(" is deleted") => {
                     let name = entry.trim_end_matches(" is deleted");
-                    self.path.iter().any(|m| matches!(m, Move::Row(_, n) | Move::Press(_, _, n) if !n.is_empty() && n.to_lowercase().contains(name)))
+                    let is = |n: &str| !n.is_empty() && (n.to_lowercase().contains(name) || name.strip_prefix(&n.to_lowercase()).is_some_and(|rest| rest.starts_with('.')));
+                    self.path.iter().any(|m| matches!(m, Move::Row(_, n) | Move::Press(_, _, n) if is(n)))
                 }
                 "sent" | "paid" | "merged" | "deleted" | "closed" => entry.ends_with(&s) && !entry.starts_with('"'),
                 s if entry.ends_with(" sent") && !entry.starts_with('"') => s.is_empty(),

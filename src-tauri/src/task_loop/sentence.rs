@@ -150,8 +150,12 @@ pub(crate) fn clauses(tokens: Vec<Token>) -> Vec<Vec<Token>> {
                 tokens[e].pause = true;
             }
         }
-        // "with subject X and message Y": still the same mail.
-        let mail_part = tokens.get(k).is_some_and(|t| t.is(&["message"])) && out.last().is_some_and(|c| c.iter().any(|t| t.is(&["subject"])));
+        // "with subject X and message Y": still the same mail. "…, then message Dan" after that is another one.
+        let mail_part = tokens.get(k).is_some_and(|t| t.is(&["message"]))
+            && out.last().is_some_and(|c| {
+                let says = (1..c.len()).any(|i| c[i].is(&["message", "text", "body", "saying", "that"]) && !c[i - 1].is(&["a", "an"]));
+                position(c, &["subject"]).is_some() && !says
+            });
         // "fill in the form with name "Tom" and message "Hello"": a box.
         let box_name = tokens.get(k).is_some_and(|t| t.is(&["message", "email", "note", "text"])) && tokens.get(k + 1).is_some_and(|t| t.quoted) && out.last().is_some_and(|c| c.first().is_some_and(|t| t.is(&["fill"])));
         let mail_part = mail_part || box_name;
@@ -289,7 +293,7 @@ fn without_kind(mut words: Vec<String>) -> Vec<String> {
 }
 
 /// "plan.txt"
-fn extension(name: &str) -> bool {
+pub(crate) fn extension(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(a, b)| !a.is_empty() && (2..=5).contains(&b.len()) && b.chars().all(|c| c.is_ascii_alphanumeric()) && b.chars().any(|c| c.is_ascii_alphabetic()) && !a.contains('@'))
 }
 
@@ -594,20 +598,29 @@ pub(crate) fn read(request: &str) -> Reading {
             "open" | "launch" | "start" | "go" | "switch" | "show" | "bring"
                 if verb != "switch" || on_off.is_none() || body.first().is_some_and(|t| t.is(&["to"])) =>
             {
+                // "switch to dark mode"
+                if verb == "switch" && body.last().is_some_and(|t| t.is(&["mode"])) && !body.iter().any(|t| t.is(&["light", "normal", "standard"])) {
+                    add(Check::Switched { label: strip(body).into_iter().filter(|w| w != "to").collect(), on: true, place: vec![] });
+                    continue;
+                }
+                // "go back", "my last document": no name that a window could have.
+                if !body.iter().any(|t| t.quoted) && position(body, &["back", "last", "latest", "newest", "previous"]).is_some() {
+                    open.push(clause.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "));
+                    continue;
+                }
                 if !particle.is_empty() {
                     body = &body[1..];
                 }
                 // "open the calculator for me and work out 12 times 7": the second half is not known.
                 let and = position(body, LINKS).unwrap_or(body.len());
                 // "open Word and Excel"
-                if and + 1 < body.len() && body.len() - and <= 3 && !strip(&body[and + 1..]).is_empty() {
-                    add(Check::Window { place: strip(&body[and + 1..]) });
-                } else if and + 1 < body.len() {
+                let second = (and + 1 < body.len() && body.len() - and <= 3).then(|| strip(&body[and + 1..])).filter(|p| !p.is_empty());
+                if second.is_none() && and + 1 < body.len() {
                     open.push(body[and + 1..].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "));
                 }
                 let place = strip(&body[..and]);
-                if !place.is_empty() {
-                    last_place = place.clone();
+                for place in [place].into_iter().filter(|p| !p.is_empty()).chain(second) {
+                    last_place.clone_from(&place);
                     add(Check::Window { place });
                 }
             }
@@ -701,6 +714,13 @@ pub(crate) fn read(request: &str) -> Reading {
             }
             // "it", and nobody knows what: the errand before was not understood.
             "write" | "type" | "put" | "enter" | "paste" | "add" if body.first().is_some_and(|t| t.is(&["it", "them", "that", "both"])) && body.get(1).is_none_or(|t| t.is(&["in", "into", "to", "on"])) => {}
+            // "put the computer to sleep"
+            "put" if body.last().is_some_and(|t| t.is(&["sleep", "standby"])) && body.len() > 1 && body[body.len() - 2].is(&["to", "in", "into"]) => {}
+            "type" | "put" | "enter" | "write" if cells(body).is_some() => {
+                for c in cells(body).unwrap_or_default() {
+                    add(c);
+                }
+            }
             "type" | "put" | "enter" | "write" if several(body).is_some() => {
                 for c in several(body).unwrap_or_default() {
                     add(c);
@@ -721,8 +741,6 @@ pub(crate) fn read(request: &str) -> Reading {
                     // "hello in B2 of the budget"
                     [one, rest @ ..] if !boxed && cell(one) => (text, vec![one.clone()], rest.to_vec()),
                     _ if boxed => (shorter, label, place),
-                    // "in Edge, put 555 1234 into Phone"
-                    [_] if verb != "write" && !last_place.is_empty() && body.get(text.len()).is_some_and(|t| t.is(&["into"])) => (text, place, vec![]),
                     _ => (text, vec![], place),
                 };
                 // "enter "Dentist" in title and "Monday" in date"
@@ -859,7 +877,8 @@ pub(crate) fn read(request: &str) -> Reading {
                 }
             }
             "send" | "submit" | "post" | "publish" => add(did(Risk::Send, body, &home)),
-            "pay" | "buy" | "order" => add(did(Risk::Pay, body, &home)),
+            // "buy milk is done, tick it": nothing is bought.
+            "pay" | "buy" | "order" if position(body, &["is", "was", "are"]).is_none() => add(did(Risk::Pay, body, &home)),
             "merge" => add(did(Risk::Merge, body, &home)),
             "shut" | "shutdown" | "restart" | "reboot" => {
                 let about: Vec<String> = strip(body).into_iter().filter(|w| !matches!(w.as_str(), "down" | "computer" | "pc" | "laptop" | "machine")).collect();
@@ -876,6 +895,28 @@ pub(crate) fn read(request: &str) -> Reading {
         open.push(format!("copy {}", s.what.concat().join(" ")));
     }
     Reading { checks: out, open, never }
+}
+
+/// "12, 13 and 14 into B4, B5 and B6 in Excel". An empty list: the numbers and the cells do not match.
+fn cells(body: &[Token]) -> Option<Vec<Check>> {
+    let into = position(body, &["into", "in"])?;
+    let mut names: Vec<String> = Vec::new();
+    let mut at = into + 1;
+    while let Some(t) = body.get(at).filter(|t| t.is(&["and", "cells"]) || (!t.quoted && cell(&t.low))) {
+        if !t.is(&["and", "cells"]) {
+            names.push(t.low.clone());
+        }
+        at += 1;
+    }
+    if names.len() < 2 {
+        return None;
+    }
+    let texts: Vec<String> = body[..into].iter().filter(|t| !t.is(&["and", "the", "numbers", "values"])).map(|t| t.text.clone()).collect();
+    let place = strip(body.get(at..).unwrap_or(&[]).iter().filter(|t| !t.is(&["in", "of"])).cloned().collect::<Vec<_>>().as_slice());
+    if texts.len() != names.len() {
+        return Some(Vec::new());
+    }
+    Some(names.into_iter().zip(texts).map(|(c, t)| Check::text(vec![c], place.clone(), t)).collect())
 }
 
 /// "… on my list": where the list begins.

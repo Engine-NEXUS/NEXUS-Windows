@@ -205,7 +205,7 @@ impl Check {
         }
     }
 
-    fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         let at = |label: &[String], place: &[String]| {
             let mut s = String::new();
             if !label.is_empty() {
@@ -548,9 +548,18 @@ fn find_nth<'a>(label: &[String], nth: Option<usize>, among: &[&'a Control]) -> 
 }
 
 /// Rows that a name could mean: the one called exactly so, else all that contain it.
+/// "old" for old.txt: Windows hides the ending unless somebody changed that.
+fn without_ending(name: &str) -> Option<String> {
+    sentence::extension(name).then(|| norm(name.rsplit_once('.').map_or(name, |(stem, _)| stem)))
+}
+
 fn rows_like<'a>(view: &'a View, name: &str) -> Vec<&'a Control> {
     let items = || view.controls.iter().filter(|c| c.role == Role::Item);
-    let exact: Vec<&Control> = items().filter(|c| norm(&c.name) == norm(name)).collect();
+    let called = |name: &str| items().filter(|c| norm(&c.name) == name).collect::<Vec<&Control>>();
+    let mut exact = called(&norm(name));
+    if exact.is_empty() {
+        exact = without_ending(name).map(|n| called(&n)).unwrap_or_default();
+    }
     if exact.is_empty() { items().filter(|c| norm(&c.name).contains(&norm(name))).collect() } else { exact }
 }
 
@@ -619,6 +628,11 @@ impl Finish {
         });
         let places: Vec<_> = places.by_ref().filter(|p| !p.is_empty()).collect();
         if places.iter().any(|p| names_words(p, w)) {
+            return true;
+        }
+        // "open the folder Trips in File Explorer", and some folder is open there.
+        let program = words(&w.app).pop();
+        if self.tracks.iter().any(|t| matches!(&t.check, Check::Window { place } if place.len() > 1 && place.last() == program.as_ref())) {
             return true;
         }
         // "In that program, do something" that was not understood: some window is meant, and nobody knows which.
@@ -733,7 +747,9 @@ impl Finish {
                 Check::Gone { name, .. } if t.name.is_empty() && here => {
                     let rows = rows_like(view, name);
                     let touched = rows.iter().any(|r| r.id == c.id || (!c.near.is_empty() && r.name == c.near));
-                    if touched && (rows.len() > 1 || view.cut) {
+                    // "invoice" for invoice.pdf is that very file, and not one that only has the word in its name.
+                    let exact = rows.iter().all(|r| norm(&r.name) == norm(name) || without_ending(name).is_some_and(|n| n == norm(&r.name)));
+                    if touched && (rows.len() > 1 || (view.cut && !exact)) {
                         return made(i, name, rows.iter().map(|r| r.name.clone()).collect());
                     }
                 }
@@ -988,9 +1004,10 @@ impl Finish {
                     let items: Vec<&Control> = view.controls.iter().filter(|c| mine && c.role == Role::Item).collect();
                     if t.name.is_empty() && here {
                         // The row that is called exactly so, or the only one that has it in its name.
-                        let exact = items.iter().find(|c| norm(&c.name) == norm(name));
-                        let mut part = items.iter().filter(|c| norm(&c.name).contains(&norm(name)));
-                        let only = part.next().filter(|_| part.next().is_none() && !view.cut);
+                        let exact = items.iter().find(|c| norm(&c.name) == norm(name)).copied();
+                        let like = rows_like(view, name);
+                        let called = |c: &Control| without_ending(name).is_some_and(|n| n == norm(&c.name));
+                        let only = like.first().copied().filter(|c| like.len() == 1 && (!view.cut || called(c)) && mine);
                         if let Some(c) = exact.or(only) {
                             t.name.clone_from(&c.name);
                             t.source = Some(view.window.title.clone());
@@ -1023,7 +1040,10 @@ impl Finish {
                         let news = news(p, view);
                         let title = norm(&view.window.title);
                         let asking = title.starts_with("save") || title.contains("confirm");
-                        let named = name.as_deref().is_none_or(|n| has_name(&title, n));
+                        let named = name.as_deref().is_none_or(|n| {
+                            // "plan - Notepad" is plan.txt, "plan.docx - Word" is not.
+                            has_name(&title, n) || without_ending(n).is_some_and(|n| has_name(&title, &n) && !title.contains(&format!("{n}.")))
+                        });
                         // Something has to show it: the mark for unsaved changes went away, the window that asked is
                         // closed, the new name is in the title, or the program says so.
                         p.closed |= p.asks && view.window.id != p.window;
@@ -1188,6 +1208,8 @@ impl Finish {
                                 && p.pid == e.before.window.pid
                                 && p.window != w
                                 && !q.details.iter().any(|(l, _)| l == "selected")
+                                // "Old backups can be deleted" is no question about this file.
+                                && q.says.iter().chain([&q.window]).any(|s| s.contains('?') || norm(s).contains(&norm(&self.tracks[i].name)))
                         }
                         // "Merge", then "Confirm merge" on the same page. Never for something sent: that would be a second one.
                         Check::Did { risk: risk @ (Risk::Merge | Risk::Pay), .. } => {
@@ -1277,7 +1299,9 @@ impl Finish {
                 continue;
             }
             // A settings page that asks for a yes at "Apply" has kept it, and it can still be changed.
-            if e.question.is_some_and(|q| !matches!(q.risk, Risk::Delete | Risk::Other | Risk::Unknown)) {
+            // "Next" in a shop asks for a yes as well, but only turns the page.
+            let turns = ["next", "continue"].contains(&name.as_str());
+            if !turns && e.question.is_some_and(|q| !matches!(q.risk, Risk::Delete | Risk::Other | Risk::Unknown)) {
                 t.kept = Kept::Sent;
             } else if keeps && t.kept == Kept::No {
                 t.kept = Kept::Saved;
@@ -1377,6 +1401,15 @@ impl Finish {
         })
     }
 
+    /// This row is there already, and it was written in this very box. Once more would make two of it.
+    pub(crate) fn added(&self, view: &View, control: u64, new: &str) -> bool {
+        let w = view.window.id;
+        let Some(label) = view.control(control).map(Control::label) else { return false };
+        self.typed.iter().any(|t| t.window == w && t.label == label && same_value(&t.text, new))
+            && self.tracks.iter().any(|t| t.seen && t.window == Some(w) && matches!(&t.check, Check::Added { text, .. } if same_value(text, new)))
+            && !self.tracks.iter().any(|t| !t.seen && matches!(&t.check, Check::Added { text, .. } if same_value(text, new)))
+    }
+
     /// The last look. What turns out not to be there counts as missing again. `Ok`: what was seen, one line each. `Err`: what is missing or was not asked for.
     pub(crate) fn confirm(&mut self, front: &View, at: &mut Look) -> Result<Vec<String>, String> {
         if !self.open.is_empty() {
@@ -1400,9 +1433,12 @@ impl Finish {
             return Err(format!("I don't see this yet: {}", missing.join(", ")));
         }
         let last = self.tracks.len() - 1;
+        let clause = self.tracks[last].clause;
+        let beside: Vec<Vec<String>> = self.tracks.iter().filter(|t| t.clause == clause && matches!(t.check, Check::Window { .. })).map(|t| t.check.place().to_vec()).collect();
         for (i, t) in self.tracks.iter_mut().enumerate() {
             if let Check::Window { place } = &t.check {
-                if i == last && !names_words(place, &front.window) {
+                // "open Word and Excel": whichever came last.
+                if i == last && !names_words(place, &front.window) && !beside.iter().any(|p| names_words(p, &front.window)) {
                     t.seen = false;
                     return Err(format!("{} is not in front", place.join(" ")));
                 }
@@ -1464,15 +1500,27 @@ impl Finish {
             return Some(format!("I also changed {}", super::prompt::clean(label, 40)));
         }
         for (i, t) in self.typed.iter().enumerate() {
-            let same_box = |o: &Typed| o.window == t.window && (o.control == t.control || o.label == t.label);
+            // Two boxes of one name: then only the box itself counts, not what it is called.
+            let others = self.typed.iter().any(|o| o.window == t.window && o.label == t.label && o.control != t.control)
+                || self.tracks.iter().any(|k| k.window == Some(t.window) && k.name == t.label && k.control.is_some_and(|c| c != t.control));
+            let (twins, alive) = at(t.window).ok().flatten().filter(|_| others).map_or((false, true), |v| {
+                (boxes(&v).iter().filter(|c| c.label() == t.label).count() > 1, v.control(t.control).is_some())
+            });
+            let same_box = |o: &Typed| o.window == t.window && (o.control == t.control || (!twins && o.label == t.label));
             let dialog_name = norm(&t.title).starts_with("save") && self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. }));
             if dialog_name || t.lookup || (!t.document && self.typed[..i].iter().any(same_box)) {
                 continue;
             }
+            // The page was drawn anew and the box has another number now: what is in it tells which one it was.
+            let says = |k: &Track, text: &str| match &k.check {
+                Check::Text { text: x, .. } | Check::Added { text: x, .. } => same_value(x, text),
+                Check::Copied { .. } => k.source.as_deref().is_some_and(|x| same_value(x, text)),
+                _ => false,
+            };
             // A box somebody asked about was checked above, whatever was typed into it on the way.
             let wanted = self.tracks.iter().any(|k| {
                 k.window == Some(t.window)
-                    && (k.control == Some(t.control) || k.name == t.label)
+                    && (k.control == Some(t.control) || (k.name == t.label && (!twins || (!alive && says(k, &t.text)))))
                     && match &k.check {
                         Check::Text { text, .. } | Check::Added { text, .. } => !t.document || same_value(text, &t.text),
                         Check::Copied { .. } => !t.document || k.source.as_deref().is_some_and(|s| same_value(s, &t.text)),

@@ -1117,6 +1117,12 @@ pub fn note_launched(entry: &AppEntry) {
     RECENT_LAUNCH.lock().insert(entry.display_name.to_lowercase(), std::time::Instant::now());
 }
 
+/// The real-window tests close a program and open it again within seconds, which nobody does by hand.
+#[cfg(all(test, windows))]
+pub(crate) fn forget_launches() {
+    RECENT_LAUNCH.lock().clear();
+}
+
 /// True when `entry` was launched less than `LAUNCH_SETTLE` ago.
 pub fn recently_launched(entry: &AppEntry) -> bool {
     RECENT_LAUNCH

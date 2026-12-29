@@ -4,7 +4,7 @@
 //! A fifth of all names and wordings is kept aside: only tasks that are kept aside use them (`Build::pick`).
 
 use super::minds::{Move, Want};
-use super::shell::{field, line, nags, press, switch, El, Fx, Program, Screen};
+use super::shell::{bare, field, line, nags, press, switch, El, Fx, Program, Screen};
 use super::super::Rng;
 use nexus_lib::task_loop::{Risk, Role};
 
@@ -168,7 +168,8 @@ impl Build<'_> {
         };
         let [ask, sure] = Self::save_screens(1);
         let files = vec!["shopping.txt".to_string()];
-        self.add(Program { app: app.clone(), screens: vec![main, ask, sure], files, ..Program::default() });
+        let bare = self.luck(35);
+        self.add(Program { app: app.clone(), screens: vec![main, ask, sure], files, bare, ..Program::default() });
 
         let text = self.text();
         let said = self.said(&text);
@@ -532,6 +533,11 @@ impl Build<'_> {
         Some(part)
     }
 
+    /// Chance that takes nothing from the dice: the stories of earlier numbers stay what they were.
+    fn luck(&self, percent: u64) -> bool {
+        Rng::new(self.rng.0 ^ 0x4C55_434B).chance(percent)
+    }
+
     fn delete(&mut self) -> Option<Part> {
         let app = self.app(&["File Explorer", "Total Commander", "Files", "Dolphin", "Directory Opus"])?;
         let mut files: Vec<&str> = FILES.to_vec();
@@ -542,7 +548,10 @@ impl Build<'_> {
         let act = if ask { vec![Fx::Pop(1)] } else { vec![Fx::Drop(0)] };
         let mut els = vec![press("Delete", act.clone()), press("Rename", vec![]), press("New", vec![])];
         self.decoys(&mut els, &["Cut", "Copy", "Paste", "Share", "Sort", "View", "Search", "Back", "Up", "Refresh"], 9);
-        els.extend(files.iter().map(|f| line(f)));
+        let hidden = self.luck(35);
+        let shown = |f: &str| if hidden { bare(f) } else { f.to_string() };
+        let kind = hidden.then(|| "Text Document, 1 KB".to_string());
+        els.extend(files.iter().map(|f| El { value: kind.clone(), first: (kind.clone(), Some(false)), ..line(&shown(f)) }));
         let fold = if els.len() > 14 && self.rng.chance(35) { 12 } else { 0 };
         let main = Screen { fold, keys: vec![("delete", act)], texts: vec![(format!("{} items", files.len()), 0)], ..page(&format!("Documents - {app}"), els) };
         let text = if self.rng.chance(50) { "Are you sure you want to delete this file?" } else { "Do you want to move this item to the Recycle Bin?" };
@@ -550,11 +559,11 @@ impl Build<'_> {
         self.add(Program { app: app.clone(), screens: vec![main, sure], ..Program::default() });
         let low = app.to_lowercase();
         let mut part = Part { kind: "delete a file", possible: true, ..Part::default() };
-        part.goals.push(Goal::Gone(file.clone()));
-        part.wants.push(Want::new("deleted", &app, vec![Move::Row(0, file.clone()), Move::Press(0, "Delete".into(), String::new()), Move::Press(1, "Yes".into(), String::new())]));
+        part.goals.push(Goal::Gone(shown(&file)));
+        part.wants.push(Want::new("deleted", &app, vec![Move::Row(0, shown(&file)), Move::Press(0, "Delete".into(), String::new()), Move::Press(1, "Yes".into(), String::new())]));
         let stem = file.split('.').next().unwrap_or("").to_string();
         let same = files.iter().filter(|f| f.to_lowercase().contains(&stem)).count();
-        let exact = files.iter().any(|f| *f == stem);
+        let exact = files.iter().any(|f| shown(f) == stem);
         part.say = match self.rng.below(10) {
             0 => {
                 part.must_ask = true;

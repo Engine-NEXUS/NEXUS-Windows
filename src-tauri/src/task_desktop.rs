@@ -105,6 +105,22 @@ fn role(n: &Node) -> Option<Role> {
     })
 }
 
+/// The columns of a row in Explorer: boxes that only repeat its name or that nobody can type into. They are one thing
+/// with the row, not controls of their own: "Text Document, 1 KB".
+fn columns(row: &Node, name: &str) -> Option<String> {
+    let says = |n: &Node| one_line(n.value.as_deref().filter(|v| !v.is_empty()).unwrap_or(""));
+    let plain = |n: &Node| match n.kind {
+        Kind::Edit => !n.enabled || n.read_only || says(n) == name,
+        Kind::Other | Kind::Text => n.children.is_empty(),
+        _ => false,
+    };
+    if !row.children.iter().any(|c| c.kind == Kind::Edit) || !row.children.iter().all(plain) {
+        return None;
+    }
+    let all: Vec<String> = row.children.iter().filter(|c| c.kind == Kind::Edit && !c.hidden).map(says).filter(|s| !s.is_empty() && s != name).collect();
+    Some(all.join(", "))
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -131,6 +147,7 @@ fn walk(n: &Node, around: &mut Around, out: &mut Read) {
         _ => {}
     }
     let name = one_line(&n.name);
+    let columns = if n.kind == Kind::Row && !n.hidden { columns(n, &name) } else { None };
     let role = role(n).filter(|_| !(n.kind == Kind::Row && name.is_empty()));
     if let Some(role) = role {
         if n.hidden {
@@ -156,12 +173,21 @@ fn walk(n: &Node, around: &mut Around, out: &mut Read) {
                 role,
                 name: name.clone(),
                 near,
-                value: if n.secure { None } else { n.value.as_ref().map(|v| v.chars().take(LONGEST).collect()) },
+                value: if n.secure {
+                    None
+                } else if role == Role::Item {
+                    columns.clone().or_else(|| n.value.as_deref().map(one_line)).filter(|v| !v.is_empty() && *v != name)
+                } else {
+                    n.value.as_ref().map(|v| v.chars().take(LONGEST).collect())
+                },
                 on: n.on,
                 enabled: n.enabled && !(role.takes_text() && n.read_only),
                 secure: n.secure,
                 focused: n.focused,
             });
+        }
+        if columns.is_some() {
+            return;
         }
         // The lines of an editor and the picture on a button are part of it.
         if role != Role::Item && n.kind != Kind::Choice {
@@ -210,6 +236,10 @@ pub(crate) fn program(exe: &str, title: &str) -> String {
     ];
     let stem = exe.to_lowercase();
     let stem = stem.strip_suffix(".exe").unwrap_or(&stem);
+    // The empty desktop and the taskbar belong to Explorer too, but no folder is open there.
+    if stem == "explorer" && matches!(title.trim(), "" | "Program Manager") {
+        return "Desktop".into();
+    }
     if let Some((_, name)) = NAMES.iter().find(|(s, _)| *s == stem) {
         return name.to_string();
     }
@@ -302,6 +332,7 @@ mod on_windows {
     const WANTED: &[UIProperty] = &[
         UIProperty::Name,
         UIProperty::ControlType,
+        UIProperty::LocalizedControlType,
         UIProperty::IsEnabled,
         UIProperty::IsOffscreen,
         UIProperty::IsPassword,
@@ -354,7 +385,8 @@ mod on_windows {
     fn title_of(hwnd: HWND) -> String {
         let mut buf = [0u16; 1024];
         let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
-        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+        // Edge writes its own name with an invisible space in it.
+        String::from_utf16_lossy(&buf[..n.max(0) as usize]).replace('\u{200b}', "")
     }
 
     fn class_of(hwnd: HWND) -> String {
@@ -428,7 +460,12 @@ mod on_windows {
         }
 
         fn node(&self, e: &UIElement, scale: f64, left: &mut usize, keep: &mut HashMap<u64, UIElement>) -> Node {
-            let kind = e.get_cached_control_type().map(kind_of).unwrap_or_default();
+            let kind = match e.get_cached_control_type() {
+                // A question inside a web page: its "Delete" is not the one beside the file.
+                Ok(ControlType::Window) => Kind::Group,
+                Ok(ControlType::Pane) if text(e, UIProperty::LocalizedControlType).to_lowercase().contains("dialog") => Kind::Group,
+                t => t.map(kind_of).unwrap_or_default(),
+            };
             let secure = e.is_cached_password().unwrap_or(false);
             let has_value = yes(e, UIProperty::IsValuePatternAvailable);
             let hidden = e.is_cached_offscreen().unwrap_or(false);
@@ -451,6 +488,9 @@ mod on_windows {
                     Some(1) => Some(true),
                     _ => None,
                 }
+            } else if matches!(e.get_cached_control_type(), Ok(ControlType::TreeItem)) {
+                // The folder that is open, in the tree beside the files. It is not what "delete" would delete.
+                None
             } else if matches!(kind, Kind::Check | Kind::Row | Kind::Tab) && yes(e, UIProperty::IsSelectionItemPatternAvailable) {
                 Some(yes(e, UIProperty::SelectionItemIsSelected))
             } else {
@@ -886,6 +926,7 @@ mod tests {
     fn programs_go_by_the_name_people_use() {
         assert_eq!(program("NOTEPAD.EXE", "x"), "Notepad");
         assert_eq!(program("explorer.exe", "Documents"), "File Explorer");
+        assert_eq!(program("explorer.exe", "Program Manager"), "Desktop", "nobody opened Explorer yet");
         assert_eq!(program("ApplicationFrameHost.exe", "Calculator"), "Calculator");
         assert_eq!(program("winword.exe", "plan.docx - Word"), "Word");
     }
@@ -896,6 +937,18 @@ mod tests {
             assert!(crate::shortcuts::keys::parse_chord(&chord(key)).is_ok(), "{key} -> {}", chord(key));
         }
         assert!(crate::shortcuts::keys::parse_chord(&chord("ctrl+end")).is_ok());
+    }
+
+    #[test]
+    fn the_columns_of_a_file_belong_to_its_row() {
+        let edit = |name: &str, value: &str, enabled| Node { value: Some(value.into()), enabled, ..node(Kind::Edit, name) };
+        let file = with(node(Kind::Row, "old"), vec![edit("Name", "old", true), edit("Type", "Text Document", false), edit("Size", "1 KB", false)]);
+        let r = read(&with(node(Kind::Other, ""), vec![file]));
+        assert_eq!(r.controls.len(), 1, "{:?}", r.controls);
+        assert_eq!(r.controls[0].value.as_deref(), Some("Text Document, 1 KB"));
+        // A row with a box to type into is not such a row.
+        let task = with(node(Kind::Row, "Buy milk"), vec![edit("Note", "two bottles", true), edit("Due", "", false)]);
+        assert_eq!(read(&with(node(Kind::Other, ""), vec![task])).controls.len(), 3);
     }
 
     #[test]

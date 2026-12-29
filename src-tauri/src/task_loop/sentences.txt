@@ -1,0 +1,737 @@
+# What NEXUS makes of a sentence: every line that was ever read wrongly, and many that were right from the start.
+# "STILL TO SEE" of the task loop | OPEN: not understood, so the loop never says "done" by itself | ASKS: asked back.
+# A change here is no fault by itself, but somebody has to look at it: is the new reading what the owner meant?
+> send old.txt to the recycle bin
+    old.txt is deleted
+> buy milk is done, tick it in todoist
+    buy milk is on
+> bring the total from the invoice over to B4 in the budget
+    the total in "b4" in budget
+> bring me the total
+    total is open
+> check the total on the invoice and enter it in B4 in the budget
+    the total in "b4" in budget
+> check off buy milk in to do
+    buy milk is on
+> write "buy milk" in notepad and store it under plan.txt
+    "buy milk" in notepad | saved as plan.txt
+> put the computer to sleep
+       OPEN ["put the computer to sleep"]
+> switch to dark mode
+    dark mode is on
+> go back to the previous page
+       OPEN ["go back to the previous page"]
+> write the following in notepad: buy milk
+    "buy milk" in notepad
+> write the following in notepad: buy milk, and save it as a.txt
+    "buy milk" in notepad | saved as a.txt
+> write the following: buy milk
+    "buy milk"
+> write "lunch is ready" to Anna in slack
+    "lunch is ready" in slack | anna slack sent
+> fill cell B4 of the budget with 12
+    "12" in "b4" in budget
+> copy the total off the invoice to B4 in the budget
+    the total in "b4" in budget
+> put 12, 13 and 14 into B4, B5 and B6 in excel
+    "12" in "b4" in excel | "13" in "b5" in excel | "14" in "b6" in excel
+> send the bin report to Anna in slack
+    bin report anna slack sent
+> move the total from the invoice to B4 in the budget
+       OPEN ["move the total from the invoice to B4 in the budget"]
+> store the keys in the box
+       OPEN ["store the keys in the box"]
+> open my last document in word
+       OPEN ["open my last document in word"]
+> put 12 and 13 into B4, B5 and B6 in excel
+       OPEN ["put 12 and 13 into B4 B5 and B6 in excel"]
+> buy milk is done, check it off in todoist and open edge
+    buy milk is on | edge is open
+> put 12 into B4 and 13 into B5 in the budget
+    "12" in "b4" in budget | "13" in "b5" in budget
+> switch to excel
+    excel is open
+> open the last invoice
+       OPEN ["open the last invoice"]
+> switch to airplane mode
+    airplane mode is on
+> open thunderbird, email finn@example.com with subject Trip to Rome and message "the meeting is moved to noon". Then message Dan in telegram
+    thunderbird is open | "finn@example.com" in "to" | "Trip to Rome" in "subject" | "the meeting is moved to noon" in "body" | finn@example.com thunderbird sent | dan telegram sent   ASKS What should it say?
+> open outlook, email lea@example.com with subject Next week and message water the plants on Friday, message Finn in telegram
+    outlook is open | "lea@example.com" in "to" | "Next week" in "subject" | "water the plants on Friday" in "body" | lea@example.com outlook sent | finn telegram sent   ASKS What should it say?
+> Send an email to hugo@example.com with subject "Trip to Rome" and message "check the tires" in gmail, then message Finn in whatsapp
+    "hugo@example.com" in "to" in gmail | "Trip to Rome" in "subject" in gmail | "check the tires" in "body" in gmail | hugo@example.com gmail sent | finn whatsapp sent   ASKS What should it say?
+> send an email to cara@example.com with subject Lunch and message the train leaves at 9:15 in gmail. Then copy the tax from the invoice to B2 in the expenses
+    "cara@example.com" in "to" in gmail | "Lunch" in "subject" in gmail | "the train leaves at 9:15" in "body" in gmail | cara@example.com gmail sent | the tax in "b2" in expenses
+> email cara@example.com with subject Lunch and message the train leaves at 9:15
+    "cara@example.com" in "to" | "Lunch" in "subject" | "the train leaves at 9:15" in "body" | cara@example.com sent
+> in calendar, write "Pick up Mia" into title and "Main Street 9" in location and save, tell Dan "the meeting is moved to noon" in slack
+    calendar is open | "Pick up Mia" in title | "Main Street 9" in location | saved | "the meeting is moved to noon" in slack | dan slack sent
+> email a@b.com with message hi and subject Lunch, message Ben in slack saying yo
+    "a@b.com" in "to" | "hi" in "body" | "Lunch" in "subject" | a@b.com sent | "yo" | ben slack sent
+> open notepad and type hello world
+    notepad is open | "hello world"
+> start word, type a short poem about rain
+    word is open   OPEN ["type a short poem about rain"]
+> could you please open the calculator for me and work out 12 times 7
+    calculator is open   OPEN ["work out 12 times 7"]
+> draft a mail to tom@example.com about the meeting and leave it open
+    "tom@example.com" in "to"   ASKS What should it say?
+> let tom@example.com know that I'm running late in outlook
+    "tom@example.com" in "to" in outlook | "I'm running late" in "body" in outlook | tom@example.com outlook sent
+> text Anna on whatsapp that I'll be late
+    "I'll be late" | anna whatsapp sent
+> write Anna a message on whatsapp: running late
+    "running late" | anna whatsapp sent
+> drop Anna a line in slack saying lunch is ready
+    "lunch is ready" | anna slack sent
+> reply to Tom in teams with "sounds good"
+    "sounds good" | tom teams sent
+> ping Ben on discord with "are you up"
+    "are you up" | ben discord sent
+> shoot an email over to tom@example.com, subject Invoice, body see attached
+    "tom@example.com" in "to" | "Invoice" in "subject" | "see attached" in "body" | tom@example.com sent
+> get rid of old.txt in explorer
+    old.txt is deleted
+> trash the file draft.docx
+    draft.docx is deleted
+> throw away notes.txt in file explorer
+    notes.txt is deleted
+> erase the file notes.txt
+    notes.txt is deleted
+> move notes.txt to the recycle bin
+    notes.txt is deleted
+> rename notes.txt to ideas.txt in explorer
+       OPEN ["rename notes.txt to ideas.txt in explorer"]
+> make a new folder called Trips in explorer
+       OPEN ["make a new folder called Trips in explorer"]
+> create a folder named Trips on the desktop
+       OPEN ["create a folder named Trips on the desktop"]
+> turn the wifi off
+    wi fi is off
+> switch bluetooth on in settings
+    bluetooth is on
+> make sure dark mode is on in settings
+    dark mode is on
+> flip on night light in settings
+    night light is on
+> disable notifications
+    notifications is off
+> enable airplane mode
+    airplane mode is on
+> copy the total from the invoice into cell B4 of the budget
+    the total in "b4" in budget
+> take the order number from the mail and put it in the search box in edge
+    the order number in "search" in edge
+> fetch the due date from the invoice and write it into C3 in excel
+    the due date in "c3" in excel
+> grab the total off the receipt and drop it into B2 in excel
+    the total in "b2" in excel
+> what's the total on the invoice? put it in B2 in excel
+    the total in "b2" in excel
+> go to example.com in edge and fill in the form with name Tom and city Oslo
+    example.com edge is open | "Tom" in "name" | "Oslo" in "city"
+> look up flights to Rome in edge
+    results for "flights to Rome in edge"
+> google best pizza in Berlin
+    results for "best pizza in Berlin" in google
+> search youtube for lo-fi beats
+    results for "lo-fi beats" in youtube
+> find me the weather for tomorrow in edge
+       OPEN ["find me the weather for tomorrow in edge"]
+> play some jazz on spotify
+       OPEN ["play some jazz on spotify"]
+> put a dentist appointment on Friday at 3 in the calendar
+       OPEN ["put a dentist appointment on Friday at 3 in the calendar"]
+> add milk to my shopping list in to do
+    "milk" added in shopping do
+> remind me to call mum in to do
+       OPEN ["remind me to call mum in to do"]
+> mark buy milk done in todoist
+    buy milk is on
+> uncheck buy milk in todoist
+    buy milk is off
+> close notepad
+    notepad is closed
+> quit word without saving
+    word is closed   OPEN ["without saving"]
+> save the document as report.docx
+    saved as report.docx
+> save this as a pdf
+       OPEN ["save it as a pdf"]
+> print the document
+       OPEN ["print the document"]
+> undo the last change in word
+       OPEN ["undo the last change in word"]
+> set the font size to 14 in word
+    "14" in "font size" in word
+> replace foo with bar in notepad
+       OPEN ["replace foo with bar in notepad"]
+> zoom in on the page
+       OPEN ["zoom in on the page"]
+> B2 should be 12 in excel
+    "12" in "b2" in excel
+> in excel, make cell B2 say 12
+    excel is open | "12" in "b2"
+> under phone enter 555 1234 in the contact form
+       OPEN ["under phone enter 555 1234 in the contact form"]
+> fill the name field with Tom
+    "Tom" in "name"
+> type my address into the address box in edge
+       OPEN ["type my address into the address box in edge"]
+> buy two tickets for the concert
+    two tickets concert paid
+> pay the electricity bill in the bank app
+    electricity bill bank paid
+> order a pizza in the browser
+    pizza browser paid
+> submit the form
+    sent
+> send it
+    sent
+> open the mail from Anna and reply thanks
+    mail anna is open   OPEN ["reply"]
+> write hello in notepad then copy it to word
+    "hello" in notepad   OPEN ["copy it to word"]
+> first open notepad, then type hello, and finally save it as hi.txt
+    notepad is open | "hello" | saved as hi.txt
+> after opening notepad type hello
+       OPEN ["after opening notepad type hello"]
+> open paint and draw a circle
+    paint is open   OPEN ["draw a circle"]
+> wifi off please
+       OPEN ["wifi off"]
+> turn off the wifi and then turn bluetooth on
+    wi fi is off | bluetooth is on
+> email tom@example.com and tell him the meeting is at 5
+    "tom@example.com" in "to" | "the meeting is at 5" in "body" | tom@example.com sent
+> send tom@example.com an email in outlook with the subject "Hi" and the body "See you"
+    "tom@example.com" in "to" | "Hi" in "subject" | "See you" in "body" | tom@example.com outlook sent
+> write to tom@example.com in gmail: the train is late
+    "tom@example.com" in "to" | "the train is late" in "body" | tom@example.com gmail sent
+> compose an email in gmail to tom@example.com with subject Lunch and body Pizza at noon, then send it
+    "tom@example.com" in "to" | "Lunch" in "subject" | "Pizza at noon" in "body" | sent
+> tell Anna on teams I'm on my way
+    "I'm on my way" | anna teams sent
+> tell Anna on teams that I'm on my way and then close teams
+    "I'm on my way" | anna teams sent | teams is closed
+> message Anna and Ben in slack saying hi
+    "hi" | anna ben slack sent
+> send "on my way" to Anna via whatsapp
+    "on my way" in whatsapp | anna whatsapp sent
+> send Anna "on my way" through telegram
+    "on my way" in telegram | anna telegram sent
+> send the text "on my way" to Anna in telegram
+    "on my way" in telegram | anna telegram sent
+> post "hello all" in the general channel in slack
+    hello all general channel slack sent
+> in notepad write "buy milk"
+    notepad is open | "buy milk"
+> in the budget put 12 in B4
+    budget is open | "12" in "b4"
+> in the budget, B4 should be 12, then save it
+    budget is open | "12" in "b4" | saved
+> enter 12 into B4 and 13 into B5 in excel
+    "12" in "b4" in excel | "13" in "b5" in excel
+> set B4 to 12 and B5 to 13 in excel
+    "12" in "b4" in excel | "13" in "b5" in excel
+> copy the total and the due date from the invoice into B2 and B3 of the budget
+    the total in "b2" in budget | the due date in "b3" in budget
+> copy B2 from the budget to C3 in the hours
+    the b2 in "c3" in hours
+> copy the phone number of Anna from the contacts into the note in notepad
+    the phone number anna in "note" in notepad
+> transfer the total from the invoice to B4 in the budget
+    the total in "b4" in budget
+> type the invoice total into B4 of the budget
+    the total in "b4" in budget
+> enter the total of the invoice in cell B4 of the budget
+    the total in "b4" in budget
+> look at the invoice and put the total in B4 of the budget
+       OPEN ["look at the invoice", "put the total in B4 of the budget"]
+> open the invoice, find the due date and add it to the calendar
+    invoice is open | the due date in calendar
+> delete all files in downloads
+    all files is deleted
+> delete old.txt and notes.txt in explorer
+    old.txt is deleted | notes.txt is deleted
+> remove the file "old.txt" from the documents folder in explorer
+       OPEN ["remove the file old.txt from the documents folder in explorer"]
+> delete the second photo
+    second photo is deleted
+> empty the recycle bin
+       OPEN ["empty the recycle bin"]
+> clear the recycle bin
+       OPEN ["clear the recycle bin"]
+> delete the email from Anna in outlook
+    email is deleted   ASKS Which email should I delete?
+> save it, but don't send it
+    saved
+> write an email to tom@example.com saying hi but don't send it
+    "tom@example.com" in "to" | "hi" in "body"
+> write an email to tom@example.com saying hi without sending it
+    "tom@example.com" in "to" | "hi" in "body"
+> save the file and close notepad
+    saved | notepad is closed
+> save it under the name plan.txt
+    saved as plan.txt
+> save it in documents as plan.txt
+    saved as plan.txt
+> type hello in notepad and save it as plan.txt in documents
+    "hello" in notepad | saved as plan.txt
+> set the volume to 40
+    "40" in "volume"
+> turn the volume up
+       OPEN ["turn the volume up"]   ASKS Should volume up be on or off?
+> set the theme to dark in settings
+    "dark" in "theme" in settings
+> change the language to German in settings
+    "German" in "language" in settings
+> create an event called Yoga on Friday in the calendar
+       OPEN ["create an event called Yoga on Friday in the calendar"]
+> add an event "Yoga" on Friday at 6 in the calendar
+       OPEN ["add an event Yoga on Friday at 6 in the calendar"]
+> schedule a meeting with Anna tomorrow at 3
+       OPEN ["schedule a meeting with Anna tomorrow at 3"]
+> new event in google calendar with title Yoga and location Room 4
+    google calendar is open | "Yoga" in title | "Room 4" in location | saved
+> add "buy milk" and "call Ben" to my to do list
+    "buy milk" added in do | "call Ben" added in do
+> put buy milk on my to do list
+    "buy milk" added in do
+> add a task to todoist: buy milk
+    "buy milk" added in todoist
+> mark all tasks as done
+    all tasks is on
+> tick buy milk and call Ben in todoist
+    buy milk is on | call ben is on
+> fill in the contact form at example.com with name "Tom", email "tom@example.com" and message "Hello"
+    "Tom" in "name" | "tom@example.com" in "email" | "Hello" in "message"
+> fill in name Tom, city Oslo and send the form
+    "Tom" in "name" | "Oslo" in "city" | sent
+> enter Tom as the name and Oslo as the city
+    "Tom" in "name" | "Oslo" in "city"
+> type Tom in the name box, Oslo in the city box and press submit
+    "Tom" in "name" | "Oslo" in "city" | sent
+> select Germany as the country in the form
+       OPEN ["select Germany as the country in the form"]
+> choose express delivery and place the order
+       OPEN ["choose express delivery and place the order"]
+> accept the cookies
+       OPEN ["accept the cookies"]
+> log in to example.com with my password
+       OPEN ["log in to example.com with my password"]
+> scroll down to the end of the page
+       OPEN ["scroll down to the end of the page"]
+> take a screenshot
+       OPEN ["take a screenshot"]   ASKS Where should I put the screenshot?
+> shut the computer down
+    shut down
+> lock the pc
+       OPEN ["lock the pc"]
+> restart
+    restart
+> uninstall zoom
+       OPEN ["uninstall zoom"]
+> merge the pull request in github
+    github merged
+> approve the pull request 42 on github and merge it
+    merged   OPEN ["approve the pull request 42 on github"]
+> if it rains tomorrow, message Anna
+    anna sent   OPEN ["if it rains tomorrow"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
+> every morning open spotify
+       OPEN ["every morning open spotify"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
+> switch to the second tab in edge
+    second tab edge is open
+> turn on do not disturb
+    do not disturb is on
+> turn off everything
+    everything is off
+> fill in the form
+       OPEN ["fill in the form"]   ASKS What should I fill in? Say the name of each box and what goes into it.
+> if it rains tomorrow, message Anna saying stay home
+    "stay home" | anna sent   OPEN ["if it rains tomorrow"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
+> when I'm away, turn off the wifi
+    wi fi is off   OPEN ["when I'm away"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
+> type "the total from work" into notepad
+    "the total from work" in notepad
+> write the train leaves at 9:15 in notepad
+    "the train leaves at 9:15" in notepad
+> drop an email to tom@example.com saying hi in gmail
+    "tom@example.com" in "to" in gmail | "hi" in "body" in gmail | tom@example.com gmail sent
+> mail tom@example.com "see you soon" from outlook
+    "see you soon" in outlook | "tom@example.com" in "to" in outlook | tom@example.com outlook sent
+> send a mail to tom@example.com titled Lunch that says pizza at noon
+    "tom@example.com" in "to" | "Lunch" in "subject" | "pizza at noon" in "body" | tom@example.com sent
+> send tom@example.com a mail with "Lunch" as the subject and "pizza at noon" as the text
+    "tom@example.com" in "to" | "Lunch" in "subject" | "pizza at noon" in "body" | tom@example.com sent
+> email tom@example.com about Lunch: pizza at noon
+    "tom@example.com" in "to" | "Lunch" in "subject" | "pizza at noon" in "body" | tom@example.com sent
+> write tom@example.com an email with the subject Lunch
+    "tom@example.com" in "to" | "Lunch" in "subject" | tom@example.com sent
+> send a message to Anna in slack: lunch is ready
+    "lunch is ready" | anna slack sent
+> send a slack message to Anna saying lunch is ready
+    "lunch is ready" | anna slack sent
+> send Anna a teams message saying lunch is ready
+    "lunch is ready" | anna teams sent
+> send a whatsapp to Anna saying lunch is ready
+    "lunch is ready" | anna whatsapp sent
+> write in slack to Anna that lunch is ready
+    "lunch is ready" | anna slack sent
+> use slack to tell Anna lunch is ready
+    slack is open | "lunch is ready" | anna slack sent
+> in slack, tell Anna that lunch is ready
+    slack is open | "lunch is ready" | anna slack sent
+> go into slack and message Anna "lunch is ready"
+    slack is open | "lunch is ready" | anna slack sent
+> open slack, go to Anna and write lunch is ready
+    slack is open | anna is open | "lunch is ready"
+> let Anna know in teams that lunch is ready
+    "lunch is ready" | anna teams sent
+> say hi to Anna in slack
+    "hi" | anna slack sent
+> turn dark mode off in the settings app
+    dark mode is off
+> I'd like dark mode off in settings
+       OPEN ["I'd like dark mode off in settings"]
+> set dark mode to off in settings
+    dark mode is off
+> set bluetooth on
+    bluetooth is on
+> bluetooth should be on
+    bluetooth is on
+> activate dark mode and deactivate bluetooth
+    dark mode is on | bluetooth is off
+> turn on both wifi and bluetooth
+    wi fi is on | bluetooth is on
+> turn wifi and bluetooth off
+    wi fi is off | bluetooth is off
+> delete the task buy milk from todoist
+    buy milk is deleted
+> take buy milk off my list in todoist
+    buy milk is deleted
+> remove buy milk from my list
+    buy milk is deleted
+> tick off the task buy milk
+    buy milk is on
+> complete the task buy milk in todoist
+    buy milk is on
+> finish buy milk in todoist
+       OPEN ["finish buy milk in todoist"]
+> mark buy milk completed
+    buy milk is on
+> put a new task into todoist called buy milk
+    "buy milk" added in todoist
+> create a task "buy milk" in todoist
+    "buy milk" added in todoist
+> create a new note in obsidian saying buy milk
+    "buy milk" in obsidian
+> start a new document in word and write hello
+    word is open | "hello"
+> write hello into a new notepad document
+    "hello" in notepad
+> append "bye" to the note in obsidian
+    "bye" in obsidian
+> write "hello" at the end of the document in word
+    "hello" in word
+> put the heading "Trip" into word
+       OPEN ["put the heading Trip into word"]
+> name it plan.txt and save it
+    saved as plan.txt
+> save it as plan
+    saved as plan
+> call the file plan.txt
+    saved as plan.txt
+> save it with the name plan.txt
+    saved as plan.txt
+> save the note as "plan" in obsidian
+    saved as plan
+> store it as plan.txt
+    saved as plan.txt
+> export it as plan.pdf
+       OPEN ["export it as plan.pdf"]
+> look for lamps on amazon
+    results for "lamps on amazon"
+> search amazon for lamps
+    results for "lamps" in amazon
+> search "lamps" on amazon
+    results for "lamps" in amazon
+> do a search for lamps on amazon
+    results for "lamps on amazon"
+> find lamps on amazon
+    results for "lamps on amazon"
+> search the web for lamps
+    results for "lamps"
+> type lamps into the search box on amazon and press enter
+    results for "lamps on amazon"
+> enter hello in B2 of the budget sheet
+    "hello" in "b2" in budget
+> write 12 in B4 and 13 in B5 in excel
+    "12" in "b4" in excel | "13" in "b5" in excel
+> change B4 in the budget to 12
+    "12" in "b4" in budget
+> update B4 in the budget to 12
+    "12" in "b4" in budget
+> update Anna's phone number to 555 in hubspot
+    "555" in "anna phone number" in hubspot
+> change the phone of Anna Lee to 555 in hubspot
+    "555" in "phone anna lee" in hubspot
+> the total from the invoice goes into B4 of the budget
+       OPEN ["the total from the invoice goes into B4 of the budget"]
+> put the invoice's total in B4 of the budget
+    the total in "b4" in budget
+> read the total from the invoice and enter it in B4 of the budget
+    the total in "b4" in budget
+> copy the total and paste it in B4 in the budget
+    the total in "b4" in budget
+> copy the invoice total to B4 in the budget
+    the invoice total in "b4" in budget
+> add the total of the invoice to B4 in the budget
+    the total in "b4" in budget
+> calculate 12 times 7 in the calculator
+       OPEN ["calculate 12 times 7 in the calculator"]
+> type 12*7= in the calculator
+    "12*7=" in calculator
+> put the result of the calculator into B4 in the budget
+    the result in "b4" in budget
+> make an appointment "Yoga" in the calendar
+    calendar is open | "Yoga" in title | saved
+> new appointment in calendar called Yoga, location Room 4
+    calendar is open | "Yoga" in title | "Room 4" in location | saved
+> create an event in the calendar with the title "Yoga" and the location "Room 4" and save it
+    calendar is open | "Yoga" in title | "Room 4" in location | saved
+> enter "Yoga" as the title and "Room 4" as the location in calendar and save it
+    "Yoga" in "title" in calendar | "Room 4" in "location" in calendar | saved
+> close all windows
+    all windows is closed
+> close the window
+       OPEN ["close the window"]
+> close word and excel
+    word is closed | excel is closed
+> open word and excel
+    word is open | excel is open
+> buy the coffee grinder in the lamp shop
+    coffee grinder lamp shop paid
+> check out in the lamp shop
+    lamp shop paid
+> merge pull request 42 on github
+    42 github merged
+> turn off the computer
+    shut down
+> power off the pc
+    shut down
+> reboot the machine
+    restart
+> log me out
+       OPEN ["log me out"]
+> jot down buy milk in notepad
+    "buy milk" in notepad
+> note down "buy milk" in notepad
+    "buy milk" in notepad
+> put down buy milk in notepad
+    "buy milk" in notepad
+> make a note in notepad: buy milk
+    "buy milk" in notepad
+> make a note saying buy milk in notepad
+    "buy milk" in notepad
+> write a note in notepad that says buy milk
+    "buy milk" in notepad
+> type the words buy milk in notepad
+    "buy milk" in notepad
+> type out "buy milk" in notepad
+    "buy milk" in notepad
+> write the sentence "buy milk" in notepad
+    "buy milk" in notepad
+> have notepad say buy milk
+       OPEN ["have notepad say buy milk"]
+> get "buy milk" into notepad
+       OPEN ["get buy milk into notepad"]
+> create a text file in notepad with "buy milk"
+       OPEN ["create a text file in notepad with buy milk"]
+> write "buy milk" in notepad and keep it as plan.txt
+    "buy milk" in notepad | saved as plan.txt
+> write "buy milk" in notepad, saving it as plan.txt
+    "buy milk" in notepad | saved as plan.txt
+> write "buy milk" in notepad and save that as plan.txt
+    "buy milk" in notepad | saved as plan.txt
+> write "buy milk" in notepad and save the document as plan.txt
+    "buy milk" in notepad | saved as plan.txt
+> save the result as plan.txt
+    saved as plan.txt
+> save your work
+    saved
+> save my changes
+    saved
+> save everything
+    saved
+> save the spreadsheet
+    saved
+> hit save
+    saved
+> click on save
+    saved
+> press ctrl s
+       OPEN ["press ctrl+s"]
+> put a 12 in cell B4 of the budget
+    "12" in "b4" in budget
+> cell B4 of the budget should say 12
+       OPEN ["cell B4 of the budget should say 12"]
+> make B4 12 in the budget
+       OPEN ["make B4 12 in the budget"]
+> B4 in the budget needs to be 12
+       OPEN ["B4 in the budget needs to be 12"]
+> fill B4 with 12 in the budget
+    "12" in "b4" in budget
+> write the number 12 in B4 in excel
+    "12" in "b4" in excel
+> set the value of B4 to 12 in excel
+    "12" in "b4" in excel
+> in excel set B4 to 12
+    excel is open | "12" in "b4"
+> in excel, B4 = 12
+       OPEN ["in excel B4 = 12"]
+> enter 12 under B4 in excel
+    "12" in "b4" in excel
+> look up the total on the invoice and write it into B4 in the budget
+    the total in "b4" in budget
+> find the total in the invoice and put it into B4 in the budget
+    the total in "b4" in budget
+> open the invoice and copy the total into B4 in the budget
+    invoice is open | the total in "b4" in budget
+> open the invoice, note the total and enter it in B4 in the budget
+    invoice is open   OPEN ["note the total", "enter it in B4 in the budget"]
+> from the invoice, copy the total to B4 in the budget
+    the total in "b4" in budget   OPEN ["from the invoice"]
+> the invoice has a total, put it in B4 in the budget
+       OPEN ["the invoice has a total", "put it in B4 in the budget"]
+> take the total of the invoice and put it in B4 in the budget
+    the total in "b4" in budget
+> copy the invoice's total to B4 in the budget
+    the invoice total in "b4" in budget
+> grab the invoice total and put it in B4 in the budget
+    the invoice total in "b4" in budget
+> transfer the invoice total into B4 of the budget
+    the invoice total in "b4" in budget
+> copy what the calculator shows to B4 in the budget
+    the what calculator shows in "b4" in budget
+> copy the number in the calculator to B4 in the budget
+    the number in "b4" in budget
+> delete the file old.txt from the folder
+    old.txt is deleted
+> delete old.txt in the documents folder
+    old.txt is deleted
+> delete old.txt please, it's in explorer
+    old.txt is deleted
+> in explorer delete old.txt
+    explorer is open | old.txt is deleted
+> wipe old.txt in explorer
+    old.txt is deleted
+> bin old.txt in explorer
+    old.txt is deleted
+> dump old.txt in explorer
+    old.txt is deleted
+> put old.txt in the trash
+    old.txt is deleted
+> I don't need old.txt anymore, delete it
+       OPEN ["I don't need old.txt anymore", "delete it"]
+> throw old.txt away in explorer
+       OPEN ["throw old.txt away in explorer"]
+> kill the wifi
+       OPEN ["kill the wifi"]
+> shut off the wifi
+    wi fi is off
+> switch the wifi off in settings
+    wi fi is off
+> wifi off in settings
+       OPEN ["wifi off in settings"]
+> turn wifi on, please
+    wi fi is on
+> make bluetooth active in settings
+       OPEN ["make bluetooth active in settings"]
+> make it dark mode in settings
+       OPEN ["make it dark mode in settings"]
+> stop location services in settings
+       OPEN ["stop location services in settings"]
+> allow camera access in settings
+       OPEN ["allow camera access in settings"]
+> block camera access in settings
+       OPEN ["block camera access in settings"]
+> deny microphone access in settings
+       OPEN ["deny microphone access in settings"]
+> get bluetooth going in settings
+       OPEN ["get bluetooth going in settings"]
+> send an email to anna@example.com with subject "Lunch on Friday" and message "See you at noon" in edge
+    "anna@example.com" in "to" in edge | "Lunch on Friday" in "subject" in edge | "See you at noon" in "body" in edge | anna@example.com edge sent
+> in edge, put Tom into Name and Oslo into City and save it
+    edge is open | "Tom" in "name" | "Oslo" in "city" | saved
+> fill in Name with "Tom Berg" and City with "Oslo" in edge
+    "Tom Berg" in "name" in edge | "Oslo" in "city" in edge
+> turn off Newsletter in edge
+    newsletter is off
+> turn on Dark mode in edge
+    dark mode is on
+> delete old.txt in edge
+    old.txt is deleted
+> send Ben the message "on my way" in edge
+    "on my way" in edge | ben edge sent
+> place the order in edge
+       OPEN ["place the order in edge"]
+> check off "Water the plants" in edge
+    water the plants is on
+> put 555 1234 into Phone in edge
+    "555 1234" in "phone" in edge
+> copy the total from the invoice to notepad
+    the total in notepad
+> copy the total from the invoice into Amount in edge
+    the total in "amount" in edge
+> log in with the password hunter2 in edge
+       OPEN ["log in with the password hunter2 in edge"]
+> open notepad and write "Milk and bread"
+    notepad is open | "Milk and bread"
+> write "Milk and bread" in notepad and save it as list.txt
+    "Milk and bread" in notepad | saved as list.txt
+> in notepad, write "Milk and bread"
+    notepad is open | "Milk and bread"
+> open the calculator and work out 12 times 7
+    calculator is open   OPEN ["work out 12 times 7"]
+> open calculator and calculate 12 + 7
+    calculator is open   OPEN ["calculate 12 + 7"]
+> delete old.txt in file explorer
+    old.txt is deleted
+> open the folder Photos in file explorer
+    photos explorer is open
+> open Photos in explorer
+    photos explorer is open
+> turn off transparency effects in settings
+    transparency effects is off
+> turn on clipboard history in settings
+    clipboard history is on
+> open paint
+    paint is open
+> close paint
+    paint is closed
+> open settings
+    settings is open
+> open file explorer
+    explorer is open
+> open edge
+    edge is open
+> open notepad and calculator
+    notepad is open | calculator is open
+> search for "blue shoes" in edge
+    results for "blue shoes" in edge
+> type "blue shoes" into Search in edge
+    "blue shoes" in "search" in edge
+> select Norway in edge
+       OPEN ["select Norway in edge"]
+> put Tom into Name and Oslo into City in edge
+    "Tom" in "name" in edge | "Oslo" in "city" in edge
+> in edge, put 555 1234 into Phone
+    edge is open | "555 1234 into Phone"
+> write get the cat into the box in notepad
+    "get the cat into the box" in notepad
+> type Tom Berg into Full name in edge and save it
+    "Tom Berg" in "full name" in edge | saved
+> put "Tom" into Name in edge
+    "Tom" in "name" in edge

@@ -877,6 +877,9 @@ impl Run<'_> {
             if self.finish.adding(&self.view, text) {
                 return self.refuse("it was just added. Wait until it shows".into(), End::Unsure(what));
             }
+            if self.finish.added(&self.view, *control, text) {
+                return self.refuse("that was added already. Go on with what is still to see".into(), End::Repeating(what));
+            }
             if self.finish.already_typed(&self.view, *control, text) {
                 return self.refuse("that text is already there".into(), End::Repeating(what));
             }

@@ -489,3 +489,144 @@ fn any_sentence_can_be_read() {
         assert!(read.is_ok(), "{say}");
     }
 }
+
+#[test]
+fn sentences_are_read_as_before() {
+    let read = |l: &str| {
+        let r = super::sentence::read(l);
+        let sees = r.checks.iter().map(|(_, c)| c.describe()).collect::<Vec<_>>().join(" | ");
+        let open = if r.open.is_empty() { String::new() } else { format!("   OPEN {:?}", r.open) };
+        let asks = super::unclear::gap(l).map_or(String::new(), |g| format!("   ASKS {}", g.question));
+        format!("{sees}{open}{asks}")
+    };
+    let mut lines = include_str!("sentences.txt").lines().filter(|l| !l.starts_with('#'));
+    let mut other = Vec::new();
+    let mut all = 0;
+    while let (Some(said), Some(was)) = (lines.next(), lines.next()) {
+        let said = said.strip_prefix("> ").expect("a sentence begins with >");
+        let now = read(said);
+        all += 1;
+        if now.trim() != was.trim() {
+            other.push(format!("> {said}\n    was {}\n    now {}", was.trim(), now.trim()));
+        }
+    }
+    assert!(all > 300, "only {all} sentences");
+    assert!(other.is_empty(), "{}", other.join("\n"));
+}
+
+// ── found on a real Windows machine and in the large rounds of change 308 ──
+
+fn files(title: &str, rows: &[(u64, &str, bool)]) -> View {
+    let mut v = view(title, vec![control(1, Role::Button, "Delete", "")], &[]);
+    v.window.app = "File Explorer".into();
+    v.controls.extend(rows.iter().map(|(id, name, on)| Control { on: Some(*on), ..control(*id, Role::Item, name, "") }));
+    v
+}
+
+#[test]
+fn a_file_is_found_although_windows_hides_its_ending() {
+    let end = |rows: &[&str], say: &str| {
+        let row = |on| rows.iter().enumerate().map(|(i, r)| (10 + i as u64, *r, on && i == 0)).collect::<Vec<_>>();
+        let gone: Vec<_> = row(false).split_off(1);
+        let mut d = script(vec![files("Trips - File Explorer", &row(false)), files("Trips - File Explorer", &row(true)), files("Trips - File Explorer", &gone)]);
+        run(say, Limits::default(), &mut d, &mut Says(vec!["click 2 \"notes\" -> on 2", "key delete -> change", "done"]), &mut Yes).end
+    };
+    let good = end(&["notes", "letter"], "delete notes.txt in file explorer");
+    assert!(matches!(good, End::Done(_)), "{good:?}");
+    // notes.txt and notes.docx look the same then: the owner has to say which.
+    let two = end(&["notes", "notes"], "delete notes.txt in file explorer");
+    assert!(!matches!(two, End::Done(_)), "{two:?}");
+}
+
+#[test]
+fn a_saved_file_is_known_by_a_title_without_its_ending() {
+    let end = |title: &str| {
+        let window = |id: u64, title: &str| {
+            let mut v = view(title, vec![control(id * 10, Role::Edit, "File name:", "list.txt"), control(id * 10 + 1, Role::Button, "Save", "")], &[]);
+            v.window.id = id;
+            v
+        };
+        let mut d = script(vec![window(2, "Save As"), window(1, title)]);
+        run("save it as list.txt", Limits::default(), &mut d, &mut Says(vec!["click 2 \"Save\" -> change", "done"]), &mut Yes).end
+    };
+    let good = end("list - Notepad");
+    assert!(matches!(good, End::Done(_)), "{good:?}");
+    for title in ["list.docx - Word", "Untitled - Notepad", "listing - Notepad"] {
+        let bad = end(title);
+        assert!(!matches!(bad, End::Done(_)), "{title}: {bad:?}");
+    }
+}
+
+#[test]
+fn a_folder_is_opened_from_the_folder_that_is_there() {
+    let here = |app: &str| Window { id: 1, pid: 1, app: app.into(), title: "Holidays".into() };
+    let f = Finish::read("open the folder Trips in file explorer");
+    assert!(f.starts_in(&here("File Explorer")));
+    assert!(!f.starts_in(&here("Notepad")));
+    assert!(!f.starts_in(&here("Desktop")));
+}
+
+#[test]
+fn of_two_programs_the_last_one_may_be_in_front() {
+    let window = |id: u64, app: &str| {
+        let mut v = view(app, vec![control(id, Role::Button, "File", ""), control(id + 50, Role::Button, "Edit", "")], &[]);
+        v.window = Window { id, pid: id as u32, app: app.into(), title: app.into() };
+        v
+    };
+    let end = |say: &str, second: &str| {
+        let mut d = script(vec![window(9, "Mail"), window(1, "Notepad"), window(2, second)]);
+        run(say, Limits::default(), &mut d, &mut Says(vec!["open \"Notepad\" -> window \"Notepad\"", "open \"Calculator\" -> change", "done"]), &mut Yes).end
+    };
+    let good = end("open notepad and calculator", "Calculator");
+    assert!(matches!(good, End::Done(_)), "{good:?}");
+    let bad = end("open notepad and calculator", "Paint");
+    assert!(!matches!(bad, End::Done(_)), "{bad:?}");
+}
+
+#[test]
+fn next_does_not_send_what_stands_on_the_page() {
+    // "Next" in a shop needs a yes. The town is overwritten after it, and that must be noticed.
+    let page = |city: &str, company: &str, more: &str| {
+        view("Checkout", vec![control(72, Role::Edit, "City", city), control(80, Role::Button, "Next", ""), control(73, Role::Edit, "Company", company), control(81, Role::Button, more, "")], &[])
+    };
+    let end = |city: &'static str| {
+        let answers = vec!["type 1 \"Oslo\" -> value 1 \"Oslo\"", "click 2 \"Next\" -> change", if city == "Rome" { "type 1 \"Rome\" -> change" } else { "click 4 \"Help\" -> change" }, "type 3 \"Acme\" -> change", "done"];
+        let mut d = script(vec![page("", "", "Help"), page("Oslo", "", "Help"), page("Oslo", "", "Help"), page(city, "", "Help"), page(city, "Acme", "Help")]);
+        d.views[2].texts = vec!["Step 2".into()];
+        run("set city to Oslo and company to Acme", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end
+    };
+    let good = end("Oslo");
+    assert!(matches!(good, End::Done(_)), "{good:?}");
+    let bad = end("Rome");
+    assert!(!matches!(bad, End::Done(_)), "{bad:?}");
+}
+
+#[test]
+fn the_other_box_of_the_same_name_is_not_overlooked() {
+    let form = |one: &str, two: &str| view("Registration", vec![control(71, Role::Edit, "City", one), control(72, Role::Edit, "City", two), control(73, Role::Edit, "Company", "Acme")], &[]);
+    let answers = vec!["type 1 \"Oslo\" -> value 1 \"Oslo\"", "type 2 \"Acme\" -> value 2 \"Acme\"", "done"];
+    let mut d = script(vec![form("", ""), form("Oslo", ""), form("Oslo", "Acme")]);
+    let end = run("set city to Oslo and company to Acme", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end;
+    assert!(!matches!(end, End::Done(_)), "{end:?}");
+}
+
+#[test]
+fn a_row_is_added_once() {
+    let list = |text: &str, rows: &[&str]| {
+        let mut v = view("Tasks", vec![control(1, Role::Edit, "Add a task", text), control(2, Role::Button, "Add", "")], &[]);
+        v.controls.extend(rows.iter().enumerate().map(|(i, r)| control(10 + i as u64, Role::Item, r, "")));
+        v
+    };
+    let mut d = script(vec![list("", &["Pay rent"]), list("Buy milk", &["Pay rent"]), list("", &["Pay rent", "Buy milk"])]);
+    let answers = vec!["type 1 \"Buy milk\" -> value 1 \"Buy milk\"", "click 2 \"Add\" -> change", "type 1 \"Buy milk\" -> value 1 \"Buy milk\""];
+    let _ = run("add \"Buy milk\" to tasks and open slack", Limits::default(), &mut d, &mut Says(answers), &mut Yes);
+    assert_eq!(d.acts.len(), 2, "{:?}", d.acts);
+}
+
+#[test]
+fn a_page_address_is_not_read_aloud() {
+    let v = view("My files", vec![control(1, Role::Edit, "Address and search bar", "example.com/a?b=1"), control(2, Role::Edit, "To", "Ann")], &[]);
+    let q = Question::about(Risk::Send, "press \"Send\"".into(), &v, &[]);
+    assert!(!q.spoken().contains("example.com") && q.spoken().contains("To: Ann"), "{}", q.spoken());
+    assert_eq!(q.details.len(), 2, "but the question still shows it");
+}

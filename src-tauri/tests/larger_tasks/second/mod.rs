@@ -21,7 +21,12 @@ fn low(t: &str) -> String {
     t.replace('\r', "").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 fn same(a: &str, b: &str) -> bool {
-    // A sheet shows 950.90 as 950.9.
+    // A sheet shows 1,204.50 as 1,204.5 or the other way round.
+    let cents = |s: &str| (s.contains('.') && s.chars().all(|c| c.is_ascii_digit() || ".,".contains(c))).then(|| s.trim_end_matches('0').to_string());
+    if cents(a).is_some() && cents(a) == cents(b) {
+        return true;
+    }
+    // A sheet shows 950.90 as 950.9 as well.
     if let (Ok(x), Ok(y)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
         return (x - y).abs() < 1e-9;
     }

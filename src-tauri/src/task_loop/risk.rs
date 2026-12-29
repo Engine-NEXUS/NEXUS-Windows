@@ -280,7 +280,9 @@ impl Question {
 
     pub fn spoken(&self) -> String {
         let mut s = format!("Shall I {} in {}?", self.step, self.window);
-        for (label, value) in self.details.iter().take(3) {
+        // Where a page lies is on the screen; read aloud it is only noise.
+        let address = |label: &str| ["address and search bar", "address bar", "search or enter address"].contains(&label.to_lowercase().as_str());
+        for (label, value) in self.details.iter().filter(|(l, _)| !address(l)).take(3) {
             let short: String = value.chars().take(60).collect();
             s.push_str(&format!(" {label}: {short}."));
         }

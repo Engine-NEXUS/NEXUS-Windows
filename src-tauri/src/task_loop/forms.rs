@@ -133,7 +133,7 @@ fn one(t: &mut Vec<Token>, i: usize) {
                 _ => true,
             };
             if !deed {
-                return;
+                break;
             }
             swap(t, i, i + words.len(), stands);
             if t.get(i).is_none_or(|x| x.quoted) {
@@ -159,9 +159,18 @@ fn one(t: &mut Vec<Token>, i: usize) {
     }
     match t[i].low.as_str() {
         // "grab the total off the receipt"
-        "take" => {
+        "take" | "copy" => {
             if let Some(k) = find(t, &["off"]).filter(|&k| k > i + 1 && k + 1 < stop) {
                 swap(t, k, k + 1, &["from"]);
+            }
+        }
+        // "bring the total from the invoice over to B4"
+        "bring" => {
+            if let Some(k) = find(t, &["over"]).filter(|&k| t.get(k + 1).is_some_and(Token::is_to)) {
+                swap(t, k, k + 1, &[]);
+            }
+            if find(t, &["from"]).is_some_and(|k| (k + 1..stop.min(t.len())).any(|n| t[n].is_to() && t.get(n + 1).is_some_and(|x| cell(&x.low)))) {
+                swap(t, i, i + 1, &["copy"]);
             }
         }
         "what's" | "what" if t.get(stop).is_some() => {
@@ -210,6 +219,24 @@ fn one(t: &mut Vec<Token>, i: usize) {
                     t.splice(at..at, place);
                     t[stop - (to - i - 1) - 1].pause |= pause;
                 }
+            }
+        }
+// "move notes.txt to the recycle bin"
+        "move" | "put" | "send" if !t[i].is(&["send"]) || t[i + 1..stop].iter().any(|x| x.is(&["bin", "trash", "rubbish"])) => {
+            if let Some(k) = find(t, &["to", "in", "into"]).filter(|&k| k > i + 1) {
+                let rest: Vec<&str> = t[k + 1..stop].iter().filter(|x| !article(x) && !x.quoted).map(|x| x.low.as_str()).collect();
+                if matches!(rest.as_slice(), ["recycle", "bin"] | ["bin"] | ["trash"] | ["rubbish"] | ["recycling", "bin"]) {
+                    swap(t, k, stop, &[]);
+                    if let Some(last) = t.get_mut(k - 1) {
+                        last.pause = true;
+                    }
+                    swap(t, i, i + 1, &["delete"]);
+                    return;
+                }
+            }
+            // "put dark mode on"
+            if t[i].is(&["put"]) && stop > i + 2 && t[stop - 1].is(&["on", "off"]) && !t[i + 1..stop].iter().any(|x| x.quoted) {
+                swap(t, i, i + 1, &["turn"]);
             }
         }
         "message" | "tell" | "email" | "send" => {
@@ -265,28 +292,17 @@ fn one(t: &mut Vec<Token>, i: usize) {
                 swap(t, i, i + 2, &["message"]);
             }
         }
-        // "move notes.txt to the recycle bin"
-        "move" | "put" => {
-            if let Some(k) = find(t, &["to", "in", "into"]).filter(|&k| k > i + 1) {
-                let rest: Vec<&str> = t[k + 1..stop].iter().filter(|x| !article(x) && !x.quoted).map(|x| x.low.as_str()).collect();
-                if matches!(rest.as_slice(), ["recycle", "bin"] | ["bin"] | ["trash"] | ["rubbish"] | ["recycling", "bin"]) {
-                    swap(t, k, stop, &[]);
-                    if let Some(last) = t.get_mut(k - 1) {
-                        last.pause = true;
-                    }
-                    swap(t, i, i + 1, &["delete"]);
-                    return;
-                }
-            }
-            // "put dark mode on"
-            if t[i].is(&["put"]) && stop > i + 2 && t[stop - 1].is(&["on", "off"]) && !t[i + 1..stop].iter().any(|x| x.quoted) {
-                swap(t, i, i + 1, &["turn"]);
-            }
-        }
         // "mark buy milk done", "cross buy milk off"
         "mark" if find(t, &["as"]).is_none() => {
             if let Some(k) = find(t, DONE).filter(|&k| k > i + 1 && (k + 1 == stop || t[k + 1].is(&["in", "on"]))) {
                 t.insert(k, Token::word("as"));
+            }
+        }
+        // "check the total on the invoice and enter it in B4"
+        "check" if find(t, &["on", "in"]).is_some_and(|k| k > i + 1 && k + 1 < stop) && (stop..t.len()).find(|&n| !t[n].is(LINKS)).is_some_and(|n| t[n].is(PICKS_UP) && t.get(n + 1).is_some_and(|x| x.is(&["it", "that"]))) => {
+            if let Some(k) = find(t, &["on", "in"]) {
+                swap(t, k, k + 1, &["from"]);
+                swap(t, i, i + 1, &["take"]);
             }
         }
         "cross" | "tick" | "check" => {
@@ -378,6 +394,11 @@ fn to_somebody(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
     }
     if !t[i].is(&["send", "email", "write", "message"]) {
         return false;
+    }
+    // "write "lunch is ready" to Anna in Slack"
+    if t[i].is(&["write"]) && t.get(i + 1).is_some_and(|x| x.quoted) && t.get(i + 2).is_some_and(Token::is_to) && (i + 4..stop).any(|k| t[k].is(CHATS) && t[k - 1].is(&["in", "on"])) {
+        swap(t, i, i + 1, &["send"]);
+        return true;
     }
     // "a Slack message to Anna", "a WhatsApp to Anna": where it goes comes before what it says.
     if let Some(k) = (i + 1..stop.min(i + 5)).find(|&k| article(&t[k]) && t.get(k + 1).is_some_and(|x| x.is(CHATS))) {
@@ -538,13 +559,25 @@ fn other(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
         t.insert(i, Token::word("turn"));
         return true;
     }
+    // "buy milk is done, tick it in Todoist"
+    if let Some(k) = first(t, &["is"]).filter(|&k| k > i + 1 && k + 2 == stop && t[k + 1].is(DONE)) {
+        let next = (stop..t.len()).find(|&n| !t[n].is(LINKS)).filter(|&n| t[n].is(&["tick", "check", "mark"]) && t.get(n + 1).is_some_and(|x| x.is(&["it"])));
+        if let Some(n) = next {
+            let to = n + 2 + usize::from(t.get(n + 2).is_some_and(|x| x.is(&["off"])));
+            t[k + 1].pause = false;
+            swap(t, stop, to, &[]);
+            swap(t, k, k + 1, &["as"]);
+            t.insert(i, Token::word("mark"));
+            return true;
+        }
+    }
     let on_off = |x: &Token| x.is(&["on", "off"]);
     match t[i].low.as_str() {
         // "set Bluetooth on"
         "set" if first(t, &["to", "as"]).is_none() && stop > i + 2 && on_off(&t[stop - 1]) => swap(t, i, i + 1, &["turn"]),
         // "change B4 in the budget to 12"
-        "set" | "change" => {
-            let (Some(p), Some(to)) = (first(t, &["in", "of"]), first(t, &["to"])) else { return false };
+        "set" | "change" | "fill" => {
+            let (Some(p), Some(to)) = (first(t, &["in", "of"]), first(t, if t[i].is(&["fill"]) { &["with"] } else { &["to"] })) else { return false };
             if p <= i + 1 || p + 1 >= to || to + 1 >= stop || t[i + 1..stop].iter().filter(|x| x.is_to()).count() > 1 || !cell(&t[p - 1].low) {
                 return false;
             }
@@ -657,6 +690,22 @@ fn small(t: &mut Vec<Token>, i: usize) {
     }
     if here(t, i, &["save"]) && (here(t, i + 1, &["your", "my"]) && here(t, i + 2, &["work"])) {
         swap(t, i, i + 3, &["save"]);
+        return;
+    }
+    // "write the following in Notepad: buy milk"
+    if here(t, i, &["write", "type", "enter"]) && here(t, i + 1, &["the"]) && here(t, i + 2, &["following"]) {
+        let stop = end(t, i);
+        if let Some(c) = (i + 2..stop).find(|&c| t[c].colon && c + 1 < stop) {
+            let pause = std::mem::take(&mut t[stop - 1].pause);
+            let mut place: Vec<Token> = t.drain(i + 1..=c).skip(2).collect();
+            if let Some(last) = place.last_mut() {
+                (last.pause, last.colon) = (pause, false);
+            } else {
+                t[stop - 3 - 1].pause = pause;
+            }
+            let at = stop - (c - i);
+            t.splice(at..at, place);
+        }
         return;
     }
     // "press Ctrl S"

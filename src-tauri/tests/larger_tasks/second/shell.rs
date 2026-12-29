@@ -97,6 +97,11 @@ pub(crate) fn field(role: Role, name: &str, value: &str) -> El {
 pub(crate) fn switch(name: &str, on: bool) -> El {
     El { on: Some(on), first: (None, Some(on)), kept: (None, Some(on)), ..El::new(Role::Check, name) }
 }
+/// The name of a file without its ending.
+pub(crate) fn bare(file: &str) -> String {
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_string()
+}
+
 pub(crate) fn line(name: &str) -> El {
     El { on: Some(false), ..El::new(Role::Item, name) }
 }
@@ -127,6 +132,8 @@ pub(crate) struct Program {
     pub screens: Vec<Screen>,
     pub files: Vec<String>,
     pub stranger: bool,
+    /// Windows hides the endings of files: "list - Notepad" for list.txt.
+    pub bare: bool,
     pub missing: bool,
     /// A window that says nothing but its name comes first.
     pub splash_ms: u64,
@@ -573,6 +580,7 @@ impl Shell {
         let s = &p.screens[w.screen];
         let busy = self.now() < w.ready_at;
         let doc = s.doc.clone().unwrap_or_else(|| "Untitled".into());
+        let doc = if p.bare { bare(&doc) } else { doc };
         let title = s.title.replace("{doc}", &doc).replace("{star}", if s.dirty { "*" } else { "" });
         let end = if s.fold == 0 { s.els.len() } else { (s.from + s.fold).min(s.els.len()) };
         let shown = if busy { &[][..] } else { &s.els[s.from.min(end)..end] };
@@ -768,6 +776,9 @@ impl Desktop for Shell {
                 // In the search box of a chat it looks for people and sends nothing.
                 let searching = self.screen(w).els.iter().any(|e| Some(e.id) == cursor && e.key() == "Search");
                 let does = does.filter(|d| !(key == "enter" && searching && d.iter().any(|f| matches!(f, Fx::Deed(..)))));
+                // In a box, Delete takes away a letter and no file.
+                let writing = self.screen(w).els.iter().any(|e| Some(e.id) == cursor && e.role.takes_text());
+                let does = does.filter(|_| !(key == "delete" && writing));
                 if let Some(does) = does {
                     self.start(w, self.cursor, does, yes);
                     return Ok(());
