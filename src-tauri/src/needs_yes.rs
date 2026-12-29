@@ -26,6 +26,8 @@ pub(crate) enum Cost {
     Send,
     Move,
     Agree,
+    /// Ends a program, the session or the computer.
+    End,
 }
 
 impl Cost {
@@ -47,6 +49,7 @@ impl Cost {
             Cost::Send => "sends or shares something",
             Cost::Move => "replaces something",
             Cost::Agree => "installs or allows something",
+            Cost::End => "ends what is open and can lose unsaved work",
         }
     }
 }
@@ -118,6 +121,14 @@ pub(crate) enum Press {
     Leave { name: String },
 }
 
+/// "Restart now", "End task": nothing in the lists of words, because the words alone are harmless ("Restart apps").
+fn ends(name: &str) -> bool {
+    static ENDS: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)^(?:(?:update and )?(?:restart|reboot|shut ?down)(?: (?:now|windows|(?:this |your |the )?(?:pc|computer|device)))?|(?:sign|log) ?(?:out|off)(?: .{1,30})?|end (?:task|process(?: tree)?)|force (?:quit|stop|close)(?: .{1,30})?|power off|turn off (?:this |your |the )?(?:pc|computer|device)|hibernate)$").expect("tested")
+    });
+    ENDS.is_match(name.trim().trim_end_matches(['.', '…', '!']).trim()).unwrap_or(true)
+}
+
 /// May NEXUS press this? `own` = what was asked for and what the control itself is called; `around` = the names of
 /// whatever it sits in, which only the older list reads (a window title says little about one button).
 pub(crate) fn press(own: &[&str], around: &[String]) -> Press {
@@ -134,6 +145,7 @@ pub(crate) fn press(own: &[&str], around: &[String]) -> Press {
             // renaming and moving can be undone; writing over a file cannot
             Some(Cost::Move) if !lower.contains("overwrite") && !lower.contains("replace the file") => {}
             Some(cost) if ask == Press::Go => ask = Press::Ask { name: n.to_string(), cost },
+            None if ask == Press::Go && ends(n) => ask = Press::Ask { name: n.to_string(), cost: Cost::End },
             _ => {}
         }
     }

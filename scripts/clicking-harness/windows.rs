@@ -906,4 +906,8 @@ fn main() {
             std::fs::write(f, out).expect("faults");
         }
     }
+    // for the checks: fail when it got worse
+    if let Some(least) = get("--least").and_then(|v| v.parse::<f64>().ok()) {
+        if (ok as f64) * 100.0 < least * all.cases as f64 { std::process::exit(1) }
+    }
 }

@@ -69,6 +69,14 @@ pub(crate) fn gate(act: &Act, r: &Reading, hit: Hit, place: Option<&str>) -> Pre
     if matches!(c.role, Role::Item | Role::Row | Role::Cell) && c.name.split(' ').count() > 6 {
         return Press::Go;
     }
+    // a page of posts or payments is only opened
+    if matches!(c.name.trim().to_lowercase().as_str(), "posts" | "payments" | "transfers" | "submissions" | "purchases") {
+        return Press::Go;
+    }
+    // on a calculator "clear" wipes a number
+    if c.name.to_lowercase().contains("clear") && ["Equals", "Plus"].iter().all(|n| r.controls.iter().any(|c| c.name == *n)) {
+        return Press::Go;
+    }
     let mut own: Vec<&str> = vec![c.name.as_str()];
     own.extend(c.also.iter().map(String::as_str).filter(|a| a.split(' ').count() <= 6));
     let verdict = crate::needs_yes::press(&own, &[]);

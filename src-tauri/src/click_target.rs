@@ -1401,14 +1401,17 @@ pub fn parse(text: &str) -> Option<Request> {
     }
     for verb in ["press on ", "press ", "hit ", "push ", "select ", "choose ", "pick ", "open ", "activate ", "use "] {
         if let Some(rest) = t.strip_prefix(verb) {
+            // "press the enter key" and "press the gas" are for others
+            static KEYS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:the )?(?:(?:left |right )?(?:enter|return|escape|esc|space|space ?bar|tab|shift|control|ctrl|alt|caps lock|backspace|insert|windows|win|arrow|up|down|(?:up|down|left|right) arrow|page up|page down|print screen|f\d+|function|volume|volume up|volume down|mute|media)(?: keys?)?|gas|brakes?|matter|issue|point|attack|advantage|charges)$").expect("keys"));
+            if verb.starts_with("press") && KEYS.is_match(rest) {
+                return None;
+            }
             // "press enter" is a key, "open settings" a program: these verbs count only with the word for a control
             let nth = nth_in_front(article(rest)).is_some_and(|(_, rest)| !rest.is_empty()) && !matches!(verb, "open " | "press " | "use " | "activate ");
             if sounds_like_control(rest, matches!(verb, "press on " | "press " | "hit " | "push " | "select ")) || nth || matches!(verb, "press on " | "hit " | "push ") && nth_in_front(article(rest)).is_some() {
                 return ask(Act::Press, rest);
             }
-            // "press the preview", but not "press the enter key" or "press the gas"
-            static KEYS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(?:keys?|enter|return|escape|esc|space(?: ?bar)?|tab|shift|control|ctrl|alt|caps lock|backspace|arrows?|windows|volume|mute|print screen|f\d+|(?:page )?(?:up|down)|gas|brakes?|pedal|matter|issue|point|attack|advantage|charges)$").expect("keys"));
-            if matches!(verb, "press " | "press on ") && rest.strip_prefix("the ").is_some_and(|r| r.split(' ').count() <= 5 && !KEYS.is_match(r)) {
+            if matches!(verb, "press " | "press on ") && rest.strip_prefix("the ").is_some_and(|r| r.split(' ').count() <= 5) {
                 return ask(Act::Press, rest);
             }
             return None;

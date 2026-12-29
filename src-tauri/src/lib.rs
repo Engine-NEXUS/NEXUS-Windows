@@ -300,6 +300,8 @@ pub(crate) mod hands;
 pub(crate) mod hands_desk;
 pub(crate) mod hands_run;
 #[cfg(test)]
+mod click_fixed;
+#[cfg(test)]
 mod click_wordings;
 #[cfg(target_os = "windows")]
 pub(crate) mod desktop_hands;
