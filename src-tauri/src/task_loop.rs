@@ -668,9 +668,25 @@ impl Run<'_> {
         self.step(act, expect, step.risky)?;
         if self.went {
             self.plan.finished(step.id);
-            return Ok(());
+            return self.stay_for_word();
         }
         self.give_up_plan("")
+    }
+
+    /// "Message sent" shows for a few seconds, and only here. A plan that goes on at once would never see it.
+    fn stay_for_word(&mut self) -> Flow {
+        let until = self.desktop.now_ms() + SETTLES_MS;
+        while !self.plan.is_empty() && self.finish.owed() && self.desktop.now_ms() < until {
+            self.desktop.pause(PLANNED_LOOK_MS);
+            self.halted()?;
+            let now = look(self.desktop)?;
+            self.finish.observe(&now);
+            if now.window.id != self.view.window.id {
+                self.left_at = now.window.id;
+            }
+            self.view = now;
+        }
+        Ok(())
     }
 
     fn give_up_plan(&mut self, why: &str) -> Flow {

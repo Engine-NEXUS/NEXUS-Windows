@@ -82,7 +82,10 @@ pub(crate) const POLITE: &[&str] = &["nexus", "please", "can", "could", "would",
 pub(crate) const LINKS: &[&str] = &["and", "then", "afterwards", "also", "next", "finally", "but"];
 
 pub(crate) fn strip(tokens: &[Token]) -> Vec<String> {
-    tokens.iter().flat_map(|t| words(if t.low == "wifi" { "wi-fi" } else { &t.text })).map(|w| w.strip_suffix("'s").map_or(w.clone(), String::from)).filter(|w| !FILLER.contains(&w.as_str())).collect()
+    let own = |t: &Token| words(if t.low == "wifi" { "wi-fi" } else { &t.text });
+    let plain = |w: String| w.strip_suffix("'s").map_or(w.clone(), String::from);
+    // A quoted name stays whole: "Fix the bike".
+    tokens.iter().flat_map(|t| own(t).into_iter().map(plain).filter(|w| t.quoted || !FILLER.contains(&w.as_str())).collect::<Vec<_>>()).collect()
 }
 
 /// The text these words stand for. A quoted text is meant exactly as it stands; words beside it that say something
@@ -574,7 +577,7 @@ pub(crate) fn read(request: &str) -> Reading {
             }
             break;
         }
-        let opened = n.checked_sub(1).and_then(|n| all.get(n)).is_some_and(|c| c[0].is(&["open", "launch", "start", "go", "switch", "show", "bring"]));
+        let opened = n.checked_sub(1).and_then(|n| all.get(n)).is_some_and(|c| c[0].is(&["open", "launch", "start", "go", "show", "bring"]) || (c[0].is(&["switch"]) && c.get(1).is_some_and(Token::is_to)));
         let next = all.get(n + 1).map_or("", |c| if c[0].quoted { "" } else { c[0].low.as_str() });
         let mut add = |c: Check| out.push((n, c));
         let on_off = position(body, &["on", "off"]);

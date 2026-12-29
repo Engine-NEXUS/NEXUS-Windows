@@ -1276,7 +1276,8 @@ impl Finish {
             if !content(&t.check) || !t.seen || t.window != Some(w) {
                 continue;
             }
-            if e.question.is_some_and(|q| q.risk != Risk::Delete) {
+            // A settings page that asks for a yes at "Apply" has kept it, and it can still be changed.
+            if e.question.is_some_and(|q| !matches!(q.risk, Risk::Delete | Risk::Other | Risk::Unknown)) {
                 t.kept = Kept::Sent;
             } else if keeps && t.kept == Kept::No {
                 t.kept = Kept::Saved;
@@ -1359,6 +1360,11 @@ impl Finish {
         self.tracks.iter().any(|t| {
             matches!(t.check, Check::Did { risk: Risk::Send, .. }) && !t.seen && t.waiting.as_ref().is_some_and(|p| p.window == window && !p.failed)
         })
+    }
+
+    /// A message, an order or the like went out, and the program has not said so yet.
+    pub(crate) fn owed(&self) -> bool {
+        self.tracks.iter().any(|t| matches!(t.check, Check::Did { .. }) && !t.seen && t.waiting.as_ref().is_some_and(|p| !p.failed))
     }
 
     /// This row was added a moment ago and does not show yet. A second time would make two of it.
