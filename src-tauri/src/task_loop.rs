@@ -29,6 +29,7 @@
 //! the request format.
 
 mod finish;
+mod forms;
 mod plan;
 mod prompt;
 mod reply;
@@ -840,6 +841,9 @@ impl Run<'_> {
             }
         }
         if let Act::Type { control, text } = &act {
+            if self.finish.adding(&self.view, text) {
+                return self.refuse("it was just added. Wait until it shows".into(), End::Unsure(what));
+            }
             if self.finish.already_typed(&self.view, *control, text) {
                 return self.refuse("that text is already there".into(), End::Repeating(what));
             }
@@ -991,7 +995,8 @@ impl Run<'_> {
                 self.note.clear();
                 // Enough to go on with a plan? A box that can no longer be read proves nothing, and neither does a
                 // window that came up while something was typed.
-                let stayed = self.view.window.id == before.window.id || !matches!(act, Act::Type { .. } | Act::Scroll { .. });
+                let into_box = matches!(&act, Act::Click { control, .. } if before.control(*control).is_some_and(|c| c.role.takes_text()));
+                let stayed = self.view.window.id == before.window.id || !(into_box || matches!(act, Act::Type { .. } | Act::Scroll { .. }));
                 self.left_at = self.view.window.id;
                 self.went = verdict == Outcome::AsExpected || (stayed && !matches!(expect, Expect::Value(..) | Expect::Switched(..)));
             }

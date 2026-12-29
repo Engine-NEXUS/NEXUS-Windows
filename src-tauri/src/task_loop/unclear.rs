@@ -5,7 +5,7 @@
 //! The answer is put where the piece was missing, so the finish line is read from the owner's words alone.
 
 use super::finish::{norm, words};
-use super::sentence::{clauses, letter, position, strip, tokens, Token, FILLER, POLITE};
+use super::sentence::{clauses, letter, position, strip, tokens, Token, FILLER, POLITE, VERBS};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Gap {
@@ -27,6 +27,8 @@ enum Kind {
     Switch,
     /// Boxes and what goes into them.
     Fields,
+    /// A condition or a time: shall it run now?
+    Now,
 }
 
 /// The owner changed their mind.
@@ -44,6 +46,7 @@ const LEAD: &[&str] = &[
     "it's", "it", "is", "the", "one", "called", "named", "i", "mean", "meant", "to", "please", "um", "uh", "that's", "my", "a", "an", "file", "for", "call", "as", "name", "save", "under", "app",
 ];
 
+const YES: &[&str] = &["yes", "yeah", "yep", "sure", "ok", "okay", "do it", "go ahead", "please do"];
 const NO_ANSWER: &[&str] = &["yes", "no", "ok", "okay", "sure", "yeah", "yep", "nope", "what", "i don't know", "never mind", "nevermind", "go ahead", "do it"];
 
 /// "It's the one called old.txt, please" → "old.txt". Capitals stay.
@@ -84,6 +87,8 @@ impl Gap {
                     _ => None,
                 }
             }
+            // Only a plain yes; then the condition is left out.
+            Kind::Now => (YES.iter().any(|y| words(&said).join(" ").starts_with(y))).then(String::new),
             Kind::Fields => Some(said.trim().to_string()).filter(|s| !s.is_empty()),
         }?;
         let kept = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -114,6 +119,21 @@ const KINDS: &[&str] = &["mail", "email", "message", "photo", "picture", "image"
 pub(crate) fn gap(request: &str) -> Option<Gap> {
     let all = clauses(tokens(request));
     let low = |t: &Token| if t.quoted { String::new() } else { t.low.clone() };
+    // "If it rains, message Anna", "every morning open Spotify": this runs now or not at all.
+    if let Some((first, rest)) = all.first().and_then(|c| c.split_first()) {
+        if first.is(&["if", "when", "whenever", "every", "unless", "once", "while", "tomorrow", "tonight", "later"]) {
+            let own = rest.iter().position(|t| t.is(VERBS)).map(|i| written(&rest[i..]));
+            let after: Vec<String> = own.into_iter().chain(all[1..].iter().map(|c| written(c))).collect();
+            if !after.is_empty() {
+                return Some(Gap {
+                    question: "I can only do this right now, not later or on a condition. Shall I do it now?".into(),
+                    before: String::new(),
+                    after: after.join(" and "),
+                    kind: Kind::Now,
+                });
+            }
+        }
+    }
     for (n, clause) in all.iter().enumerate() {
         let (mut verb, mut from) = (low(&clause[0]), 0);
         while from + 1 < clause.len() && POLITE.contains(&verb.as_str()) {
@@ -164,6 +184,7 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
                 let kind = strip(&body[..place]).pop().map_or("What".to_string(), |k| format!("Which {k}"));
                 return made(format!("{kind} should I {verb}?"), 0, place, "", "", Kind::Name);
             }
+            "write" if body.first().is_some_and(Token::is_to) && letter(body) => {}
             "write" | "type" | "enter" | "put" | "add" | "paste" if !body.iter().any(|t| t.quoted) => {
                 let what: Vec<String> = body[..place].iter().map(low).filter(|w| !["a", "an", "the", "some", "this", "new"].contains(&w.as_str())).collect();
                 let vague = match what.as_slice() {
@@ -185,7 +206,7 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
                     return made(format!("What should I set {what} to?"), end, end, "to", "", Kind::Text);
                 }
             }
-            "fill" if !has(&["with", "as"]) => {
+            "fill" if !has(&["with", "as"]) && !super::sentence::boxes_named(body) => {
                 return made("What should I fill in? Say the name of each box and what goes into it.".into(), 0, body.len(), "in", "", Kind::Fields);
             }
             "turn" | "switch" | "enable" | "disable" | "tick" | "untick" => {

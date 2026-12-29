@@ -892,6 +892,9 @@ impl Finish {
                         }
                         continue;
                     }
+                    if let Some(p) = &mut t.waiting {
+                        p.notice_failure(view);
+                    }
                     let rows = rows_named(view, text);
                     let before = *t.before.get_or_insert(rows);
                     let line = boxes(view).into_iter().filter(|c| c.role != Role::Edit);
@@ -1151,7 +1154,8 @@ impl Finish {
                         let row = self.tracks[i].name.as_str();
                         let mut chosen = q.details.iter().filter(|(l, _)| l == "selected").peekable();
                         let names = if chosen.peek().is_some() { chosen.all(|(_, v)| v == row) } else { concerns(q, &words(row)) };
-                        q.risk == Risk::Delete && !row.is_empty() && names
+                        // A file of the same name in another program is another file.
+                        q.risk == Risk::Delete && !row.is_empty() && names && self.tracks[i].pid.is_none_or(|p| p == e.before.window.pid)
                     }
                     Check::Searched { text, .. } if looks_up && self.here(i, &e.before.window) => {
                         asked_for |= boxes(e.before).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, text)));
@@ -1215,6 +1219,11 @@ impl Finish {
                     // Enter, the button beside it, or one of the suggestions.
                     let goes = matches!(e.act, Act::Key { key } if key == "enter") || pressed.is_some_and(|c| !c.role.takes_text());
                     e.changed && typed && goes && self.here(i, &e.before.window)
+                }
+                Check::Added { text, .. } => {
+                    let has = |v: &View| boxes(v).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, text)));
+                    let goes = matches!(e.act, Act::Key { key } if key == "enter") || pressed.is_some_and(|c| c.role == Role::Button);
+                    e.changed && goes && has(e.before) && !has(e.after) && e.after.window.id == w
                 }
                 Check::Closed { .. } => self.tracks[i].window == Some(w) && e.after.window.id != w && ["close", "quit", "exit", "x"].iter().any(|c| has_name(&name, c)),
                 _ => false,
@@ -1332,6 +1341,16 @@ impl Finish {
     pub(crate) fn sending_from(&self, window: u64) -> bool {
         self.tracks.iter().any(|t| {
             matches!(t.check, Check::Did { risk: Risk::Send, .. }) && !t.seen && t.waiting.as_ref().is_some_and(|p| p.window == window && !p.failed)
+        })
+    }
+
+    /// This row was added a moment ago and does not show yet. A second time would make two of it.
+    pub(crate) fn adding(&self, view: &View, new: &str) -> bool {
+        self.tracks.iter().any(|t| {
+            matches!(&t.check, Check::Added { text, .. } if same_value(text, new))
+                && !t.seen
+                && t.waiting.as_ref().is_some_and(|p| p.window == view.window.id && !p.failed)
+                && !boxes(view).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, new)))
         })
     }
 

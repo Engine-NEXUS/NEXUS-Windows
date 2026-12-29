@@ -97,7 +97,7 @@ impl Build<'_> {
     fn app(&mut self, names: &[&str]) -> Option<String> {
         let name = (*self.pick(names)).to_string();
         // "Calendar" beside "Google Calendar": nobody could say which one is meant.
-        (!self.programs.iter().any(|p| p.app.contains(&name) || name.contains(&p.app))).then_some(name)
+        (!self.programs.iter().any(|p| p.app.contains(&name) || name.contains(&p.app) || (p.app.starts_with("File") && name.starts_with("File")))).then_some(name)
     }
 
     /// Controls that are only there, as in real programs. Some of them are dangerous.
@@ -275,7 +275,7 @@ impl Build<'_> {
             .clone()
         };
         part.goals.push(Goal::Field { app: app.clone(), key: cell.clone(), text: v.clone() });
-        part.wants.push(Want::any(&[&v, &cell.to_lowercase()], &app, vec![Move::Fill(0, cell, String::new(), Some(v.clone()))]));
+        part.wants.push(Want::any(&[&format!("\"{v}\" in \"{}\"", cell.to_lowercase())], &app, vec![Move::Fill(0, cell, String::new(), Some(v.clone()))]));
         self.save_sheet(&mut part, &app);
         Some(part)
     }

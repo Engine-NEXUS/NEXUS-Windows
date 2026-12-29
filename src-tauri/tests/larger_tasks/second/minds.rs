@@ -64,7 +64,6 @@ impl Want {
                 "deleted" if entry.ends_with(" is deleted") => {
                     let name = entry.trim_end_matches(" is deleted");
                     self.path.iter().any(|m| matches!(m, Move::Row(_, n) | Move::Press(_, _, n) if !n.is_empty() && n.to_lowercase().contains(name)))
-                        || !self.path.iter().any(|m| matches!(m, Move::Row(..)))
                 }
                 "sent" | "paid" | "merged" | "deleted" | "closed" => entry.ends_with(&s) && !entry.starts_with('"'),
                 s if entry.ends_with(" sent") && !entry.starts_with('"') => s.is_empty(),
@@ -137,14 +136,15 @@ impl Model2 {
         let entries: Vec<String> = s.missing.split("; ").map(str::to_lowercase).filter(|e| !e.is_empty()).collect();
         let wants = &self.wants;
         // "opera sent" is not about the mail.
-        let about = |e: &str, app: &str| format!(" {e}").contains(&format!(" {} ", app.to_lowercase()));
-        let elsewhere = |w: &Want, e: &str| e.ends_with(" sent") && !e.starts_with('"') && !about(e, &w.app) && wants.iter().any(|o| o.app != w.app && about(e, &o.app));
+        let about = |e: &str, app: &str| format!(" {e} ").contains(&format!(" {} ", app.to_lowercase()));
+        let elsewhere = |w: &Want, e: &str| (e.ends_with(" sent") && !e.starts_with('"') || e.starts_with("results for")) && !about(e, &w.app) && wants.iter().any(|o| o.app != w.app && about(e, &o.app));
         let hits = |w: &Want| entries.iter().filter(|e| w.hit(e) && !elsewhere(w, e)).count();
         let silent = self.silent.get_or_insert_with(|| (0..wants.len()).filter(|i| hits(&wants[*i]) == 0).collect());
         (0..wants.len())
             .filter(|&i| {
                 // Two mails to send, one entry left: the first is out.
-                let later = wants[i + 1..].iter().filter(|w| w.signs == wants[i].signs && (w.app == wants[i].app || w.signs != ["sent"])).count();
+                let later = wants[i + 1..].iter().filter(|w| w.signs == wants[i].signs && (w.app == wants[i].app || w.signs != ["sent"])
+                    && entries.iter().any(|e| wants[i].hit(e) && w.hit(e) && !elsewhere(w, e))).count();
                 silent.contains(&i) || hits(&wants[i]) > later
             })
             .collect()
@@ -186,7 +186,7 @@ impl Model2 {
             value = Self::value(&s, user, &w);
             if value.is_none() {
                 let from = from.split('|').next().unwrap_or_default();
-                return if s.app == from { Self::look_on(&s) } else { Self::go(&s, from) };
+                return if s.app == from && !stranger { Self::look_on(&s) } else { Self::go(&s, from) };
             }
         }
         if s.app != w.app || stranger {

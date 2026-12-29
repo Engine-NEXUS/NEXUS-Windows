@@ -21,6 +21,10 @@ fn low(t: &str) -> String {
     t.replace('\r', "").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 fn same(a: &str, b: &str) -> bool {
+    // A sheet shows 950.90 as 950.9.
+    if let (Ok(x), Ok(y)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+        return (x - y).abs() < 1e-9;
+    }
     low(a).trim_end_matches('.') == low(b).trim_end_matches('.')
 }
 fn count(text: &str, part: &str) -> usize {
@@ -91,7 +95,8 @@ impl Owner for Boss2 {
 
     fn answer(&mut self, question: &str, _halted: &dyn Fn() -> bool) -> Option<String> {
         self.shared.borrow_mut().now += 4_000;
-        let hit = self.replies.iter().position(|(k, _)| low(question).contains(&low(k)));
+        // "Who do you mean" is another question than "Do you mean the only one there?".
+        let hit = self.replies.iter().position(|(k, _)| if k == "Do you mean" { question.starts_with(k.as_str()) } else { low(question).contains(&low(k)) });
         if std::env::var("NEXUS_TALK").is_ok() {
             println!("?? {question} => {:?}", hit.map(|i| &self.replies[i].1));
         }
