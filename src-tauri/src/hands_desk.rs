@@ -2,6 +2,7 @@
 //! a loop that looks every few milliseconds whether the owner wants it to stop. `Desk` is the desktop; on Windows it is
 //! `WindowsDesk` below.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -28,11 +29,28 @@ static CLOCK: Lazy<Instant> = Lazy::new(Instant::now);
 /// So often the owner's hand and a "stop" are looked at. A stop has 100 ms.
 const ROUND: Duration = Duration::from_millis(8);
 
+type Job = Box<dyn FnOnce() + Send>;
+/// One thread for each program: a program does one thing after another anyway, and what was read stays with its thread.
+#[derive(Default)]
+struct Threads(HashMap<String, mpsc::Sender<Job>>);
+impl Threads {
+    fn run(&mut self, program: &str, job: Job) {
+        let to = self.0.entry(program.to_lowercase()).or_insert_with(|| {
+            let (to, jobs) = mpsc::channel::<Job>();
+            // ends when the plan is over and `to` is gone
+            std::thread::spawn(move || jobs.into_iter().for_each(|job| job()));
+            to
+        });
+        let _ = to.send(job);
+    }
+}
+
 /// `stop`: why everything has to stop, if so. `draw`: the cursors after each change; must not wait for anything.
 pub fn carry_out(desk: Arc<dyn Desk>, mut hands: Hands, first: Event, stop: &dyn Fn() -> Option<String>, draw: &mut dyn FnMut(&Hands, &[Order])) -> End {
     let off = Arc::new(AtomicBool::new(false));
     let (tell, told) = mpsc::channel::<Event>();
     let now = || CLOCK.elapsed().as_millis() as u64;
+    let mut threads = Threads::default();
     let mut event = first;
     loop {
         if let Some(why) = stop() {
@@ -49,15 +67,17 @@ pub fn carry_out(desk: Arc<dyn Desk>, mut hands: Hands, first: Event, stop: &dyn
             match order {
                 Order::Look(all) => {
                     let steps: Vec<(usize, Step, bool)> = all.iter().map(|n| (*n, hands.step(*n).clone(), hands.is_turn(*n))).collect();
+                    let Some(program) = steps.first().map(|s| s.1.program.clone()) else { continue };
                     let (desk, tell) = (desk.clone(), tell.clone());
-                    std::thread::spawn(move || tell.send(Event::Found(desk.look(&steps))));
+                    threads.run(&program, Box::new(move || drop(tell.send(Event::Found(desk.look(&steps))))));
                 }
                 Order::Press { step, spot, front } => {
                     let (desk, tell, off, what) = (desk.clone(), tell.clone(), off.clone(), hands.step(step).clone());
-                    std::thread::spawn(move || {
+                    let program = what.program.clone();
+                    threads.run(&program, Box::new(move || {
                         let how = desk.press(&what, &spot, front, &|| off.load(Ordering::SeqCst));
-                        tell.send(Event::Pressed(step, how))
-                    });
+                        let _ = tell.send(Event::Pressed(step, how));
+                    }));
                 }
                 Order::Ask { question: q, .. } => question = Some(q),
                 Order::Ring { .. } | Order::Home(_) => {}
@@ -97,6 +117,12 @@ mod on_windows {
         pub ask: Box<dyn Fn(&Reading, Hit, &Act) -> Result<Option<String>, String> + Send + Sync>,
         /// While the real mouse or keyboard is used, moving it is not the owner's doing.
         pub own_input: Arc<AtomicBool>,
+    }
+
+    /// What a look read is good for the press right after it.
+    const FRESH: Duration = Duration::from_millis(120);
+    thread_local! {
+        static SEEN: std::cell::RefCell<Option<(Instant, Live, Reading)>> = const { std::cell::RefCell::new(None) };
     }
 
     fn see(w: &WindowIdentity, target: &str) -> Result<(Live, Reading), String> {
@@ -151,9 +177,10 @@ mod on_windows {
             let all = |f: Found| steps.iter().map(|(n, _, _)| (*n, f.clone())).collect::<Vec<_>>();
             let Some(w) = (self.window)(&first.program) else { return all(Found::Gone(format!("I don't see {} open", first.program))) };
             let colored = steps.iter().map(|(_, s, _)| s.target.as_str()).find(|t| names_a_color(t)).unwrap_or("");
+            let read_at = Instant::now();
             // a window that is just drawing itself may not answer; it is asked again
             let Ok((live, r)) = see(&w, colored) else { return all(Found::NotYet) };
-            steps
+            let found = steps
                 .iter()
                 .map(|(n, s, turn)| {
                     let q = Request { act: s.action.clone(), target: s.target.clone() };
@@ -177,7 +204,9 @@ mod on_windows {
                     };
                     (*n, found)
                 })
-                .collect()
+                .collect();
+            SEEN.with(|s| *s.borrow_mut() = Some((read_at, live, r)));
+            found
         }
 
         fn press(&self, step: &Step, spot: &Spot, front: bool, stop: &dyn Fn() -> bool) -> Pressed {
@@ -197,8 +226,15 @@ mod on_windows {
             if stop() {
                 return Pressed::Stopped;
             }
-            let Ok(live) = read_window(w, false) else { return Pressed::Moved };
-            let r = live.reading();
+            let seen_now = SEEN.with(|s| s.borrow_mut().take()).filter(|(at, live, _)| !front && at.elapsed() < FRESH && live.is_of(w));
+            let (live, r) = match seen_now {
+                Some((_, live, r)) => (live, r),
+                None => {
+                    let Ok(live) = read_window(w, false) else { return Pressed::Moved };
+                    let r = live.reading();
+                    (live, r)
+                }
+            };
             // the same control at the same place, or nothing
             let near = |a: &crate::control_tree::Area| (a.x - spot.area.x).abs() <= 3 && (a.y - spot.area.y).abs() <= 3;
             let hit = r.controls.iter().position(|c| c.in_view && c.enabled && c.name == spot.name && near(&c.area)).map(Hit::Control);

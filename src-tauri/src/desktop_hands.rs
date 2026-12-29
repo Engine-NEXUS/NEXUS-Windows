@@ -223,6 +223,10 @@ impl Live {
         }
     }
 
+    pub fn is_of(&self, window: &WindowIdentity) -> bool {
+        self.window == *window
+    }
+
     pub fn reading(&self) -> Reading {
         crate::control_tree::read(&self.raw, self.area)
     }
