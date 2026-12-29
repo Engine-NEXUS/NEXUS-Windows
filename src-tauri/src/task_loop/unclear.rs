@@ -44,6 +44,8 @@ const LEAD: &[&str] = &[
     "it's", "it", "is", "the", "one", "called", "named", "i", "mean", "meant", "to", "please", "um", "uh", "that's", "my", "a", "an", "file", "for", "call", "as", "name", "save", "under", "app",
 ];
 
+const NO_ANSWER: &[&str] = &["yes", "no", "ok", "okay", "sure", "yeah", "yep", "nope", "what", "i don't know", "never mind", "nevermind", "go ahead", "do it"];
+
 /// "It's the one called old.txt, please" → "old.txt". Capitals stay.
 pub(crate) fn bare(said: &str) -> String {
     let mut parts: Vec<&str> = said.split_whitespace().collect();
@@ -60,6 +62,11 @@ impl Gap {
     /// The sentence with the answer in it. `None`: the answer does not say it.
     pub(crate) fn fill(&self, said: &str) -> Option<String> {
         let said = super::prompt::clean(said, 300);
+        // "Yes" is no name.
+        let plain = norm(&said);
+        if matches!(self.kind, Kind::Name | Kind::Person | Kind::Fields) && NO_ANSWER.contains(&plain.trim_matches(['.', '!', ',', ' '])) {
+            return None;
+        }
         let quoted = |s: String| (!s.is_empty()).then(|| format!("\"{}\"", s.replace('"', "'")));
         let piece = match self.kind {
             // "What should I set B2 to?" "To 12."
@@ -209,8 +216,8 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
             "send" | "email" | "message" => {
                 if let Some(i) = body.iter().position(|t| PEOPLE.contains(&low(t).as_str())) {
                     let points = low(&body[i]) == "them" && i == 0 && named_before && verb == "send";
-                    let known = named_before && all[..n].iter().any(|c| ["find", "search", "send", "email", "message"].contains(&low(&c[0]).as_str()));
-                    if !points && !known {
+                    // Also when somebody was named before: one question is better than a message to the wrong person.
+                    if !points {
                         return made(format!("Who do you mean by \"{}\"?", body[i].low), i, i + 1, "", "", Kind::Person);
                     }
                 }

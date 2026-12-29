@@ -218,6 +218,9 @@ impl Build<'_> {
     fn sheet_program(&mut self) -> Option<(String, String)> {
         let app = self.app(&["Excel", "LibreOffice Calc", "Google Sheets", "WPS Spreadsheets", "Numbers"])?;
         let doc = (*self.pick(&["budget.xlsx", "expenses.xlsx", "inventory.xlsx", "hours.xlsx", "prices.xlsx"])).to_string();
+        if self.programs.iter().any(|p| p.files.contains(&doc)) {
+            return None;
+        }
         let mut els: Vec<El> = Vec::new();
         let rows = 4 + self.rng.below(12);
         for r in 1..=rows {
@@ -339,7 +342,7 @@ impl Build<'_> {
                 signs: vec![format!("the {what}")],
                 app: app.clone(),
                 path: vec![Move::Fill(0, cell.into(), String::new(), None)],
-                carry: Some((from_app.clone(), what.to_string())),
+                carry: Some((format!("{from_app}|{thing}"), what.to_string())),
             });
         };
         if several {

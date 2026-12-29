@@ -320,7 +320,15 @@ fn step(head: Step1, only: bool, shown: &[u64], view: &View) -> Result<Step, Str
         if only || !line.rest.trim_start_matches(' ').starts_with('"') {
             return Ok(None);
         }
-        let name = line.quoted_loose(MOST_NAME)?;
+        // `"" at "First name"`: a box without a name of its own.
+        let unnamed = line.rest.trim_start_matches(' ').strip_prefix("\"\" at ");
+        let name = match unnamed {
+            Some(rest) => {
+                line.rest = rest;
+                return Ok(Some(Target { name: String::new(), near: line.quoted_loose(MOST_NAME)?, seen: None }));
+            }
+            None => line.quoted_loose(MOST_NAME)?,
+        };
         let near = if line.next_is("at") { line.quoted_loose(MOST_NAME)? } else { String::new() };
         Ok(Some(Target { name, near, seen: None }))
     };

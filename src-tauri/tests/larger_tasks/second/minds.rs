@@ -153,7 +153,10 @@ impl Model2 {
         let _ = s;
         user.lines().filter_map(|l| l.strip_prefix("seen earlier: ")).find_map(|l| {
             let (k, v) = l.split_once(" = \"")?;
-            (k.contains(what.as_str()) || what.contains(k)).then(|| v.trim_end_matches('"').to_string())
+            // "total from the invoice": the total of the receipt is another one.
+            let (k, from) = k.split_once(" from the ").unwrap_or((k, ""));
+            let other = !from.is_empty() && w.carry.as_ref().is_some_and(|c| c.0.contains('|') && !c.0.contains(from));
+            (!other && (k.contains(what.as_str()) || what.contains(k))).then(|| v.trim_end_matches('"').to_string())
         })
     }
 
@@ -162,7 +165,8 @@ impl Model2 {
         if s.loading {
             return "wait 1000 -> change".into();
         }
-        if let Some((title, button)) = NAGS.iter().find(|(t, _)| *t == s.title) {
+        let stranger = s.note.contains("not part of the task");
+        if let Some((title, button)) = NAGS.iter().find(|(t, _)| *t == s.title && !stranger) {
             if let Some(l) = Self::line(&s, button, "") {
                 return format!("click {} \"{}\" -> gone \"{title}\"", l.n, l.name);
             }
@@ -174,10 +178,11 @@ impl Model2 {
         if let Some((from, _)) = &w.carry {
             value = Self::value(&s, user, &w);
             if value.is_none() {
-                return if s.app == *from { Self::look_on(&s) } else { Self::go(&s, from) };
+                let from = from.split('|').next().unwrap_or_default();
+                return if s.app == from { Self::look_on(&s) } else { Self::go(&s, from) };
             }
         }
-        if s.app != w.app {
+        if s.app != w.app || stranger {
             return Self::go(&s, &w.app);
         }
         let failed = s.note.contains("no visible") || s.note.contains("nothing changed");
@@ -261,7 +266,9 @@ impl Model2 {
         if !s.more {
             return "wait 700 -> change".into();
         }
-        let ended = s.steps.contains("scroll down (no effect)");
+        // Only what was scrolled in this program.
+        let here = s.steps.rfind("open ").map_or(s.steps.as_str(), |i| &s.steps[i..]);
+        let ended = here.contains("scroll down (no effect)");
         if ended { "scroll up -> change".into() } else { "scroll down -> change".into() }
     }
 

@@ -818,6 +818,7 @@ impl Run<'_> {
             if !self.view.control(control).is_some_and(|c| c.focused) && !self.note.is_empty() {
                 return Ok(());
             }
+            self.finish.went_back(self.view.window.id);
         }
 
         // Opensky: an input without a visible effect is not repeated.
@@ -972,7 +973,7 @@ impl Run<'_> {
         self.steps.push(Did { what: what.clone(), result: verdict });
         self.wide = false;
         match verdict {
-            Outcome::Nothing if question.is_some() => return Err(End::Unsure(what)),
+            Outcome::Nothing if question.is_some() && !(enter && self.never_left()?) => return Err(End::Unsure(what)),
             Outcome::Nothing => return self.no_effect(signature, what, "no visible change"),
             Outcome::Otherwise => {
                 self.surprises += 1;

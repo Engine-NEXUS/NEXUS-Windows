@@ -464,6 +464,9 @@ pub(crate) fn read(request: &str) -> Reading {
         // "open up", "note down", "check off"
         let particle = body.first().filter(|t| t.is(&["up", "down", "off", "out"])).map(|t| t.low.clone()).unwrap_or_default();
         let before = out.len();
+        // "Open Outlook and email Ann saying …": the program is said. After other errands a new one may follow.
+        let home: Vec<String> = out.iter().rev().map(|(_, c)| c.place()).find(|p| !p.is_empty()).unwrap_or_default().to_vec();
+        let opened = n.checked_sub(1).and_then(|n| all.get(n)).is_some_and(|c| c[0].is(&["open", "launch", "start", "go", "switch", "show", "bring"]));
         let next = all.get(n + 1).map_or("", |c| if c[0].quoted { "" } else { c[0].low.as_str() });
         let mut add = |c: Check| out.push((n, c));
         let on_off = position(body, &["on", "off"]);
@@ -548,14 +551,14 @@ pub(crate) fn read(request: &str) -> Reading {
             }
             // "write an email to …", "draft a mail to …", "write to Ann that …"
             "write" | "draft" | "prepare" | "compose" | "create" | "make" if letter(body) => {
-                if let Some((contents, about, place)) = mail(body, !last_place.is_empty()) {
+                if let Some((contents, about, place)) = mail(body, opened) {
                     let empty = contents.is_empty();
                     for c in contents {
                         add(c);
                     }
                     // "Write to Ann that …" is told her only when it is sent.
                     if !empty && verb == "write" && body[0].is(&["to"]) && next != "send" {
-                        add(Check::Did { risk: Risk::Send, about, place, home: last_place.clone(), by: &[] });
+                        add(Check::Did { risk: Risk::Send, about, place, home, by: &[] });
                     }
                 }
             }
@@ -674,19 +677,19 @@ pub(crate) fn read(request: &str) -> Reading {
                     || strip(body).iter().any(|w| !["off", "out", "form"].contains(&w.as_str())) =>
             {
                 // "tell Ann in slack that …"
-                if let Some((contents, about, place)) = mail(body, !last_place.is_empty()) {
+                if let Some((contents, about, place)) = mail(body, opened) {
                     let says = !contents.is_empty();
                     for c in contents {
                         add(c);
                     }
                     if says || verb != "tell" {
-                        add(Check::Did { risk: Risk::Send, about: about.into_iter().filter(|w| w != "off").collect(), place, home: last_place.clone(), by: &[] });
+                        add(Check::Did { risk: Risk::Send, about: about.into_iter().filter(|w| w != "off").collect(), place, home, by: &[] });
                     }
                 }
             }
-            "send" | "submit" | "post" | "publish" => add(did(Risk::Send, body, &last_place)),
-            "pay" | "buy" | "order" => add(did(Risk::Pay, body, &last_place)),
-            "merge" => add(did(Risk::Merge, body, &last_place)),
+            "send" | "submit" | "post" | "publish" => add(did(Risk::Send, body, &home)),
+            "pay" | "buy" | "order" => add(did(Risk::Pay, body, &home)),
+            "merge" => add(did(Risk::Merge, body, &home)),
             "shut" | "shutdown" | "restart" | "reboot" => {
                 let about: Vec<String> = strip(body).into_iter().filter(|w| !matches!(w.as_str(), "down" | "computer" | "pc" | "laptop" | "machine")).collect();
                 let by: &[&str] = if verb.starts_with("shut") { &["shut down", "shutdown", "power off", "turn off"] } else { &["restart", "reboot"] };

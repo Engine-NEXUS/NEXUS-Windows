@@ -242,7 +242,7 @@ impl Question {
                     (!v.is_empty()).then(|| (visible(&c.label()), visible(v)))
                 });
                 let unseen = unseen.iter().map(|(l, v)| (visible(l), visible(v.trim())));
-                chosen.map(|c| ("selected".to_string(), visible(&c.name))).take(8).chain(unseen).chain(filled.take(8)).collect()
+                chosen.map(|c| ("selected".to_string(), visible(&c.name))).take(8).chain(unseen).chain(filled.take(40)).collect()
             },
             says: view.texts.iter().filter(|t| !clock(t)).take(4).map(|t| visible(t)).collect(),
         }

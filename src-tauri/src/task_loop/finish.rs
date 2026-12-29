@@ -182,7 +182,7 @@ impl Check {
     }
 
     /// Where the owner said it belongs.
-    fn place(&self) -> &[String] {
+    pub(crate) fn place(&self) -> &[String] {
         match self {
             Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } => &[],
             Check::Window { place } | Check::Closed { place } | Check::Text { place, .. } | Check::Added { place, .. } | Check::Searched { place, .. }
@@ -632,7 +632,10 @@ impl Finish {
             .iter()
             .filter(|t| !t.seen)
             .filter_map(|t| match &t.check {
-                Check::Copied { what, .. } => t.source.clone().map(|v| (what.join(" "), v)),
+                Check::Copied { what, from, .. } => {
+                    let of = if from.is_empty() { String::new() } else { format!(" from the {}", from.join(" ")) };
+                    t.source.clone().map(|v| (format!("{}{of}", what.join(" ")), v))
+                }
                 _ => None,
             })
             .collect()
@@ -647,7 +650,7 @@ impl Finish {
     pub(crate) fn never_left(&self, view: &View) -> bool {
         self.tracks.iter().any(|t| {
             let here = |p: &&Pending| p.window == view.window.id && !p.failed && !p.sent.is_empty();
-            matches!(t.check, Check::Did { risk: Risk::Send, .. })
+            matches!(t.check, Check::Did { risk: Risk::Send, .. } | Check::Searched { .. })
                 && !t.seen
                 && t.waiting.as_ref().filter(here).is_some_and(|p| p.sent.iter().all(|s| boxes(view).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, s)))))
         })
@@ -655,12 +658,17 @@ impl Finish {
 
     /// NEXUS wrote into this box last, and now nothing here has the cursor. Once for each text: some programs never
     /// say where it is.
-    pub(crate) fn cursor_lost(&mut self, view: &View) -> Option<u64> {
-        let last = self.typed.iter_mut().rfind(|t| t.window == view.window.id).filter(|t| !t.back)?;
+    pub(crate) fn cursor_lost(&self, view: &View) -> Option<u64> {
+        let last = self.typed.iter().rfind(|t| t.window == view.window.id).filter(|t| !t.back)?;
         let c = again(view, last.control, &last.label)?;
         let lost = !view.busy && c.enabled && c.value.as_deref().is_some_and(|v| !v.trim().is_empty()) && !view.controls.iter().any(|c| c.focused);
-        last.back = lost;
         lost.then_some(c.id)
+    }
+
+    pub(crate) fn went_back(&mut self, window: u64) {
+        if let Some(t) = self.typed.iter_mut().rfind(|t| t.window == window) {
+            t.back = true;
+        }
     }
 
     /// NEXUS already put this text into this box, or the box already says it.
@@ -1239,6 +1247,17 @@ impl Finish {
             }
         }
         self.observe(e.after);
+        // Out of a long list, the last row in sight: the one above it is still there, and one that was not in sight before
+        // took its place. Only right after it was deleted.
+        if e.after.window.id == e.before.window.id && e.question.is_some_and(|q| q.risk == Risk::Delete) {
+            let rows = |v: &View| v.controls.iter().filter(|c| c.role == Role::Item).map(|c| c.name.clone()).collect::<Vec<_>>();
+            let (old, new) = (rows(e.before), rows(e.after));
+            for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Gone { .. }) && t.waiting.as_ref().is_some_and(|p| !p.failed && p.window == e.before.window.id)) {
+                let Some(i) = old.iter().position(|r| *r == t.name).filter(|i| *i > 0 && i + 1 == old.len()) else { continue };
+                let moved_up = new.len() == old.len() && new[..i] == old[..i] && !old.contains(&new[i]);
+                t.seen |= moved_up && !e.after.busy;
+            }
+        }
         // The end of a long list, and what stood beside the row is the last thing there.
         if let (Act::Scroll { down }, false, false) = (e.act, e.changed, e.after.busy) {
             let mut rows = e.after.controls.iter().map(Control::label);
@@ -1398,7 +1417,7 @@ impl Finish {
                     }
             });
             // What was looked up stays in its box.
-            let looked_up = self.tracks.iter().any(|k| matches!(&k.check, Check::Searched { text, .. } if k.window == Some(t.window) && same_value(text, &t.text)));
+            let looked_up = self.tracks.iter().any(|k| matches!(&k.check, Check::Searched { text, .. } if (k.window == Some(t.window) || k.waiting.as_ref().is_some_and(|p| p.window == t.window)) && same_value(text, &t.text)));
             if wanted || looked_up {
                 continue;
             }
