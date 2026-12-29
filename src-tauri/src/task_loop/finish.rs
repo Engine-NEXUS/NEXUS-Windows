@@ -1095,7 +1095,8 @@ impl Finish {
                         let news = news(p, view);
                         let told = news.iter().any(|s| past(said_done(*risk), s));
                         // A chat shows what was sent as a new line.
-                        let echo = *risk == Risk::Send && p.sent.iter().any(|t| news.iter().any(|s| count(s, t) > 0));
+                        // An advertisement ("29.00") says nothing about a message ("0").
+                        let echo = *risk == Risk::Send && !view.dialog && p.sent.iter().any(|t| news.iter().any(|s| spells(&norm(s), &norm(t))));
                         // A mail window that closed. For the others that is not enough: a payment has more than one page.
                         p.closed |= *risk == Risk::Send && view.window.id != p.window && view.window.pid == p.pid;
                         p.firm |= told || echo;
@@ -1189,13 +1190,18 @@ impl Finish {
         let takes = ours && KEEPS.contains(&name.as_str());
         let saves = matches!(e.act, Act::Key { key } if key == "ctrl+s" || (key == "enter" && asked_name)) || name == "save as" || saving(&name) || (takes && name != "next" && name != "continue");
         let replaces = e.question.is_some_and(|q| asks_to_replace(q));
+        // What was typed over again did not go out.
+        let went = |(i, t): (usize, &Typed)| {
+            let over = |o: &Typed| o.window == w && !t.document && (o.control == t.control || (!t.label.is_empty() && o.label == t.label));
+            (t.window == w && !self.typed[i + 1..].iter().any(over)).then(|| t.text.clone())
+        };
         let pending = || Pending {
             pid: e.before.window.pid,
             window: w,
             title: e.before.window.title.clone(),
             asks: !matches!(e.act, Act::Key { key } if key == "ctrl+s"),
             said: said(e.before).map(String::from).collect(),
-            sent: self.typed.iter().filter(|t| t.window == w).map(|t| t.text.clone()).collect(),
+            sent: self.typed.iter().enumerate().filter_map(went).collect(),
             marked: unsaved(e.before),
             failed: false,
             complaints: vec![],
@@ -1343,6 +1349,14 @@ impl Finish {
                 t.kept = Kept::Saved;
             } else if gone(t.window, t.control, &t.name) && t.kept == Kept::No {
                 t.seen = false;
+            }
+        }
+        // It is there again, whatever stands in front of it.
+        if let Act::Open { app } = e.act {
+            for t in &mut self.tracks {
+                if matches!(&t.check, Check::Closed { place } if *place == words(app) || has_all(app, place)) {
+                    (t.seen, t.waiting) = (false, None);
+                }
             }
         }
         self.observe(e.after);
