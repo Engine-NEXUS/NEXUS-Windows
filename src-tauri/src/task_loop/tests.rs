@@ -457,3 +457,34 @@ fn the_same_failure_twice_is_two_failures() {
     let bad = end(&["The message could not be sent"]);
     assert_eq!(bad, End::Unconfirmed("I don't see this yet: ann sent".into()));
 }
+
+/// Whatever words come in whatever order: reading a sentence ends, and nothing falls over.
+#[test]
+fn any_sentence_can_be_read() {
+    const WORDS: &[&str] = &[
+        "open", "write", "send", "email", "message", "tell", "say", "let", "know", "drop", "a", "an", "the", "line", "to", "in", "into", "on", "off", "and", "then", ",", ":", "\"hello\"",
+        "\"b", "as", "with", "subject", "text", "that", "saying", "says", "called", "task", "event", "note", "Anna", "tom@example.com", "slack", "word", "B2", "12", "from", "of", "total",
+        "invoice", "put", "it", "them", "find", "search", "for", "mark", "done", "should", "be", "make", "set", "change", "turn", "wifi", "delete", "old.txt", "save", "name", "call", "file", "take",
+        "list", "my", "use", "titled", "about", "if", "when", "press", "enter", "box", "submit", "what's", "add", "complete", "fill", "form", "location", "city", "new", "don't", "forget", "over", "first", "copy",
+    ];
+    let mut x = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x % n as u64) as usize
+    };
+    for _ in 0..200_000 {
+        let say = (0..=next(14)).map(|_| WORDS[next(WORDS.len())]).collect::<Vec<_>>().join(" ");
+        let read = std::panic::catch_unwind(|| {
+            let mut request = say.clone();
+            for _ in 0..4 {
+                let Some(gap) = unclear::gap(&request) else { break };
+                let Some(filled) = gap.fill("yes, the second one") else { break };
+                request = filled;
+            }
+            finish::Finish::read(&request).missing().len()
+        });
+        assert!(read.is_ok(), "{say}");
+    }
+}

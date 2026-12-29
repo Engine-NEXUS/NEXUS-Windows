@@ -73,7 +73,7 @@ pub(crate) const VERBS: &[&str] = &[
 
 pub(crate) const FILLER: &[&str] = &[
     "the", "a", "an", "my", "this", "that", "please", "field", "box", "cell", "setting", "option", "app", "program",
-    "window", "file", "folder", "document", "page", "called", "named", "it", "them", "new", "text", "for", "me", "from",
+    "window", "file", "folder", "document", "page", "called", "named", "it", "them", "new", "text", "for", "me", "from", "sheet", "spreadsheet", "workbook",
     "into", "in", "on", "to", "of", "and", "with", "as", "to", "now", "value",
 ];
 /// Before the first verb: "Nexus, can you please …".
@@ -99,7 +99,7 @@ fn join(tokens: &[Token]) -> Option<String> {
         || about
         || (tokens.len() == 2 && tokens[0].low == "my")
         // "the total", "the due date": what it stands for has to be read somewhere.
-        || (tokens.len() <= 5 && tokens[0].low == "the" && !tokens.iter().any(|t| t.is(&["is", "are", "was", "were", "will", "has", "had"])) && tokens.iter().any(|t| VALUES.contains(&t.low.as_str())))
+        || (tokens.len() <= 5 && tokens.first().is_some_and(|t| t.low == "the") && !tokens.iter().any(|t| t.is(&["is", "are", "was", "were", "will", "has", "had"])) && tokens.iter().any(|t| VALUES.contains(&t.low.as_str())))
         || (tokens.first().is_some_and(|t| COUNTS.contains(&t.low.as_str())) && tokens.iter().any(|t| ["names", "ideas", "words", "reasons", "examples", "questions", "titles", "lines", "sentences"].contains(&t.low.as_str())));
     let all = tokens.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
     (!all.is_empty() && !describes).then_some(all)
@@ -261,7 +261,7 @@ fn listed(tokens: &[Token], place: &[String]) -> Option<Vec<Check>> {
 /// "name Tom and city Oslo": without quotes only boxes every form has.
 fn known_boxes(tokens: &[Token], place: &[String]) -> Option<Vec<Check>> {
     const FIRST: &[&str] = &["first", "last", "full", "phone", "zip", "postal", "street", "user", "job", "company", "email", "home"];
-    const BOXES: &[&str] = &["name", "city", "company", "email", "phone", "address", "street", "country", "state", "zip", "code", "number", "age", "title", "username"];
+    const BOXES: &[&str] = &["name", "city", "company", "email", "phone", "address", "street", "country", "state", "zip", "code", "number", "age", "title", "username", "location", "subject", "description", "date", "time"];
     let label = |t: &[Token]| if t.len() > 2 && t[0].is(FIRST) && t[1].is(BOXES) { 2 } else { usize::from(t.len() > 1 && t[0].is(BOXES)) };
     let mut out = Vec::new();
     let mut rest = tokens;
@@ -275,6 +275,14 @@ fn known_boxes(tokens: &[Token], place: &[String]) -> Option<Vec<Check>> {
         rest = next.map_or(&[], |i| if rest[i].is(&["and"]) { &rest[i + 1..] } else { &rest[i..] });
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// "the task buy milk"
+fn without_kind(mut words: Vec<String>) -> Vec<String> {
+    if words.len() > 1 && ["task", "item", "entry", "reminder"].contains(&words[0].as_str()) {
+        words.remove(0);
+    }
+    words
 }
 
 /// "plan.txt"
@@ -586,7 +594,10 @@ pub(crate) fn read(request: &str) -> Reading {
                 }
                 // "open the calculator for me and work out 12 times 7": the second half is not known.
                 let and = position(body, LINKS).unwrap_or(body.len());
-                if and + 1 < body.len() {
+                // "open Word and Excel"
+                if and + 1 < body.len() && body.len() - and <= 3 && !strip(&body[and + 1..]).is_empty() {
+                    add(Check::Window { place: strip(&body[and + 1..]) });
+                } else if and + 1 < body.len() {
                     open.push(body[and + 1..].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "));
                 }
                 let place = strip(&body[..and]);
@@ -596,10 +607,12 @@ pub(crate) fn read(request: &str) -> Reading {
                 }
             }
             "close" | "quit" | "exit" => {
-                let place = strip(body);
-                let place = if place.is_empty() { last_place.clone() } else { place };
-                if !place.is_empty() {
-                    add(Check::Closed { place });
+                for part in body.split(|t| t.is(&["and"])).filter(|p| !p.is_empty() || !body.iter().any(|t| t.is(&["and"]))) {
+                    let place = strip(part);
+                    let place = if place.is_empty() { last_place.clone() } else { place };
+                    if !place.is_empty() {
+                        add(Check::Closed { place });
+                    }
                 }
             }
             "copy" | "take" | "get" | "read" | "look" | "find" if verb != "look" || particle == "up" => {
@@ -698,6 +711,8 @@ pub(crate) fn read(request: &str) -> Reading {
                 let (text, label, place) = match place.as_slice() {
                     // "put 12 in B4"
                     [one] if !boxed && cell(one) => (text, place, vec![]),
+                    // "hello in B2 of the budget"
+                    [one, rest @ ..] if !boxed && cell(one) => (text, vec![one.clone()], rest.to_vec()),
                     _ if boxed => (shorter, label, place),
                     _ => (text, vec![], place),
                 };
@@ -776,14 +791,17 @@ pub(crate) fn read(request: &str) -> Reading {
                     }
                 }
                 let (label, place) = place_of(&rest);
-                let label = strip(label);
-                if let (Some(on), false) = (on, label.is_empty()) {
-                    add(Check::Switched { label, on, place });
+                // "turn Wi-Fi and Bluetooth off"
+                for part in label.split(|t| t.is(&["and"])) {
+                    let label: Vec<String> = without_kind(strip(part).into_iter().filter(|w| w != "both").collect());
+                    if let (Some(on), false) = (on, label.is_empty()) {
+                        add(Check::Switched { label, on, place: place.clone() });
+                    }
                 }
             }
             "delete" | "remove" | "erase" => {
                 let (what, place) = match last_position(body, &["from", "in"]) {
-                    Some(i) if i > 0 => (&body[..i], strip(&body[i + 1..])),
+                    Some(i) if i > 0 => (&body[..i], strip(&body[i + 1..]).into_iter().filter(|w| w != "list").collect()),
                     _ => (body, vec![]),
                 };
                 // "delete old.txt and notes.txt"
@@ -794,7 +812,9 @@ pub(crate) fn read(request: &str) -> Reading {
                     }
                     continue;
                 }
-                let name = if what.iter().any(|t| t.quoted) { join(what) } else { Some(strip(what).join(" ")) };
+                // "buy milk from my list in Todoist", "the task buy milk"
+                let what = position(what, &["from"]).filter(|&f| f > 0 && !what.iter().any(|t| t.quoted)).map_or(what, |f| &what[..f]);
+                let name = if what.iter().any(|t| t.quoted) { join(what) } else { Some(without_kind(strip(what)).join(" ")) };
                 if let Some(name) = name.filter(|n| !n.is_empty()) {
                     add(Check::Gone { name, place });
                 }

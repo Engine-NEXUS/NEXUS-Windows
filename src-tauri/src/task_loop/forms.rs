@@ -14,6 +14,21 @@ const SAME: &[(&[&str], &[&str])] = &[
     (&["grab"], &["take"]),
     (&["flip"], &["turn"]),
     (&["google"], &["search", "google", "for"]),
+    (&["mail"], &["email"]),
+    (&["drop", "an", "email"], &["send", "an", "email"]),
+    (&["drop", "a", "mail"], &["send", "a", "mail"]),
+    (&["check", "out", "in"], &["pay", "in"]),
+    (&["new", "event"], &["create", "a", "event"]),
+    (&["new", "appointment"], &["create", "a", "appointment"]),
+    (&["new", "task"], &["create", "a", "task"]),
+    (&["new", "note"], &["create", "a", "note"]),
+    (&["do", "a", "search"], &["search"]),
+    (&["search", "the", "web"], &["search"]),
+    (&["search", "the", "internet"], &["search"]),
+    (&["append"], &["add"]),
+    (&["store"], &["save"]),
+    (&["update"], &["change"]),
+    (&["go", "into"], &["open"]),
     (&["shoot", "an", "email"], &["send", "an", "email"]),
     (&["shoot", "a", "mail"], &["send", "a", "mail"]),
     (&["fire", "off", "an", "email"], &["send", "an", "email"]),
@@ -95,6 +110,16 @@ fn one(t: &mut Vec<Token>, i: usize) {
     let mail = t[..i].iter().any(|x| x.is(&["subject"]));
     for (words, stands) in SAME {
         if starts(t, i, words) && t.len() > i + words.len() && (!stands.is_empty() || t[i + words.len()].is(VERBS) || SAME.iter().any(|(w, s)| !s.is_empty() && starts(t, i + words.len(), w))) {
+            // "Mail" may be the program, "the update" a thing.
+            let next = &t[i + words.len()];
+            let deed = match words[0] {
+                "mail" => next.quoted || next.low.contains('@') || next.is_to() || next.text.starts_with(char::is_uppercase),
+                "update" | "store" => t[i + 1..end(t, i)].iter().any(|x| x.is(&["to", "as"])),
+                _ => true,
+            };
+            if !deed {
+                return;
+            }
             swap(t, i, i + words.len(), stands);
             if t.get(i).is_none_or(|x| x.quoted) {
                 return;
@@ -105,7 +130,15 @@ fn one(t: &mut Vec<Token>, i: usize) {
     let stop = end(t, i);
     let find = |t: &[Token], any: &[&str]| (i + 1..stop.min(t.len())).find(|&k| t[k].is(any));
     let article = |x: &Token| x.is(&["a", "an", "the", "some"]);
-    if t[i].is(&["put", "enter", "type", "write"]) && value_of(t, i, stop) {
+    if t[i].is(&["put", "enter", "type", "write", "add"]) && value_of(t, i, stop) {
+        return;
+    }
+    let stop = end(t, i);
+    if made_thing(t, i, stop) || to_somebody(t, i, stop) {
+        return;
+    }
+    let stop = end(t, i);
+    if other(t, i, stop) {
         return;
     }
     match t[i].low.as_str() {
@@ -182,6 +215,12 @@ fn one(t: &mut Vec<Token>, i: usize) {
                     return;
                 }
             }
+            // "tell Anna lunch is ready"
+            let plain_text = |x: &Token| !x.quoted && !x.is(&["in", "on", "via", "about", "to", "that", "and", "saying", "a", "an", "with"]) && (!x.text.starts_with(char::is_uppercase) || x.is(PRONOUNS));
+            if t[i].is(&["tell"]) && find(t, &["that", "saying"]).is_none() && i + 3 < stop && t[i + 1].text.starts_with(char::is_uppercase) && plain_text(&t[i + 2]) {
+                t.insert(i + 2, Token::word("that"));
+                return;
+            }
             // "tell Anna on Teams I'm on my way"
             if t[i].is(&["tell", "message"]) && find(t, &["that", "saying"]).is_none() {
                 if let Some(k) = find(t, &["in", "on"]).filter(|&k| k <= i + 3 && t.get(k + 2).is_some_and(|x| x.is(PRONOUNS)) && k + 2 < stop) {
@@ -197,8 +236,10 @@ fn one(t: &mut Vec<Token>, i: usize) {
         // "let Anna know that …"
         "let" => {
             if let Some(k) = find(t, &["know"]).filter(|&k| k > i + 1 && k <= i + 4) {
+                // "let Anna know in Teams that …"
+                let place = t.get(k + 1).is_some_and(|x| x.is(&["in", "on"])) && t.get(k + 3).is_some_and(|x| x.is(SAYS));
                 let that = t.get(k + 1).is_some_and(|x| x.is(SAYS));
-                swap(t, k, k + 1 + usize::from(that), &["that"]);
+                swap(t, k, k + 1 + usize::from(that), if place { &[] } else { &["that"] });
                 swap(t, i, i + 1, &["tell"]);
             }
         }
@@ -254,6 +295,12 @@ fn one(t: &mut Vec<Token>, i: usize) {
 
 /// "enter the total of the invoice in B4", "the invoice total": a value that is read somewhere else.
 fn value_of(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
+    if t[i].is(&["add"]) {
+        // "add the total of the invoice to B4"
+        let Some(to) = (i + 2..stop).find(|&k| t[k].is_to() && t.get(k + 1).is_some_and(|x| cell(&x.low))) else { return false };
+        swap(t, i, i + 1, &["put"]);
+        swap(t, to, to + 1, &["into"]);
+    }
     const SUMS: &[&str] = &["total", "sum", "amount", "price"];
     if !t.get(i + 1).is_some_and(|x| x.is(&["the"])) || t[i..stop].iter().any(|x| x.quoted || x.is(&["from"])) {
         return false;
@@ -264,7 +311,9 @@ fn value_of(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
         true
     } else if into == i + 4 && t[i + 3].is(SUMS) {
         // the invoice total → the total from the invoice
-        let source = t.remove(i + 2);
+        let mut source = t.remove(i + 2);
+        source.low = source.low.trim_end_matches("'s").to_string();
+        source.text = source.text.trim_end_matches("'s").trim_end_matches("’s").to_string();
         t.splice(i + 3..i + 3, [Token::word("from"), Token::word("the"), source]);
         true
     } else {
@@ -283,4 +332,300 @@ fn said(t: &mut Vec<Token>, i: usize) {
     } else if let Some(k) = (i + 2..stop).find(|&k| t[k].is(&["with"]) && t.get(k + 1).is_some_and(|x| x.quoted)) {
         swap(t, k, k + 1, &["saying"]);
     }
+}
+
+const CHATS: &[&str] = &["slack", "teams", "whatsapp", "discord", "telegram", "signal", "skype", "messenger", "outlook", "gmail", "thunderbird"];
+const PARTS: &[&str] = &["subject", "body", "text", "message", "title"];
+
+fn article(t: &Token) -> bool {
+    t.is(&["a", "an", "the", "my", "new", "some"])
+}
+
+/// Mails and messages in other words. `true`: nothing else has to look at this errand.
+fn to_somebody(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
+    let first = |t: &[Token], from: usize, any: &[&str]| (from..stop.min(t.len())).find(|&k| t[k].is(any));
+    // "say hi to Anna in Slack"
+    if t[i].is(&["say"]) {
+        let Some(to) = first(t, i + 1, &["to"]).filter(|&k| k > i + 1 && k + 1 < stop) else { return false };
+        let pause = t[stop - 1].pause;
+        let mut text: Vec<Token> = t.drain(i + 1..to).collect();
+        t.remove(i + 1);
+        let at = stop - (to - i);
+        t[at - 1].pause = false;
+        if let Some(last) = text.last_mut() {
+            last.pause = pause;
+        }
+        text.insert(0, Token::word("saying"));
+        t.splice(at..at, text);
+        swap(t, i, i + 1, &["message"]);
+        return true;
+    }
+    if !t[i].is(&["send", "email", "write", "message"]) {
+        return false;
+    }
+    // "a Slack message to Anna", "a WhatsApp to Anna": where it goes comes before what it says.
+    if let Some(k) = (i + 1..stop.min(i + 5)).find(|&k| article(&t[k]) && t.get(k + 1).is_some_and(|x| x.is(CHATS))) {
+        let noun = t.get(k + 2).is_some_and(|x| x.is(&["message", "mail", "email", "note"]));
+        if noun || t.get(k + 2).is_some_and(Token::is_to) {
+            let app = t.remove(k + 1);
+            if !noun {
+                t.insert(k + 1, Token::word("message"));
+            }
+            let end = stop - usize::from(noun);
+            let says = (k + 2..end).find(|&n| t[n].quoted || t[n].is(&["saying", "that", "with"]) || t[n - 1].colon).unwrap_or(end);
+            let pause = std::mem::take(&mut t[says - 1].pause);
+            let colon = std::mem::take(&mut t[says - 1].colon);
+            t.splice(says..says, [Token::word("in"), Token { pause, colon, ..app }]);
+        }
+        return false;
+    }
+    // "write in Slack to Anna that …"
+    if t[i].is(&["write"]) && t.get(i + 1).is_some_and(|x| x.is(&["in", "on"])) && t.get(i + 3).is_some_and(Token::is_to) && i + 4 < stop {
+        let place: Vec<Token> = t.drain(i + 1..i + 3).collect();
+        swap(t, i, i + 2, &["message"]);
+        let says = (i + 1..stop - 3).find(|&n| t[n].quoted || t[n].is(SAYS) || t[n - 1].colon).unwrap_or(stop - 3);
+        t.splice(says..says, place);
+        return false;
+    }
+    // "titled Lunch that says pizza at noon", "with "Lunch" as the subject and "Pizza" as the text"
+    for k in i + 1..stop.min(t.len()) {
+        if t[k].quoted && t.get(k + 1).is_some_and(|x| x.is(&["as"])) {
+            let the = usize::from(t.get(k + 2).is_some_and(article));
+            if t.get(k + 2 + the).is_some_and(|x| x.is(PARTS)) && k + 2 + the < stop {
+                let pause = t[k + 2 + the].pause;
+                let part = if t[k + 2 + the].is(&["title"]) { Token::word("subject") } else { Token::word(&t[k + 2 + the].low.clone()) };
+                let text = Token { pause, ..t[k].clone() };
+                t.splice(k..k + 3 + the, [part, text]);
+                return to_somebody(t, i, stop - 1 - the);
+            }
+        }
+        if t[k].is(&["titled"]) {
+            swap(t, k, k + 1, &["with", "subject"]);
+            return to_somebody(t, i, stop + 1);
+        }
+        if k + 1 < stop && t[k].is(&["that", "which"]) && t[k + 1].is(&["says", "reads"]) {
+            swap(t, k, k + 2, &["saying"]);
+            return to_somebody(t, i, stop - 1);
+        }
+        // "email Tom about Lunch: pizza at noon"
+        if t[k].is(&["about"]) && !t[i + 1..k].iter().any(|x| x.quoted || x.is(PARTS) || x.is(SAYS)) {
+            if let Some(c) = (k + 1..stop).find(|&c| t[c].colon && c + 1 < stop) {
+                t.insert(c + 1, Token::word("saying"));
+                swap(t, k, k + 1, &["with", "subject"]);
+                return false;
+            }
+        }
+        // ""see you soon" from Outlook"
+        if t[k].is(&["from"]) && t[k - 1].quoted && k + 2 >= stop.min(t.len()) {
+            swap(t, k, k + 1, &["in"]);
+        }
+    }
+    false
+}
+
+/// "Create a task called …", "make an appointment "Yoga" in the calendar", "start a new note in Obsidian saying …".
+fn made_thing(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
+    if !t[i].is(&["create", "make", "add", "put", "start", "write", "schedule", "book", "open"]) {
+        return false;
+    }
+    let mut k = i + 1;
+    while k < stop && article(&t[k]) {
+        k += 1;
+    }
+    if k == i + 1 || k >= stop {
+        return false;
+    }
+    let task = t[k].is(&["task", "todo", "to do", "reminder"]);
+    let event = t[k].is(&["event", "appointment", "meeting", "entry"]);
+    let page = t[k].is(&["note", "document", "page"]);
+    if !(task || event || page) || (page && t[i].is(&["add", "put", "schedule", "book"])) || ((task || event) && t[i].is(&["write", "open", "start"])) {
+        return false;
+    }
+    let mut rest: Vec<Token> = t[k + 1..stop].to_vec();
+    let pause = rest.last().is_some_and(|x| x.pause);
+    // "in Todoist", at the beginning or at the end
+    let mut place: Vec<Token> = Vec::new();
+    let into = |x: &Token| x.is(&["in", "into", "to", "on"]);
+    if rest.first().is_some_and(into) {
+        let end = rest.iter().position(|x| x.quoted || x.is(&["called", "named", "titled", "saying", "with", "that"])).unwrap_or(rest.len());
+        let colon = rest.iter().take(end).position(|x| x.colon).map_or(end, |c| c + 1);
+        place = rest.drain(..end.min(colon)).skip(1).collect();
+    } else if let Some(p) = rest.iter().rposition(into).filter(|&p| p > 0 && rest.len() - p <= 4 && (rest[p - 1].quoted || rest[p].is(&["in", "to", "into"]))) {
+        place = rest.drain(p..).skip(1).collect();
+    }
+    let lead: &[&[&str]] = &[&["with", "the", "title"], &["with", "title"], &["with", "the", "text"], &["with", "the", "name"], &["that", "says"], &["called"], &["named"], &["titled"], &["saying"], &["with"], &["to"]];
+    let Some(n) = rest.first().and_then(|x| if x.quoted { Some(0) } else { lead.iter().find(|w| starts(&rest, 0, w)).map(|w| w.len()) }).or((!place.is_empty() && place.last().is_some_and(|x| x.colon)).then_some(0)) else {
+        return false;
+    };
+    rest.drain(..n);
+    if rest.is_empty() || (n == 1 && t[k + 1].is(&["with"]) && !rest[0].quoted) {
+        return false;
+    }
+    let mut where_to: Vec<Token> = Vec::new();
+    if event {
+        // ", location Room 4", "and the location "Room 4"", "at Room 4" stays unread.
+        if let Some(l) = rest.iter().position(|x| x.is(&["location", "place"])).filter(|&l| l > 0 && l + 1 < rest.len()) {
+            where_to = rest.split_off(l).split_off(1);
+            while rest.last().is_some_and(|x| x.is(&["and", "with", "the"])) {
+                rest.pop();
+            }
+        }
+        // A day or a time: not read, so not claimed either.
+        if rest.iter().chain(&where_to).any(|x| x.is(&["on", "at", "from", "tomorrow", "today", "next", "every"])) {
+            return false;
+        }
+    }
+    let quote = |x: &[Token]| Token { quoted: true, pause: false, colon: false, ..Token::word(&x.iter().map(|x| x.text.as_str()).collect::<Vec<_>>().join(" ")) };
+    let mut out = if event { vec![Token::word("enter"), quote(&rest), Token::word("in"), Token::word("title")] } else { vec![Token::word(if task { "add" } else { "write" }), quote(&rest)] };
+    if !where_to.is_empty() {
+        out.extend([Token::word("and"), quote(&where_to), Token::word("in"), Token::word("location")]);
+    }
+    let tidy = |mut p: Vec<Token>| {
+        p.iter_mut().for_each(|x| (x.pause, x.colon) = (false, false));
+        p
+    };
+    if event && !place.is_empty() {
+        let mut head = vec![Token::word("open")];
+        head.extend(tidy(place));
+        head.push(Token::word("and"));
+        head.extend(out);
+        out = head;
+    } else if !place.is_empty() {
+        out.push(Token::word(if task { "to" } else { "in" }));
+        out.extend(tidy(place));
+    }
+    // An event is only there once it is saved.
+    let next = (stop..t.len()).find(|&n| !t[n].is(LINKS));
+    if event && !next.is_some_and(|n| t[n].is(&["save"])) {
+        out.extend([Token::word("and"), Token::word("save"), Token::word("it")]);
+    }
+    if let Some(last) = out.last_mut() {
+        last.pause = pause;
+    }
+    t.splice(i..stop, out);
+    true
+}
+
+fn other(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
+    let first = |t: &[Token], any: &[&str]| (i + 1..stop.min(t.len())).find(|&k| t[k].is(any));
+    // "use Slack to tell Anna …"
+    if t[i].is(&["use"]) {
+        if let Some(k) = first(t, &["to"]).filter(|&k| k > i + 1 && k <= i + 4 && t.get(k + 1).is_some_and(|x| x.is(VERBS))) {
+            swap(t, k, k + 1, &["and"]);
+            swap(t, i, i + 1, &["open"]);
+        }
+        return true;
+    }
+    // "Bluetooth should be on"
+    if let Some(k) = first(t, &["should"]).filter(|&k| k <= i + 3 && starts(t, k + 1, &["be"]) && t.get(k + 2).is_some_and(|x| x.is(&["on", "off"]))) {
+        swap(t, k, k + 2, &[]);
+        t.insert(i, Token::word("turn"));
+        return true;
+    }
+    let on_off = |x: &Token| x.is(&["on", "off"]);
+    match t[i].low.as_str() {
+        // "set Bluetooth on"
+        "set" if first(t, &["to", "as"]).is_none() && stop > i + 2 && on_off(&t[stop - 1]) => swap(t, i, i + 1, &["turn"]),
+        // "change B4 in the budget to 12"
+        "set" | "change" => {
+            let (Some(p), Some(to)) = (first(t, &["in", "of"]), first(t, &["to"])) else { return false };
+            if p <= i + 1 || p + 1 >= to || to + 1 >= stop || t[i + 1..stop].iter().filter(|x| x.is_to()).count() > 1 || !cell(&t[p - 1].low) {
+                return false;
+            }
+            let pause = std::mem::take(&mut t[stop - 1].pause);
+            let mut place: Vec<Token> = t.drain(p..to).collect();
+            place[0] = Token::word("in");
+            if let Some(last) = place.last_mut() {
+                last.pause = pause;
+            }
+            t.splice(stop - (to - p)..stop - (to - p), place);
+        }
+        // "append "bye" to the note in Obsidian"
+        "add" if t.get(i + 1).is_some_and(|x| x.quoted) && t.get(i + 2).is_some_and(Token::is_to) => {
+            let k = i + 3 + usize::from(t.get(i + 3).is_some_and(article));
+            if !t.get(k).is_some_and(|x| x.is(&["note", "document", "page", "file", "text"])) || !t.get(k + 1).is_some_and(|x| x.is(&["in", "on"])) || k + 2 >= stop {
+                return false;
+            }
+            swap(t, i + 2, k + 1, &[]);
+            swap(t, i, i + 1, &["write"]);
+        }
+        // "take buy milk off my list"
+        "take" => {
+            let Some(k) = first(t, &["off"]).filter(|&k| k > i + 1 && (k + 1..stop.min(k + 5)).any(|n| t[n].is(&["list"]))) else { return false };
+            swap(t, k, k + 1, &["from"]);
+            swap(t, i, i + 1, &["delete"]);
+        }
+        "complete" => {
+            let Some(k) = (i + 1..=stop).find(|&k| k == stop || t[k].is(&["in", "on"])).filter(|&k| k > i + 1 && !t[i + 1..k].iter().any(|x| x.is(&["form", "order", "purchase", "payment", "setup"]))) else { return false };
+            let pause = std::mem::take(&mut t[k - 1].pause);
+            t.splice(k..k, [Token::word("as"), Token { pause, ..Token::word("done") }]);
+            swap(t, i, i + 1, &["mark"]);
+        }
+        // "name it plan.txt", "call the file plan.txt"
+        "name" | "call" => {
+            let n = if t.get(i + 1).is_some_and(|x| x.is(&["it"])) { 2 } else if starts(t, i + 1, &["the", "file"]) || starts(t, i + 1, &["the", "document"]) || starts(t, i + 1, &["the", "note"]) { 3 } else { return false };
+            if i + n >= stop {
+                return false;
+            }
+            swap(t, i, i + n, &["save", "it", "as"]);
+            // "… and save it" is the same saving.
+            let end = stop + 3 - n;
+            let next = (end..t.len()).find(|&n| !t[n].is(LINKS)).filter(|&n| t[n].is(&["save"]));
+            if let Some(next) = next {
+                let over = (next + 1..t.len()).find(|&n| !t[n].is(&["it", "the", "file", "document"])).unwrap_or(t.len());
+                let last = (next..over).rfind(|&n| t[n].pause).map_or(over, |_| over);
+                if over == t.len() || t[over].is(LINKS) || t[over - 1].pause {
+                    swap(t, end, last, &[]);
+                    t[end - 1].pause = true;
+                }
+            }
+        }
+        "save" => {
+            for w in [&["with", "the", "name"][..], &["by", "the", "name"], &["with", "name"]] {
+                if let Some(k) = (i + 1..stop).find(|&k| starts(t, k, w)).filter(|&k| k + w.len() < stop) {
+                    swap(t, k, k + w.len(), &["as"]);
+                    return true;
+                }
+            }
+            return false;
+        }
+        // "find lamps on Amazon"
+        "find" if t.get(i + 1).is_some_and(|x| !x.is(&["the", "my", "a", "an", "out", "it"])) => {
+            let next = (stop..t.len()).find(|&n| !t[n].is(LINKS));
+            if first(t, &["on"]).is_none_or(|k| k == i + 1 || k + 3 < stop) || next.is_some_and(|n| t[n].is(PICKS_UP)) {
+                return false;
+            }
+            swap(t, i, i + 1, &["search", "for"]);
+        }
+        // "turn off the computer"
+        "turn" | "power" | "switch" | "shut" if t[i + 1..stop].iter().any(|x| x.is(&["computer", "pc", "laptop", "machine"])) && first(t, &["off"]).is_some() && t[i + 1..stop].iter().all(|x| x.is(&["off", "the", "my", "this", "computer", "pc", "laptop", "machine", "now"])) => {
+            swap(t, i, stop, &["shut", "down", "the", "computer"]);
+        }
+        "type" | "enter" | "put" | "write" => {
+            // "type lamps into the search box on Amazon and press Enter"
+            if let Some(k) = (i + 2..stop).find(|&k| t[k].is(&["in", "into"]) && (starts(t, k + 1, &["the", "search"]) || starts(t, k + 1, &["search"]))) {
+                let mut to = k + 1 + usize::from(t[k + 1].is(&["the"])) + 1;
+                if t.get(to).is_some_and(|x| x.is(&["box", "bar", "field"])) {
+                    to += 1;
+                    let enter = (stop..t.len().min(stop + 3)).find(|&n| t[n].is(&["press", "hit"]) && t.get(n + 1).is_some_and(|x| x.is(&["enter", "return", "search"])));
+                    if let Some(n) = enter {
+                        swap(t, stop, n + 2, &[]);
+                        if t.get(stop).is_some() {
+                            t[stop - 1].pause = true;
+                        }
+                        swap(t, k, to, &[]);
+                        swap(t, i, i + 1, &["search", "for"]);
+                        return true;
+                    }
+                }
+            }
+            // "write "hello" at the end of the document in Word"
+            let end = (i + 2..stop).find(|&k| starts(t, k, &["at", "the", "end"]) || starts(t, k, &["at", "the", "bottom"]));
+            let Some(k) = end.filter(|&k| t[k - 1].quoted) else { return false };
+            let to = (k + 3..stop).find(|&n| t[n].is(&["in", "on"])).unwrap_or(stop);
+            swap(t, k, to, &[]);
+        }
+        _ => return false,
+    }
+    true
 }

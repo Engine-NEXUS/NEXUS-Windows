@@ -86,13 +86,28 @@ fn names_words(name: &[String], w: &Window) -> bool {
 
 /// The same thing under its usual other names. From here and not from the model, which could call anything "total".
 const SAME_LABEL: &[&[&str]] = &[
-    &["total", "amount due", "grand total", "total amount", "balance due"],
-    &["to", "recipient", "recipients", "to recipients", "send to"],
-    &["body", "message", "message body", "text", "mail text", "message text", "email body", "write a message", "type a message"],
-    &["email", "e mail", "email address"],
-    &["phone", "phone number", "telephone"],
+    &["total", "amount due", "grand total", "total amount", "balance due", "total due", "invoice total", "order total", "amount payable", "total to pay", "total price"],
+    &["to", "recipient", "recipients", "to recipients", "send to", "add recipients", "recipient email"],
+    &["subject", "subject line", "topic"],
+    &[
+        "body", "message", "message body", "text", "mail text", "message text", "email body", "write a message", "type a message", "content", "email content",
+        "message content", "compose email", "your message", "write your message", "type your message", "write something", "comments", "comment",
+    ],
+    &["email", "e mail", "email address", "your email", "mail address"],
+    &["phone", "phone number", "telephone", "mobile", "mobile number", "mobile phone", "telephone number"],
+    &["first name", "given name", "forename"],
+    &["last name", "surname", "family name"],
+    &["city", "town", "town city", "city town"],
+    &["street", "street address", "address line 1"],
+    &["zip", "zip code", "postal code", "postcode"],
+    &["company", "company name", "organization", "organisation", "business name", "employer"],
     &["result", "display", "answer", "number"],
-    &["title", "event name", "event title", "add a title"],
+    &["title", "event name", "event title", "add a title", "name of the event", "event"],
+    &["location", "place", "venue", "where", "add a location", "add location"],
+    &["due date", "date due", "payment due", "due on", "due by", "payable by"],
+    &["invoice number", "invoice no", "invoice id", "invoice nr"],
+    &["order number", "order no", "order id", "order nr"],
+    &["tax", "vat", "sales tax", "tax amount"],
 ];
 
 /// The same label under its other names, the name itself first.
@@ -387,9 +402,10 @@ impl Applied {
 
 const FAILED: &[&str] = &[
     "failed", "couldn't", "could not", "can't", "cannot", "error", "not sent", "unable", "declined", "denied",
-    "try again", "rejected", "waiting to send", "offline", "not saved", "went wrong",
+    "try again", "rejected", "waiting to send", "offline", "not saved", "went wrong", "undelivered", "undeliverable", "no connection", "timed out", "unsuccessful",
+    "didn't work", "did not work", "invalid",
 ];
-const SAVE_NOW: &[&str] = &["save", "save changes", "apply", "apply changes", "update"];
+const SAVE_NOW: &[&str] = &["save", "save changes", "apply", "apply changes", "update", "keep changes", "store", "update event"];
 /// Buttons that take over what stands in the boxes of their window.
 const KEEPS: &[&str] = &["ok", "apply", "next", "continue", "create", "add", "done", "update", "finish"];
 
