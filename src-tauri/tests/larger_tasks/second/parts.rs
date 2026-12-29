@@ -249,7 +249,7 @@ impl Build<'_> {
 
     fn save_sheet(&mut self, part: &mut Part, app: &str) {
         if self.rng.chance(35) {
-            part.say.push_str(self.pick(&[" and save", " and save it", ", then save", " and save the file", " and save the changes"]));
+            part.say.push_str(*self.pick(&[" and save", " and save it", ", then save", " and save the file", " and save the changes"]));
             part.goals.push(Goal::File { app: app.into(), name: None });
             part.wants.push(Want::new("saved", app, vec![Move::Key(0, "ctrl+s".into(), String::new())]));
         }
@@ -424,7 +424,7 @@ impl Build<'_> {
         let who = (*self.pick(PEOPLE)).to_string();
         let addr = format!("{}@example.com", first_name(&who).to_lowercase());
         let t = self.text();
-        let s = title_case(self.pick(&["lunch", "report for May", "trip to Rome", "the garden", "next week", "invoice 2041", "keys"]));
+        let s = title_case(*self.pick(&["lunch", "report for May", "trip to Rome", "the garden", "next week", "invoice 2041", "keys"]));
         let (qt, qs) = (self.said(&t), self.said(&s));
         let mut part = Part { kind: "mail", possible: true, ..Part::default() };
         let with_subject = self.rng.chance(65);
@@ -504,7 +504,7 @@ impl Build<'_> {
         let mut els = side.clone();
         els.push(field(Role::Edit, &box_name, ""));
         if self.rng.chance(60) {
-            els.push(press(self.rng.pick(&["Send", "Send message", "", "➤"]), deed.clone()));
+            els.push(press(*self.rng.pick(&["Send", "Send message", "", "➤"]), deed.clone()));
         }
         self.decoys(&mut els, &["Emoji", "Attach", "Call", "Video call", "Search", "Settings", "Mute", "Gif"], 7);
         self.decoys(&mut side, &["New chat", "Search", "Settings", "Archived", "Calls"], 4);
@@ -764,7 +764,7 @@ impl Build<'_> {
         ];
         self.add(Program { app: app.clone(), screens: vec![page(&format!("December 2026 - {app}"), main), Screen { modal: true, draft: true, ..page("New event", form) }], ..Program::default() });
         let low = app.to_lowercase();
-        let t = title_case(self.pick(&["dentist check", "pick up Mia", "call with Oslo", "yoga", "parents evening", "tire change"]));
+        let t = title_case(*self.pick(&["dentist check", "pick up Mia", "call with Oslo", "yoga", "parents evening", "tire change"]));
         let place = (*self.pick(&["Room 4", "Main Street 9", "Online", "Studio B"])).to_string();
         let mut part = Part { kind: "an event", possible: true, ..Part::default() };
         let fill = |l: &str, v: &str| vec![Move::Press(0, new.clone(), String::new()), Move::Fill(1, l.into(), String::new(), Some(v.into()))];
@@ -780,7 +780,7 @@ impl Build<'_> {
             part.goals.push(Goal::Field { app: app.clone(), key: "Location".into(), text: place.clone() });
             part.wants.push(Want::new(&format!("\"{place}\""), &app, fill("Location", &place)));
         }
-        say.push_str(self.pick(&[" and save", " and save it", ", then save it", " and save the event"]));
+        say.push_str(*self.pick(&[" and save", " and save it", ", then save it", " and save the event"]));
         part.goals.push(Goal::File { app: app.clone(), name: None });
         part.wants.push(Want::new("saved", &app, vec![Move::Press(0, new, String::new()), Move::Press(1, save, String::new())]));
         part.say = say;

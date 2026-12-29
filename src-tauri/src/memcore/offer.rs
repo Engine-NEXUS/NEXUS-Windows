@@ -84,7 +84,7 @@ pub enum Offer {
     AllowPlanOnce { generation: u64, kind: String },
     /// "Shall I type for you, sir?" after "do that for me" in front of a text box.
     StartTyping,
-    /// A larger task (`task_run`) waits: "Shall I click Send in Mail?" (`yes_no`), or "Which Anna?".
+    /// A larger task (`task_run`) waits: "Shall I press Send in Mail?" (`yes_no`), or "Which Anna?".
     LargerTask { question: String, yes_no: bool },
 }
 

@@ -779,6 +779,9 @@ mod on_windows {
     }
 }
 
+#[cfg(all(test, windows))]
+mod real;
+
 #[cfg(test)]
 mod tests {
     use super::*;

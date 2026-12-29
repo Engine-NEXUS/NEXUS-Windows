@@ -326,7 +326,9 @@ fn several(body: &[Token]) -> Option<Vec<Check>> {
             label = &label[..l];
         }
         let known = part[link].is(&["as"]) && known_boxes(&[label, &[Token::word("x")]].concat().into_iter().filter(|t| !t.is(&["the"])).collect::<Vec<_>>(), &[]).is_some();
-        if !(box_words(label) || known) {
+        // "into" names a box; "in" may also be part of the text.
+        let into = part[link].is(&["into"]) && (1..=3).contains(&label.len());
+        if !(box_words(label) || known || into) {
             return None;
         }
         found.push((strip(label), join(&part[..link])?));
@@ -710,13 +712,17 @@ pub(crate) fn read(request: &str) -> Reading {
                 let (text, place) = place_of(body);
                 let (shorter, label) = place_of(text);
                 // "write "hello" into the subject in mail", "type 7 in cell d3 in the budget"
-                let boxed = !place.is_empty() && !label.is_empty() && (quoted || box_words(&text[shorter.len() + 1..]));
+                // "put 555 1234 into Phone in Edge"
+                let into = verb != "write" && (1..=3).contains(&label.len()) && text.get(shorter.len()).is_some_and(|t| t.is(&["into"]));
+                let boxed = !place.is_empty() && !label.is_empty() && (quoted || into || box_words(&text[shorter.len() + 1..]));
                 let (text, label, place) = match place.as_slice() {
                     // "put 12 in B4"
                     [one] if !boxed && cell(one) => (text, place, vec![]),
                     // "hello in B2 of the budget"
                     [one, rest @ ..] if !boxed && cell(one) => (text, vec![one.clone()], rest.to_vec()),
                     _ if boxed => (shorter, label, place),
+                    // "in Edge, put 555 1234 into Phone"
+                    [_] if verb != "write" && !last_place.is_empty() && body.get(text.len()).is_some_and(|t| t.is(&["into"])) => (text, place, vec![]),
                     _ => (text, vec![], place),
                 };
                 // "enter "Dentist" in title and "Monday" in date"

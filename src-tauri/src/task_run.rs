@@ -143,6 +143,8 @@ pub(crate) fn wants(sentence: &str, not_talk: bool) -> bool {
 
 #[cfg(windows)]
 pub(crate) use on_windows::start;
+#[cfg(all(test, windows))]
+pub(crate) use on_windows::costs;
 
 #[cfg(windows)]
 mod on_windows {
@@ -194,7 +196,7 @@ mod on_windows {
         }
     }
 
-    fn costs(name: &str) -> Option<Risk> {
+    pub(crate) fn costs(name: &str) -> Option<Risk> {
         match crate::needs_yes::named(name)? {
             Cost::Pay => Some(Risk::Pay),
             Cost::Delete => Some(Risk::Delete),
@@ -268,7 +270,7 @@ pub(crate) fn start<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _sentence: St
 mod tests {
     use super::*;
 
-    const SEND: &str = "Shall I click Send in Mail to Anna?";
+    const SEND: &str = "Shall I press \"Send\" in Mail to Anna?";
 
     fn says(text: &str) -> Option<Said> {
         meant(SEND, true, offer::classify(text), text)
