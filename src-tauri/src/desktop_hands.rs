@@ -28,7 +28,7 @@ use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVE
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetDlgCtrlID, GetMessageW, GetParent, GetWindowLongW, PostMessageW, PostThreadMessageW, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LIVEREGIONCHANGED,
     EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONWITHIN, EVENT_OBJECT_SHOW, EVENT_OBJECT_VALUECHANGE, GWL_STYLE, MSG, WINEVENT_OUTOFCONTEXT, WM_COMMAND, WM_QUIT,
-    EnumChildWindows, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_CHILD, GW_OWNER,
 };
 
 use crate::click_target::{choose, Act, Before, Choice, Hit, Request};
@@ -42,7 +42,7 @@ const EFFECT_MS: u64 = 700;
 /// A press that arrived, but changed nothing that can be seen for so long, counts as done.
 const ARRIVED_MS: u64 = 180;
 
-pub const PROPERTIES: [UIProperty; 27] = [
+const PROPERTIES: [UIProperty; 27] = [
     UIProperty::Name,
     UIProperty::ControlType,
     UIProperty::LocalizedControlType,
@@ -114,7 +114,7 @@ impl Watch {
         thread_local! {
             static HERE: std::cell::RefCell<Option<Arc<Counts>>> = const { std::cell::RefCell::new(None) };
         }
-        unsafe extern "system" fn heard(_: HWINEVENTHOOK, event: u32, _: HWND, object: i32, child: i32, _: u32, _: u32) {
+        unsafe extern "system" fn heard(_: HWINEVENTHOOK, event: u32, from: HWND, object: i32, child: i32, _: u32, _: u32) {
             // the mouse pointer and the typing cursor are objects too
             if matches!(object, -8 | -9) {
                 return;
@@ -125,8 +125,9 @@ impl Watch {
                 let shape = matches!(event, 4..=7 | EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_REORDER);
                 // new words in a row or a menu that is no window of its own: only a new reading sees them
                 let shape = shape || event == EVENT_OBJECT_NAMECHANGE && child != 0;
-                // 0 is a whole window: those are compared one by one (`children`, `floating`)
-                if shape && object != 0 {
+                // 0 is a whole window: those are compared one by one (`children`, `floating`), and so is their order
+                let windows = object == 0 || event == EVENT_OBJECT_REORDER && GetWindow(from, GW_CHILD).0 != 0;
+                if shape && !windows {
                     c.shape.fetch_add(1, Ordering::SeqCst);
                     c.last.store(event << 16 | object as u32 & 0xFFFF, Ordering::SeqCst);
                 }

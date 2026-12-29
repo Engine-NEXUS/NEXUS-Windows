@@ -165,34 +165,6 @@ mod real {
         fn exit(&self, _: &tracing::span::Id) {}
     }
 
-    /// Which property makes reading an older window slow?
-    fn cost(w: &WindowIdentity, name: &str) {
-        use nexus_clicking::desktop_hands::PROPERTIES;
-        use uiautomation::types::{Handle, TreeScope, UIProperty};
-        let Ok(a) = nexus_clicking::desktop_native::ui_automation() else { return };
-        let time = |ps: &[UIProperty], filter: bool| {
-            let mut all: Vec<u64> = (0..3).map(|_| {
-                let t = Instant::now();
-                let Ok(r) = a.create_cache_request() else { return 0 };
-                for p in ps { let _ = r.add_property(*p); }
-                let _ = r.set_tree_scope(TreeScope::Subtree);
-                if filter {
-                    if let (Ok(c), Ok(s)) = (a.get_control_view_condition(), a.create_property_condition(UIProperty::IsOffscreen, uiautomation::variants::Variant::from(false), None)) {
-                        if let Ok(f) = a.create_and_condition(c, s) { let _ = r.set_tree_filter(f); }
-                    }
-                }
-                let _ = a.element_from_handle_build_cache(Handle::from(w.hwnd), &r);
-                t.elapsed().as_millis() as u64
-            }).collect();
-            all.sort();
-            all[1]
-        };
-        println!("FOUR cost {name}: everything {} ms, without the filter {} ms, only the filter {} ms, nothing {} ms", time(&PROPERTIES, true), time(&PROPERTIES, false), time(&[], true), time(&[], false));
-        let base = time(&[UIProperty::ControlType], false);
-        let each: Vec<String> = PROPERTIES.iter().map(|p| format!("{p:?} {}", time(&[UIProperty::ControlType, *p], false) as i64 - base as i64)).collect();
-        println!("FOUR cost {name}: each property more than {base} ms: {}", each.join(", "));
-    }
-
     pub fn main() {
         let args: Vec<String> = std::env::args().collect();
         let dir = std::path::PathBuf::from(&args[1]);
@@ -236,7 +208,6 @@ mod real {
         }
         for (n, w) in p.open.iter() { let t = Instant::now(); let l = read_window(w, false); println!("FOUR reading {n}: {} ms, {} parts", t.elapsed().as_millis(), l.map_or(0, |l| l.raw.len())); }
         row.sort(); once.sort();
-        for name in ["order form", "calculator"] { cost(&p.open[name], name); }
         let _ = tracing::subscriber::set_global_default(Reasons);
         println!("FOUR reading all four: one after another {} ms, together {} ms", row[6], once[6]);
 
