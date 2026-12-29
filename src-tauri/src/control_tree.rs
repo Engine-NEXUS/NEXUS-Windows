@@ -2,7 +2,7 @@
 //!
 //! A program tells its parts as a tree (`Raw`, read by `desktop_hands`). Many parts have no name, stand twice in the
 //! tree, lie under an open menu or behind a dialog. `read` turns that into a flat list. It knows nothing about Windows,
-//! so it is tested with trees read from real programs (`tests/clicking/`).
+//! so it is tested with trees read from real programs (`scripts/clicking-harness`).
 //!
 //! Translated from Benson (`kenveroworks/benson` at `164366f`, `windows/src/Benson.Core/Accessibility/ControlTree.cs`,
 //! `LabelBeside.cs`; MIT, Copyright (c) 2026 Keneru; see THIRD_PARTY_NOTICES.md): what is left out, that an open menu
@@ -864,6 +864,9 @@ pub fn color_in(bgra: &[u8], width: usize, area: Area) -> Option<Color> {
     const ALL: [Color; 11] =
         [Color::Red, Color::Orange, Color::Yellow, Color::Green, Color::Blue, Color::Purple, Color::Pink, Color::Brown, Color::Black, Color::Gray, Color::White];
     let height = bgra.len() / 4 / width.max(1);
+    // the line around the button that has the keyboard is blue in every program
+    let edge = if area.w.min(area.h) >= 18 { 3.max(area.h.min(60) / 10) } else { 0 };
+    let area = Area::new(area.x + edge, area.y + edge, area.w - 2 * edge, area.h - 2 * edge);
     let (x0, y0) = (area.x.max(0) as usize, area.y.max(0) as usize);
     let (x1, y1) = ((area.right().max(0) as usize).min(width), (area.bottom().max(0) as usize).min(height));
     if x1 <= x0 || y1 <= y0 {

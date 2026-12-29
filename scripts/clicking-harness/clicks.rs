@@ -23,7 +23,7 @@ mod real {
     use std::time::{Duration, Instant};
 
     #[derive(Default)]
-    struct Sum { by: BTreeMap<String, (u32, u32)>, ms: Vec<u64>, mouse: u32, faults: Vec<String>, unseen: u32 }
+    struct Sum { by: BTreeMap<String, (u32, u32)>, ms: Vec<u64>, mouse: u32, faults: Vec<String>, unseen: u32, was_on: bool, how: String }
     impl Sum {
         fn note(&mut self, place: &str, said: &str, got: Result<(), String>) {
             let e = self.by.entry(place.into()).or_default();
@@ -60,13 +60,18 @@ mod real {
         let hit = match c { Choice::One(h) => h, other => return Err(format!("chose {other:?} in {:?} with {} controls, first {:?}", title(w.hwnd), r.controls.len(), r.controls.iter().map(|c| c.name.as_str()).filter(|n| !n.is_empty()).take(8).collect::<Vec<_>>()).chars().take(320).collect()) };
         let to = match &q.act { Act::Drag { to } => match choose_place(to, &r, &Before::default()) { Choice::One(h) => Some(r.area_of(h)), _ => return Err("no end for the drag".into()) }, _ => None };
         let name = r.name_of(hit).to_string();
+        // what is chosen already need not change
+        let raw = if let Hit::Control(i) = hit { Some(&live.raw[r.controls[i].at]) } else { None };
+        sum.was_on = raw.is_some_and(|x| x.selected == Some(true));
+        sum.how = format!("{:?}", raw.map(|x| (&x.kind, x.invoke, x.on, x.selected)));
         let d = live.act(&r, hit, &q.act, to, true, &|| false).map_err(|e| format!("{name}: {e}"))?;
         // to the press; what is looked at afterwards does not count
         sum.ms.push((started.elapsed().as_millis() as u64).min(5000));
         if format!("{:?}", d.way) == "Mouse" { sum.mouse += 1; }
         if !d.seen { sum.unseen += 1; }
+        sum.how += &format!(" {:?} seen {}", d.way, d.seen);
         if let Act::Choose { option } = &q.act {
-            return match live.choose_in(&r, hit, option, true, &|_| Ok(()), &|| false)? { Ok(_) => Ok(option.clone()), Err(names) => Err(format!("the option did not show, only {names:?}")) };
+            return match live.choose_in(&r, hit, option, true, &|_| Ok(()), &|| false)? { Ok(d) => { sum.how += &format!(", option {:?} seen {}", d.way, d.seen); Ok(option.clone()) } Err(names) => Err(format!("the option did not show, only {names:?}")) };
         }
         Ok(name)
     }
@@ -130,7 +135,8 @@ mod real {
                             Some(()) => match told.lock().unwrap().hits.iter().find(|u| u.k != p.k && u.how != "focus" && u.how != "input") { Some(other) => Err(format!("also pressed {other:?}")), None => Ok(()) },
                             // it was on already
                             None if said.starts_with("tick") && told.lock().unwrap().hits.is_empty() => Ok(()),
-                            None => Err(format!("wanted {} {:?}, pressed {name:?}, the page saw {:?}", p.k, p.kind, told.lock().unwrap().hits.iter().take(4).collect::<Vec<_>>())),
+                            None if sum.was_on && matches!(p.kind.as_str(), "tab" | "option") => Ok(()),
+                            None => Err(format!("{} wanted {} {:?}, pressed {name:?}, the page saw {:?}", sum.how, p.k, p.kind, told.lock().unwrap().hits.iter().take(4).collect::<Vec<_>>())),
                         }
                     }
                 };
@@ -171,8 +177,8 @@ mod real {
                 Ok(name) => match wait(1200, || lines()[before..].iter().any(|l| right.iter().any(|r| l.eq_ignore_ascii_case(r))).then_some(())) {
                     Some(()) => Ok(()),
                     // already chosen: nothing changes
-                    None if matches!(said.split(' ').next(), Some("select" | "choose")) || said.ends_with("tab") => if lines().len() == before && all.iter().any(|l| right.iter().any(|r| l.eq_ignore_ascii_case(r))) || said.contains("overview") { Ok(()) } else { Err(format!("wanted {right:?}, pressed {name:?}, saw {:?}", &lines()[before..])) },
-                    None => Err(format!("wanted {right:?}, pressed {name:?}, saw {:?}", &lines()[before..])),
+                    None if matches!(said.split(' ').next(), Some("select" | "choose")) || said.ends_with("tab") => if lines().len() == before && all.iter().any(|l| right.iter().any(|r| l.eq_ignore_ascii_case(r))) || said.contains("overview") { Ok(()) } else { Err(format!("{} wanted {right:?}, pressed {name:?}, saw {:?}", sum.how, &lines()[before..])) },
+                    None => Err(format!("{} wanted {right:?}, pressed {name:?}, saw {:?}", sum.how, &lines()[before..])),
                 },
             };
             sum.note("form", &said, ok);
@@ -229,6 +235,7 @@ mod real {
         if let Some(w) = start("ms-settings:display", 12_000) {
             place(w.hwnd, 20, 20, 1150, 700);
             to_front(w.hwnd);
+            let _ = wait(20_000, || read_window(&w, false).ok().filter(|l| l.raw.len() > 40).map(|_| ()));
             let _ = settled(&w, false, 4000);
             for name in ["Apps", "Accounts", "Personalization", "System", "Accessibility", "Network & internet", "Time & language", "Bluetooth & devices", "Apps", "System"] {
                 let said = format!("click {}", name.to_lowercase());

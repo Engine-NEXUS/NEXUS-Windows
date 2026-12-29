@@ -424,7 +424,7 @@ impl Live {
     fn ask(&self, e: &UIElement, raw: &Raw, role: Option<Role>) -> Result<bool, String> {
         let done = |r: Result<(), uiautomation::Error>| r.map(|()| true).map_err(err);
         // Edge and Chrome only move the keyboard to a tab or an option that is "selected"; the page sees no click
-        if matches!(role, Some(Role::Radio | Role::Tab | Role::Item | Role::Row)) && e.get_framework_id().is_ok_and(|f| f == "Chrome") {
+        if matches!(role, Some(Role::Radio | Role::Tab)) && e.get_framework_id().is_ok_and(|f| f == "Chrome") {
             if let Ok(p) = e.get_pattern::<UILegacyIAccessiblePattern>() {
                 if p.get_default_action().is_ok_and(|a| !a.trim().is_empty()) {
                     return done(p.do_default_action());
@@ -687,7 +687,9 @@ impl Live {
                 };
                 if let Some(h) = found {
                     may(open.name_of(h))?;
-                    return now.act(&open, h, &Act::Press, None, front, stop).map(Ok);
+                    let pressed = now.act(&open, h, &Act::Press, None, front, stop)?;
+                    let (Hit::Control(at), Hit::Control(l)) = (h, list) else { return Ok(Ok(pressed)) };
+                    return Ok(Ok(self.taken(reading, l, &now.parts[open.controls[at].at], open.controls[at].in_view, front, stop, pressed, started)));
                 }
             }
             looks += 1;
@@ -706,6 +708,51 @@ impl Live {
             self.fold(reading, n);
         }
         Ok(Err(names))
+    }
+
+    /// Some programs only light up the row that is "selected" and take it when it is really pressed. The list itself says
+    /// which one it has.
+    fn taken(&self, reading: &Reading, l: usize, item: &UIElement, in_view: bool, front: bool, stop: &dyn Fn() -> bool, mut done: Done, started: Instant) -> Done {
+        let list = &self.parts[reading.controls[l].at];
+        let name = item.get_name().unwrap_or_default();
+        let has = |ms: u64| {
+            let end = Instant::now() + Duration::from_millis(ms);
+            loop {
+                if state(list).value.is_some_and(|v| v.trim() == name.trim()) {
+                    return true;
+                }
+                if Instant::now() > end || stop() {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        };
+        let open = || list.get_pattern::<UIExpandCollapsePattern>().is_ok_and(|p| p.get_state().is_ok_and(|s| s as i32 == 1));
+        if state(list).value.is_some() && !name.is_empty() {
+            done.seen = has(150);
+            if (!done.seen || open()) && !stop() {
+                if let Ok(p) = item.get_pattern::<UILegacyIAccessiblePattern>() {
+                    if p.get_default_action().is_ok_and(|a| !a.trim().is_empty()) {
+                        let _ = p.do_default_action();
+                    }
+                }
+                done.seen = has(150);
+            }
+            if (!done.seen || open()) && in_view && front && !stop() {
+                if let (Ok(r), Ok(a)) = (item.get_bounding_rectangle(), crate::desktop_native::ui_automation()) {
+                    let area = Area::new(r.get_left(), r.get_top(), r.get_width(), r.get_height());
+                    if let Ok((x, y)) = self.point(&a, item, area) {
+                        done.seen = mouse::press(x, y, false, 1, &|| if stop() { Err("Stopped, sir.".into()) } else { Ok(()) }).is_ok() && has(300);
+                        done.way = Way::Mouse;
+                    }
+                }
+            }
+        }
+        if open() {
+            self.fold(reading, l);
+        }
+        done.ms = started.elapsed().as_millis() as u64;
+        done
     }
 
     /// Asks the list itself for the option with exactly this name.

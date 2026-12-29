@@ -19,14 +19,14 @@ const BROKEN = {
   "order inside a window forgotten": ["if !needs[*n].contains(before) {", "if false && !needs[*n].contains(before) {"],
   "real mouse not alone": ["if i.front && pressing ||", "if false && pressing ||"],
   "keeps the old places after a press": ["            i.spot = None;\n            i.look_at = now;\n        }\n        let i = &mut self.items[n];", "            i.look_at = now;\n        }\n        let i = &mut self.items[n];"],
-  "forgets a program that hangs": ["                i.looking = false;\n", ""],
+  "forgets a program that hangs": ["            if hangs {\n                i.looking = false;\n            }\n", ""],
   "says done without looking": ["if done == all {", "if done <= all {"],
 };
 const dir = mkdtempSync(join(tmpdir(), "hands-"));
 let missed = 0;
 try {
   cpSync(here, join(dir, "scripts/clicking-harness"), { recursive: true, filter: (f) => !f.includes("target") && !f.endsWith(".tgz") });
-  for (const f of ["click_target.rs", "control_tree.rs", "desktop_control.rs", "hands.rs", "risk_words.rs", "sound_match.rs", "sound_match_cmudict.txt"]) cpSync(join(root, `src-tauri/src/${f}`), join(dir, `src-tauri/src/${f}`));
+  for (const f of ["click_target.rs", "control_tree.rs", "desktop_control.rs", "hands.rs", "hands_desk.rs", "risk_words.rs", "sound_match.rs", "sound_match_cmudict.txt"]) cpSync(join(root, `src-tauri/src/${f}`), join(dir, `src-tauri/src/${f}`));
   const file = join(dir, "src-tauri/src/hands.rs");
   const good = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
   const run = (text) => {

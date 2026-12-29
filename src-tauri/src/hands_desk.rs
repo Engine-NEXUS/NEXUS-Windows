@@ -207,6 +207,8 @@ mod on_windows {
             match (&step.action, done) {
                 (_, Err(_)) if stop() => Pressed::Stopped,
                 (Act::Choose { option }, Ok(_)) => match live.choose_in(&r, hit, option, front, &|name| self.plain_option(name), stop) {
+                    // some lists take only a real press
+                    Ok(Ok(d)) if !d.seen && !front => Pressed::NeedsFront,
                     Ok(Ok(d)) => seen(d.seen),
                     Ok(Err(_)) => Pressed::Failed(format!("it has no {option}")),
                     Err(why) => Pressed::Failed(why),
