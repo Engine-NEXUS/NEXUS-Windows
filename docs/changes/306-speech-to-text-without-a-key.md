@@ -117,7 +117,9 @@ understanding brings.
 | Real people, held out, ordinary speech that stays ordinary | today / 110m / Ultra | 4,154 | 97.5 / 98.0 / 98.4 % | the same | |
 | of these Indian speakers | today / 110m / Ultra | 2,395 | 99.6 / 99.8 / 100 % | the same | |
 | Computer voices, held out | 110m | 3,984 | 28.6 % | 33.8 % | 3.8 → 3.5 % |
+| | Ultra | 3,984 | 37.8 % | 43.1 % | 3.5 → 3.5 % |
 | of these without much noise | 110m | 2,656 | 36.3 % | 42.9 % | 3.6 → 3.3 % |
+| | Ultra | 2,656 | 44.2 % | 50.4 % | 3.4 → 3.3 % |
 | Computer voices, new sentences, new seed | 110m | 2,387 | 17.6 % | 20.7 % | 3.2 → 2.9 % |
 | | Ultra | 2,387 | 24.3 % | 27.4 % | 3.3 → 3.1 % |
 | Text commands with the mistakes made on real Indian voices | (110m) | 2,000,000 | 75.1 % | 77.7 % | 1.4 → 1.1 % |
@@ -126,6 +128,7 @@ understanding brings.
 
 The held-out totals were taken after round 4 and again at the end. Only totals were looked at, never a mistake; they did not
 change in between.
+
 Both engines read all 22,124 real recordings. The part used for fixing (17,563) gives the same picture, so nothing was fitted to it:
 
 | Not held out | Words wrong | Indian speakers | 1,562 commands right, before → after |
@@ -133,8 +136,8 @@ Both engines read all 22,124 real recordings. The part used for fixing (17,563) 
 | Parakeet 110m | 11.9 % | 8.9 % | 56.0 → 57.0 % |
 | Parakeet Ultra | 9.1 % | 6.1 % | 63.4 → 65.0 % |
 
-The 110m also read all 21,649 computer voices, Ultra the 2,400 new ones; for the first 19,249 it is too slow. The other engines read the sample of 800 only;
-today's engine read the held-out part as well.
+Both also read all 21,649 computer voices. For the other engines that would have been too slow: they read the sample of 800,
+and today's engine the held-out part as well.
 
 **The goal of 97 of 100 is not reached, and it could not be measured properly.** The open collections hold almost no Indian
 speaker giving commands: 30 recordings, 10 of them held out. Common Voice, the large Indian collection, is read sentences. The best
@@ -153,8 +156,8 @@ How to read the low numbers:
 - The name, the song or the number is often what is lost: 8 to 12 of 100 text commands do the right thing with a wrong one.
 - "Open github desktop", "page up", "page down" and "read my messages from the family group" are not understood even when
   every word is right. This is the parser, not the hearing, and is left to the session that owns it.
-- Parakeet 110m writes "ten am" as "ten arm" or "tanum", and "stop" sometimes in another alphabet. `only_english.py` blocks the other
-  alphabets; the first one is repaired after a number from one to twelve.
+- Parakeet 110m writes "ten am" as "ten arm" (repaired) or "tanum" (not repaired). Parakeet Ultra and v3 sometimes write a short
+  word like "stop" in another alphabet; `only_english.py` blocks the other alphabets, but a few words then come out wrong.
 - `wordings::every_wording_reaches_its_feature` fails on Linux ("check for windows updates" exists on Windows only). It failed before.
 
 ## Not tested
