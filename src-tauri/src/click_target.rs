@@ -196,15 +196,6 @@ fn roles(noun: &str) -> (&'static [Role], &'static [Role]) {
     NOUNS.iter().find(|(n, _, _)| *n == noun).map_or((&[], &[]), |(_, a, b)| (a, b))
 }
 
-/// "buttons" and "boxes" as one of them.
-fn singular(w: &str) -> &str {
-    match w {
-        "boxes" | "checkboxes" | "switches" => &w[..w.len() - 2],
-        w if w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") => &w[..w.len() - 1],
-        w => w,
-    }
-}
-
 /// The kind of control a phrase ends with, and the phrase without it.
 fn noun_at_end(phrase: &str) -> Option<(&'static str, &str)> {
     nouns_at_end(phrase).next()

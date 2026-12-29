@@ -154,7 +154,7 @@ mod real {
         }
         open.insert("calculator".into(), start("calc.exe", 15_000).expect("calculator"));
         let data = std::env::temp_dir().join("nexus-edge-four");
-        let edge = start(&format!("msedge.exe|--no-first-run|--no-default-browser-check|--disable-sync|--user-data-dir={}|--app=http://127.0.0.1:{port}/shop-1.html", data.display()), 25_000).expect("edge");
+        let edge = start(&format!("msedge.exe|--no-first-run|--no-default-browser-check|--disable-sync|--user-data-dir={}|--app=http://127.0.0.1:{port}/files-1.html", data.display()), 25_000).expect("edge");
         place(edge.hwnd, 400, 0, 620, 700);
         open.insert("page".into(), edge);
         for _ in 0..100 { if !told.lock().unwrap().list.is_empty() { break } sleep(100) }

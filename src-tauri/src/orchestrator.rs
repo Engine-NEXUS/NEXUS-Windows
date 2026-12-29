@@ -1833,7 +1833,7 @@ async fn process_transcript_inner<R: Runtime>(
                 return run_laptop(app, slots.clone()).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
-                return Box::pin(run_four_cursors(app, serde_json::from_value(slots["parts"].clone()).ok())).await;
+                return Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(serde_json::from_value(slots["parts"].clone()).unwrap_or_default()))).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
                 return Box::pin(run_click_target(app, slots.clone())).await;
@@ -2369,7 +2369,7 @@ async fn process_transcript_inner<R: Runtime>(
                 return run_laptop(app, slots.clone()).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
-                return Box::pin(run_four_cursors(app, serde_json::from_value(slots["parts"].clone()).ok())).await;
+                return Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(serde_json::from_value(slots["parts"].clone()).unwrap_or_default()))).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
                 return Box::pin(run_click_target(app, slots.clone())).await;
@@ -5415,7 +5415,7 @@ async fn run_after_yes<R: Runtime>(app: AppHandle<R>, what: crate::needs_yes::Wa
         Waiting::Block { target, platform, days } => run_block_contact(app, target, platform, days).await,
         Waiting::Forget { key } => run_memory_forget(app, key).await,
         Waiting::CancelAll { cmd } => crate::voice_reminders::run(app, cmd).await,
-        Waiting::Plan => run_four_cursors(app, None).await,
+        Waiting::Plan => run_four_cursors(app, crate::hands_run::Said::Answer(true)).await,
         Waiting::Press { name, x, y, window } => {
             let (request_id, _) = install_new_request(Subsystem::LocalCommand);
             let _armed = crate::ghost_guard::Armed::new();
@@ -7255,8 +7255,13 @@ async fn run_offer_reply<R: Runtime>(
             clear_active_request(&request_id);
             return Box::pin(run_after_yes(app, what)).await;
         }
-        (Offer::Request { what }, _) => {
+        (Offer::Request { what }, answer) => {
             note_decision(&app, &what, "declined", "");
+            // a no to one step: the others that do not need it go on
+            if what == crate::needs_yes::Waiting::Plan && answer == Reply::No {
+                clear_active_request(&request_id);
+                return Box::pin(run_four_cursors(app, crate::hands_run::Said::Answer(false))).await;
+            }
             crate::needs_yes::left_alone(&what)
         }
         (Offer::CodingAgent { prompt }, Reply::Yes) => {
@@ -10920,17 +10925,14 @@ async fn run_screen_point<R: Runtime>(app: AppHandle<R>, slots: serde_json::Valu
     say_and_finish(&app, request_id, line)
 }
 
-/// Several clicks at once (`hands_run`). `None`: go on with the plan that waited for a yes.
-async fn run_four_cursors<R: Runtime>(app: AppHandle<R>, parts: Option<Vec<crate::hands_run::Part>>) -> Result<ProcessResult, String> {
-    use crate::hands_run::{after_yes, run, Out};
+/// Several clicks at once (`hands_run`), or the answer to the question of a plan that waits.
+async fn run_four_cursors<R: Runtime>(app: AppHandle<R>, said: crate::hands_run::Said) -> Result<ProcessResult, String> {
+    use crate::hands_run::Out;
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     let (own, id) = (app.clone(), request_id.clone());
     let out = tokio::task::spawn_blocking(move || {
         let stopped = || was_cancelled(&id);
-        match parts {
-            Some(parts) => run(&own, parts, &stopped),
-            None => after_yes(&own, &stopped),
-        }
+        crate::hands_run::run(&own, said, &stopped)
     })
     .await
     .unwrap_or_else(|_| Out::Say("I couldn't do that, sir.".into()));

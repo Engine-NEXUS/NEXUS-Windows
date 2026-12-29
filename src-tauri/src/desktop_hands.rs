@@ -662,9 +662,6 @@ impl Live {
         }
     }
 
-    pub fn state_line(&self, reading: &Reading, n: usize) -> String {
-        format!("{:?}", state(&self.parts[reading.controls[n].at]))
-    }
 }
 
 impl Live {

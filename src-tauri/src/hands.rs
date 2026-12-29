@@ -181,10 +181,6 @@ impl Hands {
     pub fn finished(&self) -> bool {
         self.stopped.is_some() || self.items.iter().all(|i| matches!(i.state, State::Done | State::Failed(_) | State::Dropped))
     }
-    /// Waits for a yes.
-    pub fn asks(&self) -> bool {
-        self.asked.is_some() && !self.finished()
-    }
 
     pub fn take(&mut self, now: u64, event: Event) -> Vec<Order> {
         let mut out = Vec::new();

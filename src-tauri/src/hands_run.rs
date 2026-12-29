@@ -139,26 +139,31 @@ pub(crate) enum Out {
 static HELD: Mutex<Option<(Box<Hands>, Instant)>> = Mutex::new(None);
 const HELD_FOR: Duration = Duration::from_secs(45);
 
+pub(crate) enum Said {
+    Parts(Vec<Part>),
+    /// To the question of a plan that waits.
+    Answer(bool),
+}
+
 /// Runs what was said. Blocking.
-pub(crate) fn run<R: tauri::Runtime>(app: &tauri::AppHandle<R>, parts: Vec<Part>, stopped: &(dyn Fn() -> bool + Sync)) -> Out {
-    let front = desktop::front_name();
-    run_plan(app, steps(parts, &front, &desktop::is_open), stopped)
-}
-
-/// Runs a finished plan. Blocking.
-pub(crate) fn run_plan<R: tauri::Runtime>(app: &tauri::AppHandle<R>, steps: Vec<Step>, stopped: &(dyn Fn() -> bool + Sync)) -> Out {
-    match Hands::new(steps, HANDS) {
-        Ok(hands) => desktop::go(app, hands, crate::hands::Event::Tick, stopped),
-        Err(why) => Out::Say(format!("I can't do that plan, sir. {why}")),
-    }
-}
-
-/// Goes on after a yes. Blocking.
-pub(crate) fn after_yes<R: tauri::Runtime>(app: &tauri::AppHandle<R>, stopped: &(dyn Fn() -> bool + Sync)) -> Out {
-    let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
-    match held.filter(|(_, at)| at.elapsed() < HELD_FOR) {
-        Some((hands, _)) => desktop::go(app, *hands, crate::hands::Event::Yes, stopped),
-        None => Out::Say("That was too long ago, sir, so I pressed nothing more.".into()),
+pub(crate) fn run<R: tauri::Runtime>(app: &tauri::AppHandle<R>, said: Said, stopped: &(dyn Fn() -> bool + Sync)) -> Out {
+    use crate::hands::Event;
+    match said {
+        Said::Parts(parts) => {
+            let front = desktop::front_name();
+            match Hands::new(steps(parts, &front, &desktop::is_open), HANDS) {
+                Ok(hands) => desktop::go(app, hands, Event::Tick, stopped),
+                Err(why) => Out::Say(format!("I can't do that plan, sir. {why}")),
+            }
+        }
+        Said::Answer(yes) => {
+            let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match held.filter(|(_, at)| at.elapsed() < HELD_FOR) {
+                Some((hands, _)) => desktop::go(app, *hands, if yes { Event::Yes } else { Event::No }, stopped),
+                None if yes => Out::Say("That was too long ago, sir, so I pressed nothing more.".into()),
+                None => Out::Say("Understood, sir. I pressed nothing more.".into()),
+            }
+        }
     }
 }
 
