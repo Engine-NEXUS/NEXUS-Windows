@@ -114,7 +114,7 @@ impl Watch {
         thread_local! {
             static HERE: std::cell::RefCell<Option<Arc<Counts>>> = const { std::cell::RefCell::new(None) };
         }
-        unsafe extern "system" fn heard(_: HWINEVENTHOOK, event: u32, _: HWND, object: i32, _: i32, _: u32, _: u32) {
+        unsafe extern "system" fn heard(_: HWINEVENTHOOK, event: u32, _: HWND, object: i32, child: i32, _: u32, _: u32) {
             // the mouse pointer and the typing cursor are objects too
             if matches!(object, -8 | -9) {
                 return;
@@ -123,6 +123,8 @@ impl Watch {
                 let h = h.borrow();
                 let Some(c) = h.as_ref() else { return };
                 let shape = matches!(event, 4..=7 | EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_REORDER);
+                // new words in a row or a menu that is no window of its own: only a new reading sees them
+                let shape = shape || event == EVENT_OBJECT_NAMECHANGE && child != 0;
                 // 0 is a whole window: those are compared one by one (`children`, `floating`)
                 if shape && object != 0 {
                     c.shape.fetch_add(1, Ordering::SeqCst);
