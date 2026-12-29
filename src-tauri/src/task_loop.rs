@@ -885,6 +885,9 @@ impl Run<'_> {
         if let Some(risk) = judge(&self.view) {
             known = risk::of(&act, &self.view).is_some();
             let q = Question::about(risk, what.clone(), &self.view, &self.finish.typed_out_of_sight(&self.view));
+            if known && self.finish.might_be_done() && self.finish.missing().is_empty() {
+                return self.refuse("everything that was asked for is there already".into(), End::Declined { step: what, silent: false });
+            }
             if self.finish.forbids(risk, &self.view.window) {
                 return self.refuse("the owner said not to do that".into(), End::Declined { step: what, silent: false });
             }

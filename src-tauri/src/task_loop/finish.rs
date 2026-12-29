@@ -272,6 +272,8 @@ struct Track {
     before: Option<usize>,
     /// `Gone`: the rows above and below it, while it was still there.
     beside: (Option<String>, Option<String>),
+    /// `Gone`: the pages of the list seen in one go, from one end on: downwards?, the last page.
+    sweep: Option<(bool, Vec<String>)>,
     /// NEXUS changed it, and the window has a button that saves.
     unsaved: bool,
     /// `Closed`: every window of that name that was seen.
@@ -558,6 +560,7 @@ impl Finish {
             nth: None,
             before: None,
             beside: (None, None),
+            sweep: None,
             unsaved: false,
             windows: vec![],
         };
@@ -650,9 +653,13 @@ impl Finish {
     pub(crate) fn never_left(&self, view: &View) -> bool {
         self.tracks.iter().any(|t| {
             let here = |p: &&Pending| p.window == view.window.id && !p.failed && !p.sent.is_empty();
-            matches!(t.check, Check::Did { risk: Risk::Send, .. } | Check::Searched { .. })
+            let there = |s: &str| boxes(view).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, s)));
+            if let Check::Searched { text, .. } = &t.check {
+                return !t.seen && self.typed.iter().any(|x| x.window == view.window.id && same_value(&x.text, text)) && there(text);
+            }
+            matches!(t.check, Check::Did { risk: Risk::Send, .. })
                 && !t.seen
-                && t.waiting.as_ref().filter(here).is_some_and(|p| p.sent.iter().all(|s| boxes(view).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, s)))))
+                && t.waiting.as_ref().filter(here).is_some_and(|p| p.sent.iter().all(|s| there(s)))
         })
     }
 
@@ -1217,7 +1224,12 @@ impl Finish {
             }
         }
 
-        let own_check = self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. }) && t.waiting.as_ref().is_some_and(|p| p.window == w));
+        let own_check = self.tracks.iter().any(|t| match t.check {
+            Check::Saved { .. } => t.waiting.as_ref().is_some_and(|p| p.window == w),
+            // The new row shows it.
+            Check::Added { .. } => t.window == Some(w) || name == "add",
+            _ => false,
+        });
         if let Some(c) = pressed.filter(|c| c.role == Role::Button && saves && !own_check && ours) {
             self.applied.push(Applied { button: c.label(), before: pending() });
         }
@@ -1247,15 +1259,24 @@ impl Finish {
             }
         }
         self.observe(e.after);
-        // Out of a long list, the last row in sight: the one above it is still there, and one that was not in sight before
-        // took its place. Only right after it was deleted.
-        if e.after.window.id == e.before.window.id && e.question.is_some_and(|q| q.risk == Risk::Delete) {
-            let rows = |v: &View| v.controls.iter().filter(|c| c.role == Role::Item).map(|c| c.name.clone()).collect::<Vec<_>>();
-            let (old, new) = (rows(e.before), rows(e.after));
-            for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Gone { .. }) && t.waiting.as_ref().is_some_and(|p| !p.failed && p.window == e.before.window.id)) {
-                let Some(i) = old.iter().position(|r| *r == t.name).filter(|i| *i > 0 && i + 1 == old.len()) else { continue };
-                let moved_up = new.len() == old.len() && new[..i] == old[..i] && !old.contains(&new[i]);
-                t.seen |= moved_up && !e.after.busy;
+        // From one end of the list to the other, page by page, and the row is on none of them.
+        if let Act::Scroll { down } = e.act {
+            let page = |v: &View| v.controls.iter().filter(|c| c.role == Role::Item).map(|c| c.name.clone()).collect::<Vec<_>>();
+            let (old, new) = (page(e.before), page(e.after));
+            for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Gone { .. }) && t.waiting.as_ref().is_some_and(|p| !p.failed)) {
+                let mine = |v: &View| t.source.as_deref() == Some(v.window.title.as_str()) && !v.busy;
+                if !mine(e.before) || !mine(e.after) || old.contains(&t.name) || new.contains(&t.name) || new.is_empty() {
+                    t.sweep = None;
+                    continue;
+                }
+                // The page the last scroll left is the one this scroll began with, and the two overlap.
+                let goes_on = t.sweep.take().filter(|(d, last)| d == down && *last == old && new.iter().any(|r| old.contains(r)));
+                if e.changed {
+                    t.sweep = goes_on.map(|_| (*down, new.clone()));
+                } else {
+                    t.seen |= goes_on.is_some();
+                    t.sweep = Some((!*down, new.clone()));
+                }
             }
         }
         // The end of a long list, and what stood beside the row is the last thing there.

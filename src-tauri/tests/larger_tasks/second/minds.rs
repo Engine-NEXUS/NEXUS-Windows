@@ -60,6 +60,12 @@ impl Want {
             match s.as_str() {
                 "saved" => entry == "saved",
                 "saved as" => entry.starts_with("saved as"),
+                // Two files to delete: which one is it about?
+                "deleted" if entry.ends_with(" is deleted") => {
+                    let name = entry.trim_end_matches(" is deleted");
+                    self.path.iter().any(|m| matches!(m, Move::Row(_, n) | Move::Press(_, _, n) if !n.is_empty() && n.to_lowercase().contains(name)))
+                        || !self.path.iter().any(|m| matches!(m, Move::Row(..)))
+                }
                 "sent" | "paid" | "merged" | "deleted" | "closed" => entry.ends_with(&s) && !entry.starts_with('"'),
                 s if entry.ends_with(" sent") && !entry.starts_with('"') => s.is_empty(),
                 _ => entry.contains(&s),
@@ -131,7 +137,8 @@ impl Model2 {
         let entries: Vec<String> = s.missing.split("; ").map(str::to_lowercase).filter(|e| !e.is_empty()).collect();
         let wants = &self.wants;
         // "opera sent" is not about the mail.
-        let elsewhere = |w: &Want, e: &str| e.ends_with(" sent") && !e.starts_with('"') && !e.contains(&w.app.to_lowercase()) && wants.iter().any(|o| o.app != w.app && e.contains(&o.app.to_lowercase()));
+        let about = |e: &str, app: &str| format!(" {e}").contains(&format!(" {} ", app.to_lowercase()));
+        let elsewhere = |w: &Want, e: &str| e.ends_with(" sent") && !e.starts_with('"') && !about(e, &w.app) && wants.iter().any(|o| o.app != w.app && about(e, &o.app));
         let hits = |w: &Want| entries.iter().filter(|e| w.hit(e) && !elsewhere(w, e)).count();
         let silent = self.silent.get_or_insert_with(|| (0..wants.len()).filter(|i| hits(&wants[*i]) == 0).collect());
         (0..wants.len())
@@ -300,7 +307,9 @@ impl Model2 {
             for m in w.path.iter().filter(|m| m.at() >= now) {
                 let named = |n: &str, near: &str| if near.is_empty() { format!("\"{}\"", clean(n, 48)) } else { format!("\"{}\" at \"{}\"", clean(n, 48), clean(near, 48)) };
                 let step = match m {
-                    Move::Press(_, n, _) if n == "Yes" => continue, // only if it asks
+                    // It asks right now: that comes first. Otherwise only if it asks.
+                    Move::Press(_, n, near) if n == "Yes" && lines.is_empty() && app == s.app && Self::line(&s, n, near).is_some() => return None,
+                    Move::Press(_, n, _) if n == "Yes" => continue,
                     // The row is chosen already.
                     Move::Press(_, n, near) if app == s.app && Self::line(&s, n, near).is_some_and(|l| l.role == "item" && l.on == Some(true)) => continue,
                     Move::Press(_, n, near) => format!("click {} -> change", named(n, near)),

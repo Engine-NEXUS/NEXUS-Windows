@@ -465,7 +465,23 @@ pub(crate) fn read(request: &str) -> Reading {
         let particle = body.first().filter(|t| t.is(&["up", "down", "off", "out"])).map(|t| t.low.clone()).unwrap_or_default();
         let before = out.len();
         // "Open Outlook and email Ann saying …": the program is said. After other errands a new one may follow.
-        let home: Vec<String> = out.iter().rev().map(|(_, c)| c.place()).find(|p| !p.is_empty()).unwrap_or_default().to_vec();
+        // "Open Opera, enter Oslo in city, then submit it": "city" may be a box in Opera. Then it only goes on where the
+        // last errand was.
+        let mut home: Vec<String> = Vec::new();
+        for (_, c) in out.iter().rev().filter(|(_, c)| !c.place().is_empty()) {
+            match c {
+                Check::Text { label, .. } if label.is_empty() => {
+                    if home.is_empty() {
+                        home = c.place().to_vec();
+                    }
+                    continue;
+                }
+                Check::Window { .. } => home = c.place().to_vec(),
+                _ if home.is_empty() => home = c.place().to_vec(),
+                _ => {}
+            }
+            break;
+        }
         let opened = n.checked_sub(1).and_then(|n| all.get(n)).is_some_and(|c| c[0].is(&["open", "launch", "start", "go", "switch", "show", "bring"]));
         let next = all.get(n + 1).map_or("", |c| if c[0].quoted { "" } else { c[0].low.as_str() });
         let mut add = |c: Check| out.push((n, c));
