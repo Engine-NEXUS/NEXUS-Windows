@@ -115,6 +115,8 @@ pub(crate) struct Screen {
     pub doc: Option<String>,
     pub dirty: bool,
     pub fold: usize,
+    /// Something beside the list can be scrolled too, so there is always more than what is shown.
+    pub tree: bool,
     pub from: usize,
     pub keys: Vec<(&'static str, Vec<Fx>)>,
     /// Emptied when its window closes.
@@ -604,7 +606,7 @@ impl Shell {
             .collect();
         View {
             window: Window { id: w.id, pid: 400 + w.program as u32, app: p.app.clone(), title: if busy && p.splash_ms > 0 { p.app.clone() } else { title } },
-            controls, texts, busy, cut: s.fold > 0 && s.els.len() > s.fold, dialog: w.above.is_some(),
+            controls, texts, busy, cut: s.tree || (s.fold > 0 && s.els.len() > s.fold), dialog: w.above.is_some(),
         }
     }
 

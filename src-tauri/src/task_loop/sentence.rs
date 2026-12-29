@@ -145,7 +145,9 @@ pub(crate) fn clauses(tokens: Vec<Token>) -> Vec<Vec<Token>> {
         // "in opera, set …"
         if (k > i || paused || i == 0) && tokens.get(k).is_some_and(|t| t.is(&["in", "on", "inside"])) {
             let end = (k + 1..tokens.len().min(k + 6)).find(|&e| tokens[e].quoted || tokens[e].pause || verb(&tokens, e + 1));
-            if let Some(e) = end.filter(|&e| !tokens[e].quoted && verb(&tokens, e + 1)) {
+            // "in ten minutes turn off my computer" names no program.
+            let time = |e: usize| when(&tokens[k + 1..=e].iter().map(|t| t.low.clone()).collect::<Vec<_>>());
+            if let Some(e) = end.filter(|&e| !tokens[e].quoted && verb(&tokens, e + 1) && !time(e)) {
                 tokens[k] = Token::word("open");
                 tokens[e].pause = true;
             }

@@ -1501,7 +1501,7 @@ async fn process_transcript_inner<R: Runtime>(
     let larger_task = origin == crate::action_kernel::Origin::UserVoice
         && matches!(turn.ownership, crate::voice_profile::TurnOwnership::Verified | crate::voice_profile::TurnOwnership::Unenrolled)
         && app.path().app_data_dir().is_ok_and(|dir| crate::memcore::flag(&dir, "largerTasks", false))
-        && crate::task_run::wants(&transcript, unknown_command);
+        && crate::task_run::wants(&transcript, crate::task_run::heard(unmatched.as_ref(), unknown_command));
     if larger_task {
         let (request_id, _) = install_new_request(Subsystem::LocalCommand);
         let line = crate::task_run::start(&app, transcript);

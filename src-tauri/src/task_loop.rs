@@ -504,6 +504,21 @@ pub fn understands(request: &str) -> bool {
     unclear::gap(request).is_some() || Finish::read(request).checkable()
 }
 
+/// Several things in one sentence, at least one of them inside a program, and all of it understood: "open Notepad, write
+/// milk and save it". A command that knows only the first of them would do the wrong thing with the rest.
+pub(crate) fn several_errands(request: &str) -> bool {
+    let f = Finish::read(request);
+    // "On WhatsApp tell Rohan …" is one errand, although the program counts as opened.
+    let opens = request.split_whitespace().any(|w| ["open", "launch", "start", "go", "switch", "bring", "pull"].contains(&w.to_lowercase().as_str()));
+    (f.checkable() || (unclear::gap(request).is_some() && !f.missing().is_empty())) && f.errands(opens) > 1 && f.works_inside()
+}
+
+/// One thing inside a program the owner named, all of it understood.
+pub(crate) fn errand_in_a_program(request: &str) -> bool {
+    let f = Finish::read(request);
+    (f.checkable() || unclear::gap(request).is_some()) && f.works_inside() && f.names_a_place()
+}
+
 /// A window can be unreadable for a moment while it opens or closes.
 fn look(desktop: &mut dyn Desktop) -> Result<View, End> {
     let mut why = String::new();

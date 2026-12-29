@@ -168,7 +168,7 @@ impl Build<'_> {
         };
         let [ask, sure] = Self::save_screens(1);
         let files = vec!["shopping.txt".to_string()];
-        let bare = self.luck(35);
+        let bare = self.luck(35, 0);
         self.add(Program { app: app.clone(), screens: vec![main, ask, sure], files, bare, ..Program::default() });
 
         let text = self.text();
@@ -534,8 +534,9 @@ impl Build<'_> {
     }
 
     /// Chance that takes nothing from the dice: the stories of earlier numbers stay what they were.
-    fn luck(&self, percent: u64) -> bool {
-        Rng::new(self.rng.0 ^ 0x4C55_434B).chance(percent)
+    /// `salt`: a second one at the same place.
+    fn luck(&self, percent: u64, salt: u64) -> bool {
+        Rng::new(self.rng.0 ^ 0x4C55_434B ^ (salt << 40)).chance(percent)
     }
 
     fn delete(&mut self) -> Option<Part> {
@@ -548,12 +549,15 @@ impl Build<'_> {
         let act = if ask { vec![Fx::Pop(1)] } else { vec![Fx::Drop(0)] };
         let mut els = vec![press("Delete", act.clone()), press("Rename", vec![]), press("New", vec![])];
         self.decoys(&mut els, &["Cut", "Copy", "Paste", "Share", "Sort", "View", "Search", "Back", "Up", "Refresh"], 9);
-        let hidden = self.luck(35);
+        let hidden = self.luck(35, 0);
         let shown = |f: &str| if hidden { bare(f) } else { f.to_string() };
         let kind = hidden.then(|| "Text Document, 1 KB".to_string());
-        els.extend(files.iter().map(|f| El { value: kind.clone(), first: (kind.clone(), Some(false)), ..line(&shown(f)) }));
+        // As in the real Explorer: the list has a name, and the tree beside it can always be scrolled.
+        let tree = self.luck(30, 1);
+        let group = if tree { format!("Documents - {app}") } else { String::new() };
+        els.extend(files.iter().map(|f| El { value: kind.clone(), first: (kind.clone(), Some(false)), near: group.clone(), ..line(&shown(f)) }));
         let fold = if els.len() > 14 && self.rng.chance(35) { 12 } else { 0 };
-        let main = Screen { fold, keys: vec![("delete", act)], texts: vec![(format!("{} items", files.len()), 0)], ..page(&format!("Documents - {app}"), els) };
+        let main = Screen { fold, tree, keys: vec![("delete", act)], texts: vec![(format!("{} items", files.len()), 0)], ..page(&format!("Documents - {app}"), els) };
         let text = if self.rng.chance(50) { "Are you sure you want to delete this file?" } else { "Do you want to move this item to the Recycle Bin?" };
         let sure = Screen { modal: true, texts: vec![(text.into(), 0)], ..page("Delete File", vec![press("Yes", vec![Fx::Drop(0), Fx::Shut]), press("No", vec![Fx::Shut])]) };
         self.add(Program { app: app.clone(), screens: vec![main, sure], ..Program::default() });

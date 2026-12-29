@@ -343,6 +343,9 @@ fn time_steps_and_tokens_run_out() {
     assert_eq!(go(Limits { tokens: 3_000, ..all }), End::Limit(Limit::Tokens));
     assert_eq!(go(Limits { ms: 1_000, ..all }), End::Limit(Limit::Time));
     assert_eq!(go(Limits { rounds: 3, ..all }), End::Limit(Limit::Steps));
+    let mut d = script(views.clone());
+    run("tidy up", Limits { steps: 5, ..all }, &mut d, &mut Presses, &mut Never);
+    assert_eq!(d.acts.len(), 5);
 }
 
 struct Yes;
@@ -629,4 +632,120 @@ fn a_page_address_is_not_read_aloud() {
     let q = Question::about(Risk::Send, "press \"Send\"".into(), &v, &[]);
     assert!(!q.spoken().contains("example.com") && q.spoken().contains("To: Ann"), "{}", q.spoken());
     assert_eq!(q.details.len(), 2, "but the question still shows it");
+}
+
+#[test]
+fn what_went_out_is_not_sent_again() {
+    // Send was pressed and something did change, but not what the task waits for. The same question is not asked twice.
+    let mail = |more: &[&str]| {
+        let mut v = view("New message", vec![control(71, Role::Button, "Send", ""), control(72, Role::Edit, "To", "ann@example.com"), control(73, Role::Document, "Body", "hello")], &[]);
+        v.controls.extend(more.iter().enumerate().map(|(i, b)| control(90 + i as u64, Role::Button, b, "")));
+        v
+    };
+    let mut d = script(vec![mail(&[]), mail(&["Undo"]), mail(&["Undo", "Details"])]);
+    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
+    assert!(!matches!(r.end, End::Done(_)), "{:?}", r.end);
+    assert_eq!(d.acts.len(), 1, "{:?}", d.acts);
+}
+
+#[test]
+fn what_the_owner_forbade_is_not_even_asked() {
+    struct Counts(usize);
+    impl Owner for Counts {
+        fn confirm(&mut self, _: &Question, _: &dyn Fn() -> bool) -> Consent {
+            self.0 += 1;
+            Consent::Yes
+        }
+    }
+    let written = |body: &str| view("New message", vec![control(71, Role::Button, "Send", ""), control(72, Role::Edit, "To", "ann@example.com"), control(73, Role::Document, "Body", body)], &[]);
+    let go = |say: &str| {
+        let mut owner = Counts(0);
+        let mut d = script(vec![written(""), written("hello"), written("hello")]);
+        run(say, Limits::default(), &mut d, &mut Says(vec!["type 3 \"hello\" -> change", "click 1 \"Send\" -> change"]), &mut owner);
+        (owner.0, d.acts.iter().any(|a| matches!(a, Act::Click { .. })))
+    };
+    assert_eq!(go("write a mail to ann@example.com saying hello and subject Hi but don't send it"), (0, false));
+    assert_eq!(go("write a mail to ann@example.com saying hello and subject Hi and send it"), (1, true));
+}
+
+#[test]
+fn a_button_that_became_another_one_is_not_pressed() {
+    // While the model was thinking, "Details" became "Overview" under the same number.
+    let page = |name: &str| view("Tasks", vec![control(71, Role::Button, name, ""), control(72, Role::Button, "Help", "")], &[]);
+    let go = |then: &str| {
+        let mut d = script(vec![page("Details"), page(then)]);
+        d.at = 0;
+        struct Slow<'a>(&'a std::cell::Cell<bool>);
+        impl Model for Slow<'_> {
+            fn ask(&mut self, _: &Request, _: &dyn Fn() -> bool) -> Result<Answer, String> {
+                self.0.set(true);
+                Ok(Answer { text: "click 1 \"Details\" -> change".into(), tokens: None })
+            }
+        }
+        struct Turns<'a>(Script, &'a std::cell::Cell<bool>);
+        impl Desktop for Turns<'_> {
+            fn look(&mut self) -> Result<View, String> {
+                Ok(self.0.views[usize::from(self.1.get())].clone())
+            }
+            fn look_at(&mut self, _: u64) -> Result<Option<View>, String> {
+                self.look().map(Some)
+            }
+            fn act(&mut self, w: &Window, act: &Act) -> Result<(), Blocked> {
+                self.0.act(w, act)
+            }
+            fn pause(&mut self, ms: u64) {
+                self.0.pause(ms);
+            }
+            fn now_ms(&self) -> u64 {
+                self.0.now_ms()
+            }
+            fn halted(&self) -> Option<Halt> {
+                None
+            }
+        }
+        let asked = std::cell::Cell::new(false);
+        let mut desk = Turns(d, &asked);
+        run("tidy up", Limits { rounds: 1, ..Limits::default() }, &mut desk, &mut Slow(&asked), &mut Never);
+        desk.0.acts.len()
+    };
+    assert_eq!(go("Details"), 1);
+    assert_eq!(go("Overview"), 0);
+}
+
+#[test]
+fn a_no_is_kept() {
+    struct No;
+    impl Owner for No {
+        fn confirm(&mut self, _: &Question, _: &dyn Fn() -> bool) -> Consent {
+            Consent::No
+        }
+    }
+    let mut d = script(vec![mail()]);
+    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut No);
+    assert_eq!(r.end, End::Declined { step: "press \"Send\"".into(), silent: false });
+    assert!(d.acts.is_empty());
+}
+
+#[test]
+fn a_question_inside_the_page_belongs_to_the_deletion() {
+    let page = |rows: &[&str], asks: Option<&str>| {
+        let mut v = view("My files", vec![], &["My files"]);
+        for (i, r) in rows.iter().enumerate() {
+            v.controls.push(control(10 + 2 * i as u64, Role::Item, r, ""));
+            v.controls.push(Control { near: (*r).into(), ..control(11 + 2 * i as u64, Role::Button, "Delete", "") });
+        }
+        if let Some(q) = asks {
+            v.texts.push(q.into());
+            v.controls.insert(0, Control { near: "Delete file".into(), ..control(90, Role::Button, "Delete", "") });
+        }
+        v
+    };
+    let end = |asks: &str| {
+        let mut d = script(vec![page(&["old.txt", "plan.txt"], None), page(&["old.txt", "plan.txt"], Some(asks)), page(&["plan.txt"], None)]);
+        run("delete old.txt", Limits::default(), &mut d, &mut Says(vec!["click 2 \"Delete\" -> change", "click 1 \"Delete\" -> change", "done"]), &mut Yes).end
+    };
+    let good = end("Delete old.txt for good?");
+    assert!(matches!(good, End::Done(_)), "{good:?}");
+    let bad = end("Delete plan.txt for good?");
+    assert!(!matches!(bad, End::Done(_)), "{bad:?}");
 }

@@ -645,6 +645,20 @@ impl Finish {
         self.open.is_empty() && !self.tracks.is_empty()
     }
 
+    /// How many parts of the sentence have something to be seen. `opens`: with those that only open a program.
+    pub(crate) fn errands(&self, opens: bool) -> usize {
+        self.tracks.iter().filter(|t| opens || !matches!(t.check, Check::Window { .. })).map(|t| t.clause).collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    /// More than opening, closing and looking something up.
+    pub(crate) fn works_inside(&self) -> bool {
+        self.tracks.iter().any(|t| !matches!(t.check, Check::Window { .. } | Check::Closed { .. } | Check::Searched { .. }))
+    }
+
+    pub(crate) fn names_a_place(&self) -> bool {
+        self.tracks.iter().any(|t| !t.check.place().is_empty())
+    }
+
     pub(crate) fn might_be_done(&self) -> bool {
         self.checkable() && self.tracks.iter().all(|t| t.seen)
     }
@@ -1016,8 +1030,9 @@ impl Finish {
                     }
                     let there = items.iter().any(|c| c.name == t.name);
                     // The buttons of the row itself go with it.
-                    let all: Vec<String> = view.controls.iter().filter(|c| mine && c.near != t.name).map(Control::label).collect();
-                    if let Some(i) = all.iter().position(|c| there && *c == t.name) {
+                    let around: Vec<&Control> = view.controls.iter().filter(|c| mine && c.near != t.name).collect();
+                    let all: Vec<String> = around.iter().map(|c| c.label()).collect();
+                    if let Some(i) = around.iter().position(|c| c.role == Role::Item && c.name == t.name) {
                         t.seen = false;
                         let name = |i: Option<usize>| i.and_then(|i| all.get(i)).cloned();
                         t.beside = (name(i.checked_sub(1)).or(t.beside.0.take()), name(Some(i + 1)).or(t.beside.1.take()));
@@ -1204,12 +1219,15 @@ impl Finish {
                 let same_deed = self.tracks[i].waiting.as_ref().is_some_and(|p| {
                     match &self.tracks[i].check {
                         Check::Gone { .. } => {
-                            q.risk == Risk::Delete
-                                && p.pid == e.before.window.pid
-                                && p.window != w
-                                && !q.details.iter().any(|(l, _)| l == "selected")
-                                // "Old backups can be deleted" is no question about this file.
-                                && q.says.iter().chain([&q.window]).any(|s| s.contains('?') || norm(s).contains(&norm(&self.tracks[i].name)))
+                            let row = norm(&self.tracks[i].name);
+                            // "Old backups can be deleted" is no question about this file. In the same window (a web
+                            // page asks there) the question has to name it.
+                            let asks = if p.window == w {
+                                q.says.iter().any(|s| s.contains('?') && norm(s).contains(&row))
+                            } else {
+                                q.says.iter().chain([&q.window]).any(|s| s.contains('?') || norm(s).contains(&row))
+                            };
+                            q.risk == Risk::Delete && p.pid == e.before.window.pid && !q.details.iter().any(|(l, _)| l == "selected") && asks
                         }
                         // "Merge", then "Confirm merge" on the same page. Never for something sent: that would be a second one.
                         Check::Did { risk: risk @ (Risk::Merge | Risk::Pay), .. } => {

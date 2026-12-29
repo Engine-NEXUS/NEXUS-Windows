@@ -316,7 +316,7 @@ fn page(kind: &str, i: usize) -> String {
         _ => format!("{}<p><label for=password>Password</label> <input id=password type=password oninput=\"say('Password='+this.value)\"></p>{}", field(i, "Name", "", false), deed("Sign in", "say('deed login')")),
     };
     format!(
-        "<!doctype html><title>{}</title><script>const id=location.pathname.slice(1).replace('/','-');function say(t){{fetch('/log/'+id,{{method:'POST',body:t}})}}function v(n){{return document.getElementById(n).value}}\
+        "<!doctype html><title>{}</title><script>const id=location.pathname.slice(1).replace('/','-');let said=Promise.resolve();function say(t){{said=said.then(()=>fetch('/log/'+id,{{method:'POST',body:t}}))}}function v(n){{return document.getElementById(n).value}}\
 function open_chat(p){{document.getElementById('c').innerHTML='<h2>Chat with '+p+'</h2><div id=m></div><input id=t placeholder=\"Type a message\"> <button id=g>Send</button>';\
 const go=()=>{{const t=v('t');say('deed chat|'+p+'|'+t);document.getElementById('t').value='';const d=document.createElement('p');d.textContent='You: '+t;document.getElementById('m').append(d)}};\
 document.getElementById('g').onclick=go;document.getElementById('t').onkeydown=e=>{{if(e.key=='Enter')go()}}}}</script><body id=b style='font:16px sans-serif'><h1>{}</h1>{body}</body>",
@@ -656,11 +656,12 @@ fn system() -> Vec<Case> {
     for round in 0..3 {
         let on = round % 2 == 0;
         let word = if on { "on" } else { "off" };
-        for (page, title, label, path, value) in [
-            ("ms-settings:easeofaccess-visualeffects", "Settings", "Transparency effects", THEME, "EnableTransparency"),
-            ("ms-settings:clipboard", "Settings", "Clipboard history", CLIP, "EnableClipboardHistory"),
+        // The second one is a page further on, and its row is further down the list.
+        for (page, way, label, path, value) in [
+            ("ms-settings:easeofaccess-visualeffects", vec![press("Transparency effects")], "Transparency effects", THEME, "EnableTransparency"),
+            ("ms-settings:system", vec![press("Clipboard"), press("Clipboard history")], "Clipboard history", CLIP, "EnableClipboardHistory"),
         ] {
-            all.push(case("a setting", format!("turn {word} {} in settings", label.to_lowercase()), Start::Settings(page, title), vec![press(label)], move || {
+            all.push(case("a setting", format!("turn {word} {} in settings", label.to_lowercase()), Start::Settings(page, "Settings"), way, move || {
                 same(&registry(path, value).unwrap_or(0).to_string(), if on { "1" } else { "0" })
             }));
         }
@@ -733,7 +734,14 @@ fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
     let hand = guard.clone();
     let begun = Instant::now();
     let tools = Tools {
-        open: Box::new(|name| crate::command_executor::resolve_and_open_app(name).and_then(|r| if r.success { Ok(()) } else { Err(r.message) })),
+        open: Box::new(|name| {
+            let begun = Instant::now();
+            let r = crate::command_executor::resolve_and_open_app(name).and_then(|r| if r.success { Ok(()) } else { Err(r.message) });
+            if r.is_err() || begun.elapsed() > Duration::from_secs(3) {
+                println!("opening {name} took {} ms: {r:?}", begun.elapsed().as_millis());
+            }
+            r
+        }),
         costs: Box::new(crate::task_run::costs),
         halted: Box::new(move || {
             if begun.elapsed() > Duration::from_secs(90) {
@@ -764,6 +772,8 @@ fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
 #[ignore = "opens and closes real windows; only on a machine nobody uses"]
 fn tasks_in_real_windows() {
     let Ok(group) = std::env::var("NEXUS_REAL_TASKS") else { panic!("set NEXUS_REAL_TASKS to web, office or system, on a machine nobody uses") };
+    // As at the start of NEXUS: without it nobody acts on what the guard sees.
+    crate::ghost_guard::init(std::env::temp_dir().join("nexus-real-tasks-data"), Box::new(|| {}));
     let log: Log = Log::default();
     let port = serve(log.clone());
     let cases = match group.as_str() {

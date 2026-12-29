@@ -7,6 +7,7 @@
 //! - Off unless the owner turns `largerTasks` on.
 
 use crate::memcore::offer::{self, Offer, Reply};
+use crate::unmatched::Unmatched;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -135,10 +136,37 @@ fn ask(question: &str, yes_no: bool, say: &dyn Fn(&str), halted: &dyn Fn() -> bo
     said
 }
 
-/// Whether a sentence no other command understood is a task for the screen: a request whose result can be checked.
-/// `not_talk`: it asks for something to be done (`unmatched`). Pure.
-pub(crate) fn wants(sentence: &str, not_talk: bool) -> bool {
-    not_talk && crate::task_loop::understands(sentence)
+/// What the rest of NEXUS made of a sentence.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Heard {
+    /// A command took it. That may be only its first part: "open Notepad and write milk" is a program of that name then.
+    Command,
+    /// It asks for something, and nobody knows how to do it.
+    NoCommand,
+    Talk,
+    /// Something else has its own answer for it, such as "shut the laptop".
+    Other,
+}
+
+/// `unmatched`: only for a sentence no command took. `nobody_else`: it is no phrase the owner taught NEXUS either.
+pub(crate) fn heard(unmatched: Option<&Unmatched>, nobody_else: bool) -> Heard {
+    match unmatched {
+        None => Heard::Command,
+        Some(Unmatched::NotUnderstood) if nobody_else => Heard::NoCommand,
+        Some(Unmatched::Talk) => Heard::Talk,
+        Some(_) => Heard::Other,
+    }
+}
+
+/// Whether a sentence is a task for the screen: a request whose result can be checked, and that no command does as a
+/// whole. Pure.
+pub(crate) fn wants(sentence: &str, heard: Heard) -> bool {
+    match heard {
+        Heard::NoCommand => crate::task_loop::understands(sentence),
+        Heard::Command => crate::task_loop::several_errands(sentence),
+        Heard::Talk => crate::task_loop::errand_in_a_program(sentence),
+        Heard::Other => false,
+    }
 }
 
 #[cfg(windows)]
@@ -276,6 +304,36 @@ mod tests {
         meant(SEND, true, offer::classify(text), text)
     }
 
+    fn taken(said: &str) -> bool {
+        let unmatched = crate::intent_parser::parse_deterministic(said).is_none().then(|| crate::unmatched::classify(said));
+        let nobody_else = unmatched == Some(Unmatched::NotUnderstood);
+        wants(said, heard(unmatched.as_ref(), nobody_else))
+    }
+
+    /// The commands NEXUS has keep their sentences, and talk stays talk.
+    #[test]
+    fn no_known_command_becomes_a_larger_task() {
+        let files = [
+            include_str!("../tests/fixtures/wordings/wordings.txt"),
+            include_str!("../tests/fixtures/wordings/unseen.txt"),
+            include_str!("../tests/fixtures/wordings/unseen-2.txt"),
+            include_str!("../tests/fixtures/wordings/bulk.txt"),
+            include_str!("../tests/fixtures/wordings/mentions.txt"),
+        ];
+        let wrong: Vec<&str> = files.into_iter().flat_map(crate::wordings::groups).map(|(_, said)| said).filter(|said| taken(said)).collect();
+        assert!(wrong.is_empty(), "{} commands are taken away:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// `NEXUS_WORDINGS`: how many of these sentences become a larger task, and which do not.
+    #[test]
+    #[ignore]
+    fn how_many_reach_the_loop() {
+        let text = std::fs::read_to_string(std::env::var("NEXUS_WORDINGS").expect("NEXUS_WORDINGS")).expect("file");
+        let all: Vec<&str> = crate::wordings::groups(&text).into_iter().map(|(_, said)| said).collect();
+        let not: Vec<&str> = all.iter().copied().filter(|said| !taken(said)).collect();
+        println!("{} of {} reach the loop. Not:\n{}", all.len() - not.len(), all.len(), not.join("\n"));
+    }
+
     #[test]
     fn a_yes_is_a_yes_also_with_the_step_said_again() {
         for yes in ["yes", "Yes, please.", "go ahead", "yes send it", "Send it.", "Nexus, send it"] {
@@ -338,8 +396,8 @@ mod tests {
 
     #[test]
     fn only_a_request_that_can_be_checked_starts_a_task() {
-        assert!(wants("write a mail to anna that says I am late", true));
-        assert!(!wants("write a mail to anna that says I am late", false));
-        assert!(!wants("be happy", true));
+        assert!(wants("write a mail to anna that says I am late", Heard::NoCommand));
+        assert!(!wants("write a mail to anna that says I am late", Heard::Command));
+        assert!(!wants("be happy", Heard::NoCommand));
     }
 }
