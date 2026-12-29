@@ -124,3 +124,19 @@ jobs:
         run: |
           node pages.mjs "$env:RUNNER_TEMP\pages" 6
           ./target/release/clicks.exe "$env:RUNNER_TEMP\pages" 1000 $env:GITHUB_RUN_NUMBER
+  # Plans with four cursors at once in four programs, some stopped by a hand on the mouse.
+  four:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: Build
+        working-directory: scripts/clicking-harness
+        run: cargo build --release --bin four
+      - name: Run
+        working-directory: scripts/clicking-harness
+        run: |
+          node pages.mjs "$env:RUNNER_TEMP\pages" 2
+          ./target/release/four.exe "$env:RUNNER_TEMP\pages" 300 $env:GITHUB_RUN_NUMBER

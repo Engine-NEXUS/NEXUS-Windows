@@ -14,77 +14,13 @@ fn main() {
 #[cfg(windows)]
 mod real {
     use nexus_clicking::click_target::{choose, choose_place, names_a_color, parse, Act, Before, Choice, Hit};
-    use nexus_clicking::control_tree::Role;
     use nexus_clicking::desktop_control::WindowIdentity;
-    use nexus_clicking::desktop_hands::{read_window, see_colors};
+    use nexus_clicking::desktop_hands::{look_further, read_window, see_colors};
     use nexus_clicking::live::*;
     use nexus_clicking::Rng;
-    use serde::Deserialize;
     use std::collections::BTreeMap;
-    use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
-
-    #[derive(Deserialize, Clone, Debug)]
-    struct Part { k: String, kind: String, name: String, off: bool, view: bool, options: Vec<String> }
-    #[derive(Clone, Debug, PartialEq)]
-    struct Used { k: String, how: String, v: String }
-    #[derive(Default)]
-    struct Page { list: Vec<Part>, hits: Vec<Used> }
-
-    fn unescape(s: &str) -> String {
-        let mut out = Vec::new();
-        let b = s.as_bytes();
-        let mut i = 0;
-        while i < b.len() {
-            match b[i] {
-                b'%' if i + 2 < b.len() => { out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap_or(b'?')); i += 2 }
-                b'+' => out.push(b' '),
-                c => out.push(c),
-            }
-            i += 1;
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    }
-    /// Gives out the pages and takes in what they tell.
-    fn serve(dir: std::path::PathBuf, told: Arc<Mutex<Page>>) -> u16 {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
-        let port = l.local_addr().expect("address").port();
-        std::thread::spawn(move || for s in l.incoming().flatten() {
-            let (dir, told) = (dir.clone(), told.clone());
-            std::thread::spawn(move || {
-                let mut s = s;
-                let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
-                let mut got = Vec::new();
-                let mut b = [0u8; 65536];
-                let (head, len) = loop {
-                    let Ok(n) = s.read(&mut b) else { return };
-                    if n == 0 { return }
-                    got.extend_from_slice(&b[..n]);
-                    if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let h = String::from_utf8_lossy(&got[..i]).into_owned();
-                        let len = h.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
-                        break (h, i + 4 + len);
-                    }
-                };
-                while got.len() < len { match s.read(&mut b) { Ok(n) if n > 0 => got.extend_from_slice(&b[..n]), _ => break } }
-                let path = head.split(' ').nth(1).unwrap_or("/").to_string();
-                let mut body = Vec::new();
-                if let Some(q) = path.strip_prefix("/hit?") {
-                    let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(k)).map(unescape).unwrap_or_default();
-                    told.lock().unwrap().hits.push(Used { k: get("k="), how: get("how="), v: get("v=") });
-                } else if path == "/list" {
-                    let at = head.len() + 4;
-                    told.lock().unwrap().list = serde_json::from_slice(&got[at..]).unwrap_or_default();
-                } else {
-                    body = std::fs::read(dir.join(path.trim_start_matches('/'))).unwrap_or_default();
-                }
-                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes());
-                let _ = s.write_all(&body);
-            });
-        });
-        port
-    }
 
     #[derive(Default)]
     struct Sum { by: BTreeMap<String, (u32, u32)>, ms: Vec<u64>, mouse: u32, faults: Vec<String>, unseen: u32 }
@@ -110,6 +46,9 @@ mod real {
             r = live.reading();
             c = choose(&q, &r, &Before::default());
         }
+        if matches!(c, Choice::Nothing(_)) && !matches!(q.act, Act::Fill { .. } | Act::Tick { .. }) {
+            if let Some(found) = look_further(w, &q, &|| false) { (live, r, c) = found; }
+        }
         if let Choice::Away(i) = c {
             live.act(&r, Hit::Control(i), &Act::Show, None, true, &|| false)?;
             if q.act == Act::Show { return Ok(r.controls[i].name.clone()) }
@@ -118,7 +57,7 @@ mod real {
             r = live.reading();
             c = choose(&q, &r, &Before::default());
         }
-        let hit = match c { Choice::One(h) => h, other => return Err(format!("chose {other:?}").chars().take(160).collect()) };
+        let hit = match c { Choice::One(h) => h, other => return Err(format!("chose {other:?} in {:?} with {} controls, first {:?}", title(w.hwnd), r.controls.len(), r.controls.iter().map(|c| c.name.as_str()).filter(|n| !n.is_empty()).take(8).collect::<Vec<_>>()).chars().take(320).collect()) };
         let to = match &q.act { Act::Drag { to } => match choose_place(to, &r, &Before::default()) { Choice::One(h) => Some(r.area_of(h)), _ => return Err("no end for the drag".into()) }, _ => None };
         let name = r.name_of(hit).to_string();
         let d = live.act(&r, hit, &q.act, to, true, &|| false).map_err(|e| format!("{name}: {e}"))?;
@@ -127,18 +66,7 @@ mod real {
         if format!("{:?}", d.way) == "Mouse" { sum.mouse += 1; }
         if !d.seen { sum.unseen += 1; }
         if let Act::Choose { option } = &q.act {
-            for _ in 0..12 {
-                sleep(60);
-                let now = read_window(w, true)?;
-                let mut o = now.reading();
-                o.words.clear();
-                o.controls.retain(|c| matches!(c.role, Role::Item | Role::Menu | Role::Radio) && c.enabled);
-                let pick = nexus_clicking::click_target::Request { act: Act::Press, target: option.clone() };
-                let h = match choose(&pick, &o, &Before::default()) { Choice::One(h) => h, Choice::Away(i) => Hit::Control(i), _ => continue };
-                now.act(&o, h, &Act::Press, None, true, &|| false)?;
-                return Ok(option.clone());
-            }
-            return Err("the option did not show".into());
+            return match live.choose_in(&r, hit, option, true, &|_| Ok(()), &|| false)? { Ok(_) => Ok(option.clone()), Err(names) => Err(format!("the option did not show, only {names:?}")) };
         }
         Ok(name)
     }
@@ -168,7 +96,9 @@ mod real {
             to_front(w.hwnd);
             let Some(list) = wait(8000, || { let l = told.lock().unwrap().list.clone(); (!l.is_empty()).then_some(l) }) else { println!("{f}: the page said nothing"); close(w.hwnd); continue };
             let _ = settled(&w, false, 5000);
-            let usable: Vec<&Part> = list.iter().filter(|p| { let n = plain(&p.name); !p.off && !n.is_empty() && n.split(' ').count() <= 7 && list.iter().filter(|o| plain(&o.name).starts_with(&n) || plain(&o.name).ends_with(&n)).count() == 1 }).collect();
+            let usable: Vec<&Part> = list.iter().filter(|p| { let n = plain(&p.name); !p.off && !p.covered && !n.is_empty() && n.split(' ').count() <= 7 && list.iter().filter(|o| plain(&o.name).starts_with(&n) || plain(&o.name).ends_with(&n)).count() == 1 }).collect();
+            // text or an option that is there already changes nothing, so the page says nothing
+            let mut set: BTreeMap<String, String> = BTreeMap::new();
             for _ in 0..14.min(usable.len()) {
                 let p = *rng.pick(&usable);
                 let n = plain(&p.name);
@@ -189,6 +119,7 @@ mod real {
                 };
                 // an email box takes no other text, a box for digits neither
                 if value.is_some() && p.kind == "box" && (n.contains("email address") || n.contains("password")) { continue }
+                if value.is_some() && set.get(&p.k) == value.as_ref() { continue }
                 told.lock().unwrap().hits.clear();
                 let got = say(&w, &said, sum);
                 let ok = match &got {
@@ -203,6 +134,7 @@ mod real {
                         }
                     }
                 };
+                if let (Ok(()), Some(v)) = (&ok, value) { set.insert(p.k.clone(), v); }
                 sum.note("edge", &format!("{f}: {said}"), ok);
                 sleep(40);
             }
@@ -285,7 +217,7 @@ mod real {
                 let Some(w) = start(&format!("explorer.exe|{folder}"), 9000) else { println!("explorer: no window"); continue };
                 place(w.hwnd, 20, 20, 1150, 700);
                 to_front(w.hwnd);
-                sleep(900);
+                let _ = settled(&w, false, 4000);
                 let said = format!("double click the {} folder", name.to_lowercase());
                 let got = say(&w, &said, sum);
                 let ok = got.and_then(|n| wait(2500, || title(w.hwnd).to_lowercase().starts_with(&name.to_lowercase()).then_some(())).ok_or(format!("pressed {n:?}, the window is {:?}", title(w.hwnd))));
@@ -298,7 +230,7 @@ mod real {
             place(w.hwnd, 20, 20, 1150, 700);
             to_front(w.hwnd);
             let _ = settled(&w, false, 4000);
-            for name in ["Sound", "Notifications", "Power", "Storage", "Multitasking", "Clipboard", "Display", "Sound", "About", "Storage"] {
+            for name in ["Apps", "Accounts", "Personalization", "System", "Accessibility", "Network & internet", "Time & language", "Bluetooth & devices", "Apps", "System"] {
                 let said = format!("click {}", name.to_lowercase());
                 let got = say(&w, &said, sum);
                 let ok = got.and_then(|n| wait(2500, || read_window(&w, false).ok().filter(|l| l.raw.iter().any(|r| r.kind == "ListItem" && r.selected == Some(true) && r.name.to_lowercase().starts_with(&name.to_lowercase()) || (r.heading > 0 || r.kind == "Text") && r.h > 24 && r.name.to_lowercase().starts_with(&name.to_lowercase()))).map(|_| ())).ok_or(format!("pressed {n:?}")));
@@ -322,11 +254,16 @@ mod real {
             place(w.hwnd, 20, 20, 1150, 700);
             to_front(w.hwnd);
             let _ = settled(&w, false, 3000);
-            for name in ["Pencil", "Eraser", "Magnifier", "Text", "Pencil", "Fill with color", "Color picker", "Eraser", "Pencil"] {
+            let mut last = "";
+            for name in ["Eraser", "Magnifier", "Text", "Pencil", "Fill with color", "Color picker", "Eraser", "Pencil"] {
                 let said = format!("click the {} button", name.to_lowercase());
+                // it says nowhere which tool is chosen, only its picture does
+                let Some(area) = read_window(&w, false).ok().and_then(|l| l.raw.iter().find(|r| r.kind == "Button" && r.name == name).map(|r| nexus_clicking::control_tree::Area::new(r.x, r.y, r.w, r.h))) else { println!("paint: no {name}"); continue };
+                let was = picture(&area);
                 let got = say(&w, &said, sum);
-                let ok = got.and_then(|n| wait(1500, || read_window(&w, false).ok().filter(|l| l.raw.iter().any(|r| r.name == name && (r.on == Some(true) || r.selected == Some(true)))).map(|_| ())).ok_or(format!("pressed {n:?}")));
+                let ok = got.and_then(|n| wait(1500, || (picture(&area) != was).then_some(())).ok_or(format!("pressed {n:?} after {last:?}, looks as before")));
                 sum.note("paint", &said, ok);
+                last = name;
             }
             close(w.hwnd);
         } else { println!("paint: no window") }

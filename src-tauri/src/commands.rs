@@ -2231,6 +2231,9 @@ pub struct NexusSettings {
     /// P1: the owner's own mouse movement stops a Ghost action (ghost_guard). Off: the mouse stays free.
     #[serde(default)]
     pub ghost_takeover: bool,
+    /// Four cursors carry out several clicks of one sentence together (plan 309). Off until it was tried on the laptop.
+    #[serde(default)]
+    pub four_cursors: bool,
     /// P3: ask a local vision model (Ollama) before the cloud. Empty model/url = the defaults in local_pointer.rs.
     #[serde(default)]
     pub local_pointer: bool,
@@ -2700,6 +2703,7 @@ impl Default for NexusSettings {
             memcore_whatsapp: false,
             memcore_whatsapp_speak: false,
             ghost_takeover: false,
+            four_cursors: false,
             local_pointer: false,
             local_pointer_model: String::new(),
             local_pointer_url: String::new(),

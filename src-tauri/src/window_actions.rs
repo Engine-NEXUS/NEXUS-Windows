@@ -399,7 +399,7 @@ fn front_hwnd() -> Option<isize> {
     None
 }
 
-fn windows_of(app: &str) -> Vec<TopWin> {
+pub(crate) fn windows_of(app: &str) -> Vec<TopWin> {
     let al = app.trim().to_lowercase();
     list_top_windows()
         .into_iter()

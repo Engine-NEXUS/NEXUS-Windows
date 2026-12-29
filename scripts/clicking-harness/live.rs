@@ -1,6 +1,8 @@
 //! Real windows on GitHub's Windows machine: find one, start a program, read it, press in it.
 use crate::desktop_control::WindowIdentity;
 use crate::desktop_hands::{read_window, Live};
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -102,4 +104,76 @@ pub fn dump(w: &WindowIdentity, name: &str, out: &std::path::Path) -> Result<(us
     let line = serde_json::json!({ "name": name, "window": live.area, "raw": live.raw });
     std::fs::write(out.join(format!("{name}.json")), line.to_string()).map_err(|e| e.to_string())?;
     Ok((live.raw.len(), ms))
+}
+
+#[derive(serde::Deserialize, Clone, Debug)]
+pub struct Part { pub k: String, pub kind: String, pub name: String, pub off: bool, pub covered: bool, pub options: Vec<String> }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Used { pub k: String, pub how: String, pub v: String }
+#[derive(Default)]
+pub struct Page { pub list: Vec<Part>, pub hits: Vec<Used> }
+
+fn unescape(s: &str) -> String {
+    let mut out = Vec::new();
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => { out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap_or(b'?')); i += 2 }
+            b'+' => out.push(b' '),
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+/// Gives out the pages and takes in what they tell.
+pub fn serve(dir: std::path::PathBuf, told: Arc<Mutex<Page>>) -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+    let port = l.local_addr().expect("address").port();
+    std::thread::spawn(move || for s in l.incoming().flatten() {
+        let (dir, told) = (dir.clone(), told.clone());
+        std::thread::spawn(move || {
+            let mut s = s;
+            let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+            let mut got = Vec::new();
+            let mut b = [0u8; 65536];
+            let (head, len) = loop {
+                let Ok(n) = s.read(&mut b) else { return };
+                if n == 0 { return }
+                got.extend_from_slice(&b[..n]);
+                if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let h = String::from_utf8_lossy(&got[..i]).into_owned();
+                    let len = h.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
+                    break (h, i + 4 + len);
+                }
+            };
+            while got.len() < len { match s.read(&mut b) { Ok(n) if n > 0 => got.extend_from_slice(&b[..n]), _ => break } }
+            let path = head.split(' ').nth(1).unwrap_or("/").to_string();
+            let mut body = Vec::new();
+            if let Some(q) = path.strip_prefix("/hit?") {
+                let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(k)).map(unescape).unwrap_or_default();
+                told.lock().unwrap().hits.push(Used { k: get("k="), how: get("how="), v: get("v=") });
+            } else if path == "/list" {
+                let at = head.len() + 4;
+                told.lock().unwrap().list = serde_json::from_slice(&got[at..]).unwrap_or_default();
+            } else {
+                body = std::fs::read(dir.join(path.trim_start_matches('/'))).unwrap_or_default();
+            }
+            let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes());
+            let _ = s.write_all(&body);
+        });
+    });
+    port
+}
+
+/// How a button looks: some programs show only in the picture which tool is chosen.
+pub fn picture(a: &crate::control_tree::Area) -> Vec<u8> {
+    crate::screen::capture_bgra(a.x, a.y, a.w, a.h).unwrap_or_default()
+}
+/// A hand on the mouse: without the mark that NEXUS's own input carries.
+pub fn owner_moves_mouse(dx: i32, dy: i32) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: 0 } } };
+    unsafe { SendInput(&[i], std::mem::size_of::<INPUT>() as i32) };
 }

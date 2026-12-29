@@ -1345,7 +1345,7 @@ pub fn parse(text: &str) -> Option<Request> {
     let after = |verbs: &[&str]| verbs.iter().find_map(|v| t.strip_prefix(v)).map(str::to_string);
 
     // the pointer's own click, a tab of the browser, "tick down my laptop"
-    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off|over)\b").expect("others"));
+    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off|over)\b|\b(?:open|create|make) a new tab$").expect("others"));
     if OTHERS.is_match(&t) {
         return None;
     }
@@ -1413,6 +1413,11 @@ pub fn parse(text: &str) -> Option<Request> {
             // "press enter" is a key, "open settings" a program: these verbs count only with the word for a control
             let nth = nth_in_front(article(rest)).is_some_and(|(_, rest)| !rest.is_empty()) && !matches!(verb, "open " | "press " | "use " | "activate ");
             if sounds_like_control(rest, matches!(verb, "press on " | "press " | "hit " | "push " | "select ")) || nth || matches!(verb, "press on " | "hit " | "push ") && nth_in_front(article(rest)).is_some() {
+                return ask(Act::Press, rest);
+            }
+            // "press the preview", but not "press the enter key" or "press the gas"
+            static KEYS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(?:keys?|enter|return|escape|esc|space(?: ?bar)?|tab|shift|control|ctrl|alt|caps lock|backspace|arrows?|windows|volume|mute|print screen|f\d+|(?:page )?(?:up|down)|gas|brakes?|pedal|matter|issue|point|attack|advantage|charges)$").expect("keys"));
+            if matches!(verb, "press " | "press on ") && rest.strip_prefix("the ").is_some_and(|r| r.split(' ').count() <= 5 && !KEYS.is_match(r)) {
                 return ask(Act::Press, rest);
             }
             return None;

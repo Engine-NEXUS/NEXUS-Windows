@@ -1832,6 +1832,9 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
             }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
+                return Box::pin(run_four_cursors(app, serde_json::from_value(slots["parts"].clone()).ok())).await;
+            }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
                 return Box::pin(run_click_target(app, slots.clone())).await;
             }
@@ -2364,6 +2367,9 @@ async fn process_transcript_inner<R: Runtime>(
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
+                return Box::pin(run_four_cursors(app, serde_json::from_value(slots["parts"].clone()).ok())).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
                 return Box::pin(run_click_target(app, slots.clone())).await;
@@ -5349,6 +5355,7 @@ fn note_decision<R: Runtime>(app: &AppHandle<R>, what: &crate::needs_yes::Waitin
         crate::needs_yes::Waiting::Forget { .. } => "memory_forget",
         crate::needs_yes::Waiting::CancelAll { .. } => "cancel_all",
         crate::needs_yes::Waiting::Press { .. } => "press_button",
+        crate::needs_yes::Waiting::Plan => "several_cursors",
     };
     if let Ok(dir) = app.path().app_data_dir() {
         let now = chrono::Utc::now().timestamp();
@@ -5408,6 +5415,7 @@ async fn run_after_yes<R: Runtime>(app: AppHandle<R>, what: crate::needs_yes::Wa
         Waiting::Block { target, platform, days } => run_block_contact(app, target, platform, days).await,
         Waiting::Forget { key } => run_memory_forget(app, key).await,
         Waiting::CancelAll { cmd } => crate::voice_reminders::run(app, cmd).await,
+        Waiting::Plan => run_four_cursors(app, None).await,
         Waiting::Press { name, x, y, window } => {
             let (request_id, _) = install_new_request(Subsystem::LocalCommand);
             let _armed = crate::ghost_guard::Armed::new();
@@ -10912,6 +10920,29 @@ async fn run_screen_point<R: Runtime>(app: AppHandle<R>, slots: serde_json::Valu
     say_and_finish(&app, request_id, line)
 }
 
+/// Several clicks at once (`hands_run`). `None`: go on with the plan that waited for a yes.
+async fn run_four_cursors<R: Runtime>(app: AppHandle<R>, parts: Option<Vec<crate::hands_run::Part>>) -> Result<ProcessResult, String> {
+    use crate::hands_run::{after_yes, run, Out};
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let (own, id) = (app.clone(), request_id.clone());
+    let out = tokio::task::spawn_blocking(move || {
+        let stopped = || was_cancelled(&id);
+        match parts {
+            Some(parts) => run(&own, parts, &stopped),
+            None => after_yes(&own, &stopped),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| Out::Say("I couldn't do that, sir.".into()));
+    match out {
+        Out::Say(line) => say_and_finish(&app, request_id, line),
+        Out::Confirm(question) => {
+            clear_active_request(&request_id);
+            ask_first(&app, crate::needs_yes::Waiting::Plan, question)
+        }
+    }
+}
+
 /// "Click the blue button next to search", "tick the second box" (`click_run`). What neither the program nor the text on
 /// the screen names goes the older way, which may ask a picture model.
 async fn run_click_target<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
@@ -10968,7 +10999,7 @@ fn change_of(intent: &ParsedIntent, risk: crate::action_kernel::Risk) -> crate::
         // Restarting an app or typing is an action, whatever risk it has; looking something up is not.
         ParsedIntent::OpenApp { .. } | ParsedIntent::CloseApp { .. } | ParsedIntent::GhostAction { .. } | ParsedIntent::StartDictation => Change::Other,
         ParsedIntent::NluResult { intent, .. }
-            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element", crate::click_target::LABEL].contains(&intent.as_str()) =>
+            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element", crate::click_target::LABEL, crate::hands_run::LABEL].contains(&intent.as_str()) =>
         {
             Change::Other
         }

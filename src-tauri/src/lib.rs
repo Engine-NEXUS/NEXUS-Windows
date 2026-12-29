@@ -296,6 +296,9 @@ pub(crate) mod screen_point;
 pub(crate) mod control_tree;
 pub(crate) mod click_target;
 pub(crate) mod click_run;
+pub(crate) mod hands;
+pub(crate) mod hands_desk;
+pub(crate) mod hands_run;
 #[cfg(test)]
 mod click_wordings;
 #[cfg(target_os = "windows")]
@@ -1152,6 +1155,7 @@ pub fn run() {
                 #[cfg(target_os = "windows")]
                 {
                     let h = app.handle().clone();
+                    crate::hands_run::init(dir.clone());
                     crate::ghost_guard::init(
                         dir,
                         Box::new(move || crate::hotkey::cancel_everything(&h, "esc-twice", crate::ghost::session_active())),

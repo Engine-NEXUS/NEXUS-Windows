@@ -231,7 +231,7 @@ pub(crate) fn request(intent: &P) -> Need {
         // these decide at the button (`press`), when its name is known, or at the window ("close everything")
         P::ScreenClick { .. } | P::GhostAction { .. } | P::PointerClick { .. } => Need::OwnGate,
         P::NluResult { intent, slots, .. } => match intent.as_str() {
-            "system_click_element" | "click_element" | crate::click_target::LABEL => Need::OwnGate,
+            "system_click_element" | "click_element" | crate::click_target::LABEL | crate::hands_run::LABEL => Need::OwnGate,
             // the owner's word to send what NEXUS just typed; it checks the window and the text itself
             "confirm_send" => Need::OwnGate,
             l if l == crate::window_actions::LABEL && slots["act"] == "close_all" => Need::OwnGate,
@@ -265,6 +265,8 @@ pub(crate) enum Waiting {
     CancelAll { cmd: crate::voice_reminders::Cmd },
     /// A button found by name or place, in this window.
     Press { name: String, x: i32, y: i32, window: isize },
+    /// The next step of a plan with several cursors (`hands_run`).
+    Plan,
 }
 
 /// The question to ask before `intent` runs. `None` = nothing to ask: not such a request, or there is nothing to lose
@@ -302,6 +304,7 @@ pub(crate) fn left_alone(what: &Waiting) -> String {
         Waiting::Forget { .. } => "Understood, sir. I'll keep it.".into(),
         Waiting::CancelAll { .. } => "Understood, sir. They all stay.".into(),
         Waiting::Press { .. } => "Understood, sir. I pressed nothing.".into(),
+        Waiting::Plan => "Understood, sir. I left it there and pressed nothing more.".into(),
     }
 }
 

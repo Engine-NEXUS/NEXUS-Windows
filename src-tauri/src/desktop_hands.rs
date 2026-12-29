@@ -14,9 +14,9 @@
 use std::time::{Duration, Instant};
 
 use uiautomation::patterns::{
-    UIExpandCollapsePattern, UIInvokePattern, UILegacyIAccessiblePattern, UIRangeValuePattern, UIScrollItemPattern, UISelectionItemPattern, UITogglePattern, UIValuePattern,
+    UIExpandCollapsePattern, UIInvokePattern, UILegacyIAccessiblePattern, UIRangeValuePattern, UIScrollItemPattern, UIScrollPattern, UISelectionItemPattern, UITogglePattern, UIValuePattern,
 };
-use uiautomation::types::{Handle, Point, TreeScope, UIProperty};
+use uiautomation::types::{ControlType, Handle, Point, ScrollAmount, TreeScope, UIProperty};
 use uiautomation::variants::{Value, Variant};
 use uiautomation::{UIAutomation, UIElement};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
 };
 
-use crate::click_target::{Act, Hit};
+use crate::click_target::{choose, Act, Before, Choice, Hit, Request};
 use crate::control_tree::{Area, Raw, Reading, Role};
 use crate::desktop_control::WindowIdentity;
 
@@ -291,6 +291,10 @@ fn inside(raw: &[Raw]) -> u64 {
     h.finish()
 }
 
+/// Only the mouse or the keyboard can do it, and the window is not in front.
+pub const NEEDS_FRONT: &str = "That can only be done with the mouse or keyboard, and its window is not in front.";
+pub const TYPE_IT: &str = "That box has to be typed into.";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
     /// The program did it itself.
@@ -402,6 +406,9 @@ pub(crate) mod mouse {
 impl Live {
     /// The place on a control where a press counts, only when nothing of another program or window lies over it.
     fn point(&self, a: &UIAutomation, e: &UIElement, area: Area) -> Result<(i32, i32), String> {
+        if crate::desktop_native::foreground().as_ref() != Some(&self.window) {
+            return Err(NEEDS_FRONT.into());
+        }
         let own = e.get_clickable_point().ok().flatten().map(|p| (p.get_x(), p.get_y())).filter(|p| area.holds(*p));
         let p = own.unwrap_or_else(|| area.center());
         let there = a.element_from_point(Point::new(p.0, p.1)).map_err(err)?;
@@ -416,6 +423,14 @@ impl Live {
     /// Asks the program to press it. `Ok(false)`: it has no way to.
     fn ask(&self, e: &UIElement, raw: &Raw, role: Option<Role>) -> Result<bool, String> {
         let done = |r: Result<(), uiautomation::Error>| r.map(|()| true).map_err(err);
+        // Edge and Chrome only move the keyboard to a tab or an option that is "selected"; the page sees no click
+        if matches!(role, Some(Role::Radio | Role::Tab | Role::Item | Role::Row)) && e.get_framework_id().is_ok_and(|f| f == "Chrome") {
+            if let Ok(p) = e.get_pattern::<UILegacyIAccessiblePattern>() {
+                if p.get_default_action().is_ok_and(|a| !a.trim().is_empty()) {
+                    return done(p.do_default_action());
+                }
+            }
+        }
         match role {
             Some(Role::Field | Role::Date) => return Ok(e.set_focus().is_ok()),
             Some(Role::Check | Role::Switch) => {
@@ -490,6 +505,9 @@ impl Live {
         let area = reading.area_of(hit);
         let Hit::Control(n) = hit else {
             // plain words: only the mouse can press them
+            if crate::desktop_native::foreground().as_ref() != Some(&self.window) {
+                return Err(NEEDS_FRONT.into());
+            }
             let before = (outside(&self.window), inside(&self.raw));
             let (x, y) = area.center();
             match act {
@@ -516,9 +534,6 @@ impl Live {
                     // the second way. After an error the press may still have happened: look first, never press twice.
                     if asked.is_err() && self.wait(Some((e, &was)), &before, stop) {
                         return Ok(Done { way, seen: true, ms: started.elapsed().as_millis() as u64 });
-                    }
-                    if !front && crate::desktop_native::foreground().as_ref() != Some(&self.window) {
-                        return Err("That button can only be pressed with the mouse, and its window is not in front.".into());
                     }
                     let (x, y) = self.point(&a, e, area)?;
                     mouse::press(x, y, false, 1, &check)?;
@@ -559,7 +574,7 @@ impl Live {
                 way = Way::Mouse;
             }
             Act::Show => return self.show(e, started),
-            Act::Fill { text } => return self.fill(e, raw, text, started),
+            Act::Fill { text } => return self.fill(e, raw, text, front, started),
             Act::Drag { .. } => {
                 let end = to.ok_or("No place to drag it to.")?;
                 let (x, y) = self.point(&a, e, area)?;
@@ -587,8 +602,7 @@ impl Live {
     }
 
     /// Puts text into a box the program's own way and reads it back. An error means it has to be typed.
-    fn fill(&self, e: &UIElement, raw: &Raw, text: &str, started: Instant) -> Result<Done, String> {
-        const TYPE_IT: &str = "That box has to be typed into.";
+    fn fill(&self, e: &UIElement, raw: &Raw, text: &str, front: bool, started: Instant) -> Result<Done, String> {
         if raw.read_only == Some(true) {
             return Err("That box can only be read, sir.".into());
         }
@@ -602,7 +616,10 @@ impl Live {
         if e.get_framework_id().is_ok_and(|f| f == "Gecko") {
             return Err(TYPE_IT.into());
         }
-        let _ = e.set_focus();
+        // a window behind stays behind
+        if front {
+            let _ = e.set_focus();
+        }
         p.set_value(text).map_err(|_| TYPE_IT.to_string())?;
         let end = Instant::now() + Duration::from_millis(EFFECT_MS);
         loop {
@@ -648,4 +665,92 @@ impl Live {
     pub fn state_line(&self, reading: &Reading, n: usize) -> String {
         format!("{:?}", state(&self.parts[reading.controls[n].at]))
     }
+}
+
+impl Live {
+    /// The list `list` was opened: finds the option in it and presses that. `may` looks at the name first ("Delete" in a
+    /// list of actions is a press like any other). `Ok(Err(..))`: the names that are there instead.
+    pub fn choose_in(&self, reading: &Reading, list: Hit, option: &str, front: bool, may: &dyn Fn(&str) -> Result<(), String>, stop: &dyn Fn() -> bool) -> Result<Result<Done, Vec<String>>, String> {
+        let started = Instant::now();
+        let end = started + Duration::from_millis(1200);
+        let ask = Request { act: Act::Press, target: option.to_string() };
+        let mut names: Vec<String> = Vec::new();
+        let mut looks = 0;
+        while Instant::now() < end && !stop() {
+            if let Ok(now) = read_window(&self.window, true) {
+                let mut open = now.reading();
+                // only what the open list holds, or another button called "Large" would do
+                open.words.clear();
+                open.controls.retain(|c| c.enabled && matches!(c.role, Role::Item | Role::Menu | Role::Radio | Role::Check));
+                names = open.controls.iter().filter(|c| c.on_top && !c.name.is_empty()).map(|c| c.name.clone()).take(5).collect();
+                let found = match choose(&ask, &open, &Before::default()) {
+                    Choice::One(h) => Some(h),
+                    Choice::Away(n) => Some(Hit::Control(n)),
+                    _ => None,
+                };
+                if let Some(h) = found {
+                    may(open.name_of(h))?;
+                    return now.act(&open, h, &Act::Press, None, front, stop).map(Ok);
+                }
+            }
+            looks += 1;
+            // an older program's list may be in no window that is read here
+            if looks == 2 {
+                if let Hit::Control(n) = list {
+                    if let Some(seen) = self.choose_straight(&self.parts[reading.controls[n].at], option, may)? {
+                        self.fold(reading, n);
+                        return Ok(Ok(Done { way: Way::Program, seen, ms: started.elapsed().as_millis() as u64 }));
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        if let Hit::Control(n) = list {
+            self.fold(reading, n);
+        }
+        Ok(Err(names))
+    }
+
+    /// Asks the list itself for the option with exactly this name.
+    fn choose_straight(&self, list: &UIElement, option: &str, may: &dyn Fn(&str) -> Result<(), String>) -> Result<Option<bool>, String> {
+        let a = crate::desktop_native::ui_automation().map_err(err)?;
+        let item = a.create_property_condition(UIProperty::ControlType, Variant::from(ControlType::ListItem as i32), None).map_err(err)?;
+        let same = |n: &str| n.trim().eq_ignore_ascii_case(option.trim());
+        let Some(e) = list.find_all(TreeScope::Descendants, &item).unwrap_or_default().into_iter().find(|e| e.get_name().is_ok_and(|n| same(&n))) else { return Ok(None) };
+        may(&e.get_name().unwrap_or_default())?;
+        let Ok(p) = e.get_pattern::<UISelectionItemPattern>() else { return Ok(None) };
+        p.select().map_err(err)?;
+        Ok(Some(p.is_selected().unwrap_or(false) || state(list).value.is_some_and(|v| same(&v))))
+    }
+}
+
+/// Explorer tells only the rows in view. Turns the pages of the window's largest list until the name shows up; when it
+/// does not, the list goes back to where it was.
+pub fn look_further(window: &WindowIdentity, q: &Request, stop: &dyn Fn() -> bool) -> Option<(Live, Reading, Choice)> {
+    let live = read_window(window, false).ok()?;
+    let lists = live.raw.iter().enumerate().filter(|(_, r)| matches!(r.kind.as_str(), "List" | "DataGrid" | "Table" | "Tree") && !r.hidden);
+    let (n, _) = lists.max_by_key(|(_, r)| r.w as i64 * r.h as i64)?;
+    let p = live.parts[n].get_pattern::<UIScrollPattern>().ok()?;
+    let at = || p.get_vertical_scroll_percent().ok().filter(|v| *v >= 0.0);
+    let begin = at()?;
+    let end = Instant::now() + Duration::from_millis(3500);
+    p.set_scroll_percent(-1.0, 0.0).ok()?;
+    let mut last = -1.0;
+    while Instant::now() < end && !stop() {
+        std::thread::sleep(Duration::from_millis(70));
+        let now = read_window(window, false).ok()?;
+        let r = now.reading();
+        let c = choose(q, &r, &Before::default());
+        if matches!(c, Choice::One(_) | Choice::Ask(_)) {
+            return Some((now, r, c));
+        }
+        let here = at()?;
+        if here >= 99.9 || here == last {
+            break;
+        }
+        last = here;
+        p.scroll(ScrollAmount::NoAmount, ScrollAmount::LargeIncrement).ok()?;
+    }
+    let _ = p.set_scroll_percent(-1.0, begin);
+    None
 }

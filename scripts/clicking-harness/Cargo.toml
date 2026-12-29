@@ -12,6 +12,10 @@ path = "lib.rs"
 name = "windows"
 path = "windows.rs"
 
+[[bin]]
+name = "plans"
+path = "plans.rs"
+
 # Windows only: reads the control lists of real programs, for the simulation.
 [[bin]]
 name = "harvest"
@@ -21,6 +25,11 @@ path = "harvest.rs"
 [[bin]]
 name = "clicks"
 path = "clicks.rs"
+
+# Windows only: plans with four cursors in two forms, Calculator and Edge.
+[[bin]]
+name = "four"
+path = "four.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

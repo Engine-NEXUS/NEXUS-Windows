@@ -187,7 +187,8 @@ document.addEventListener('focusin',(e)=>{const k=key(e);k&&tell(k,'focus')});
 const what=(e)=>{const t=e.tagName,r=e.getAttribute('role');if(r==='switch')return'switch';if(r==='tab')return'tab';if(r==='menuitem')return'menu item';if(t==='A')return'link';if(t==='SELECT')return'list';if(t==='TEXTAREA'||r==='textbox')return'box';if(t==='INPUT')return{checkbox:'checkbox',radio:'option',range:'slider',date:'date'}[e.type]||'box';return t==='BUTTON'?'button':'other'};
 const called=(e)=>{const by=e.getAttribute('aria-labelledby');const l=e.labels&&e.labels[0];return(e.getAttribute('aria-label')||(by&&document.getElementById(by).textContent)||(l&&l.textContent)||(/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)?e.placeholder:e.textContent)||e.title||'').trim()};
 const inView=(e)=>{const b=e.getBoundingClientRect();const x=b.x+b.width/2,y=b.y+b.height/2;const o=document.elementFromPoint(x,y);return b.width>3&&b.height>3&&x>0&&y>0&&x<innerWidth&&y<innerHeight&&!!o&&(e.contains(o)||o.contains(e))};
-addEventListener('load',()=>setTimeout(()=>{fetch('/list',{method:'POST',body:JSON.stringify([...document.querySelectorAll('[data-k]')].map((e)=>({k:e.dataset.k,kind:what(e),name:called(e),off:!!e.disabled,view:inView(e),options:e.tagName==='SELECT'?[...e.options].map((o)=>o.text):[]})))}).catch(()=>{})},150));`;
+const covered=(e)=>{const m=document.querySelector('[aria-modal=true]');if(m&&!m.contains(e))return true;const b=e.getBoundingClientRect();const x=b.x+b.width/2,y=b.y+b.height/2;return x>0&&y>0&&x<innerWidth&&y<innerHeight&&!inView(e)};
+addEventListener('load',()=>setTimeout(()=>{fetch('/list',{method:'POST',body:JSON.stringify([...document.querySelectorAll('[data-k]')].map((e)=>({k:e.dataset.k,kind:what(e),name:called(e),off:!!e.disabled,view:inView(e),covered:covered(e),options:e.tagName==='SELECT'?[...e.options].map((o)=>o.text):[]})))}).catch(()=>{})},150));`;
 
 export const KINDS = Object.keys(kinds);
 export function page(kind, seed) {

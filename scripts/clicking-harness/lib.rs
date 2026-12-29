@@ -11,6 +11,10 @@ pub mod desktop_control;
 #[cfg(windows)]
 #[path = "../../src-tauri/src/desktop_hands.rs"]
 pub mod desktop_hands;
+#[path = "../../src-tauri/src/hands.rs"]
+pub mod hands;
+#[path = "../../src-tauri/src/hands_desk.rs"]
+pub mod hands_desk;
 #[path = "../../src-tauri/src/risk_words.rs"]
 pub mod risk_words;
 #[path = "../../src-tauri/src/sound_match.rs"]

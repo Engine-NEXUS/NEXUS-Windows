@@ -90,7 +90,7 @@ pub(crate) fn gate(act: &Act, r: &Reading, hit: Hit, place: Option<&str>) -> Pre
 }
 
 /// Does nobody say what it is called? Then it is asked about, whatever it is.
-fn nameless(r: &Reading, hit: Hit, act: &Act) -> bool {
+pub(crate) fn nameless(r: &Reading, hit: Hit, act: &Act) -> bool {
     let Hit::Control(n) = hit else { return false };
     let c = &r.controls[n];
     c.from >= NameFrom::Id && !matches!(act, Act::Show | Act::Right | Act::Fill { .. }) && !matches!(c.role, Role::Field | Role::Drop | Role::Date | Role::Slider)
@@ -243,6 +243,15 @@ pub(crate) fn carry_out<R: tauri::Runtime>(app: &tauri::AppHandle<R>, request: &
             r = read;
         }
     }
+    // further down in a list that tells only the rows in view
+    if matches!(choice, Choice::Nothing(_)) && !matches!(request.act, Act::Fill { .. } | Act::Tick { .. }) && !before_known(&request.target) {
+        if let Some((l, further, c)) = crate::desktop_hands::look_further(&window, request, &stop) {
+            (live, r, choice) = (l, further, c);
+            if let (Act::Show, Choice::One(h)) = (&request.act, &choice) {
+                return Out::Say(told(&Act::Show, r.name_of(*h), true));
+            }
+        }
+    }
     // out of view: bring it here, then look again
     let scroll_to = match &choice {
         Choice::Away(i) => Some(*i),
@@ -378,9 +387,9 @@ fn press(live: &crate::desktop_hands::Live, r: &Reading, hit: Hit, act: &Act, to
     *lock(&LAST) = Some(Last { area, role, name: r.name_of(hit).to_string(), window: window.hwnd, at: Instant::now() });
     let done = live.act(r, hit, act, to, true, &stop);
     match (act, done) {
-        (Act::Choose { option }, Ok(_)) => choose_option(live, r, hit, option, window),
+        (Act::Choose { option }, Ok(_)) => choose_option(live, r, hit, option),
         // the program takes no text that way: the cursor goes there and it is typed
-        (Act::Fill { text }, Err(why)) if why.contains("typed") => type_it(live, r, hit, text, &name),
+        (Act::Fill { text }, Err(why)) if why == crate::desktop_hands::TYPE_IT => type_it(live, r, hit, text, &name),
         (_, Ok(d)) => told(act, &name, d.seen),
         (_, Err(why)) => with_sir(&why),
     }
@@ -404,44 +413,14 @@ fn type_it(live: &crate::desktop_hands::Live, r: &Reading, hit: Hit, text: &str,
 
 /// The list is open: find the option in it and press that.
 #[cfg(target_os = "windows")]
-fn choose_option(live: &crate::desktop_hands::Live, r: &Reading, list: Hit, option: &str, window: &crate::desktop_control::WindowIdentity) -> String {
-    use crate::click_target::{choose, Before, Choice};
+fn choose_option(live: &crate::desktop_hands::Live, r: &Reading, list: Hit, option: &str) -> String {
     let stop = || crate::ghost_guard::stop_requested();
-    let end = Instant::now() + Duration::from_millis(1200);
-    let ask = Request { act: Act::Press, target: option.to_string() };
-    let mut names: Vec<String> = Vec::new();
-    while Instant::now() < end && !stop() {
-        if let Ok(now) = crate::desktop_hands::read_window(window, true) {
-            let mut open = now.reading();
-            // only what the open list holds, or another button called "Large" would do
-            open.words.clear();
-            for c in &mut open.controls {
-                c.enabled &= matches!(c.role, Role::Item | Role::Menu | Role::Radio | Role::Check);
-            }
-            open.controls.retain(|c| c.enabled);
-            names = open.controls.iter().filter(|c| c.on_top && !c.name.is_empty()).map(|c| c.name.clone()).take(5).collect();
-            let found = match choose(&ask, &open, &Before::default()) {
-                Choice::One(h) => Some(h),
-                Choice::Away(n) => Some(Hit::Control(n)),
-                _ => None,
-            };
-            if let Some(h) = found {
-                // "choose delete from the actions menu" is a press like any other
-                if crate::needs_yes::press(&[open.name_of(h)], &[]) != Press::Go {
-                    return leave(open.name_of(h));
-                }
-                let act = Act::Choose { option: open.name_of(h).to_string() };
-                return match now.act(&open, h, &Act::Press, None, true, &stop) {
-                    Ok(d) => told(&act, r.name_of(list), d.seen),
-                    Err(why) => with_sir(&why),
-                };
-            }
-        }
-        std::thread::sleep(Duration::from_millis(60));
-    }
-    if let Hit::Control(n) = list {
-        live.fold(r, n);
-    }
+    let may = |name: &str| if crate::needs_yes::press(&[name], &[]) == Press::Go { Ok(()) } else { Err(leave(name)) };
+    let names = match live.choose_in(r, list, option, true, &may, &stop) {
+        Ok(Ok(d)) => return told(&Act::Choose { option: option.to_string() }, r.name_of(list), d.seen),
+        Ok(Err(names)) => names,
+        Err(why) => return with_sir(&why),
+    };
     if names.is_empty() {
         return format!("I don't see {option} in that list, sir.");
     }

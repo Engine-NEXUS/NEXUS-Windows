@@ -166,6 +166,11 @@
   --stage-attention:     #ff7a4d;
   --stage-ok:            #5fd38a;
   --stage-card-black:    #000000;
+  /* The four cursors that work at once. Each also carries its number, so colour is never the only sign. */
+  --stage-hand-1:        #3b82f6;
+  --stage-hand-2:        #ef4444;
+  --stage-hand-3:        #22a559;
+  --stage-hand-4:        #eab308;
   --stage-tile-light:    #e9e9ec;
   --stage-shadow:        0 6px 20px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14);
   /* The orb pouch: black in Dark, near-white in Light, like the classic capsule (the particles turn to black ink in Light). */
