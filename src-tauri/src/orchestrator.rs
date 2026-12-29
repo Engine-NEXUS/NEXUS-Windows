@@ -1379,6 +1379,11 @@ async fn process_transcript_inner<R: Runtime>(
     } else {
         parse_deterministic(&transcript)
     };
+    // "open my chat with surish": the saved contact that is spelled in another way
+    let parse_result = parse_result.map(|mut r| {
+        crate::vocabulary::with_saved_name(&mut r.intent, || app.path().app_data_dir().map(|d| crate::vocabulary::contacts(&d)).unwrap_or_default());
+        r
+    });
 
     // Steps that worked for this very request in this app run again without a model (`remembered_steps`).
     if parse_result.is_none() && crate::ghost::session_active() && crate::ghost_planner::wants_planner(&transcript) {
@@ -9382,7 +9387,8 @@ async fn second_chance_name<R: Runtime>(app: &AppHandle<R>, first: Option<&str>)
     }
     let heard = crate::stt::reheard_names(app).await;
     if heard.is_empty() {
-        return None;
+        // no key, no second reading: the first one may still sound like a song the owner knows
+        return crate::vocabulary::closest_known(&[first?.to_string()]);
     }
     let name = crate::vocabulary::closest_known(&heard).unwrap_or_else(|| crate::vocabulary::plain_spelling(&heard[0]));
     let same = first.is_some_and(|f| f.trim().eq_ignore_ascii_case(name.trim()));

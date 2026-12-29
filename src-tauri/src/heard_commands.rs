@@ -29,6 +29,10 @@ fn apps() -> crate::app_registry::test_support::Installed {
     )
 }
 
+/// The contacts of the computer that is measured: a file with one name in each line (`NEXUS_NAMES`), or nobody.
+static NAMES: std::sync::LazyLock<Vec<String>> =
+    std::sync::LazyLock::new(|| std::env::var("NEXUS_NAMES").ok().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default());
+
 #[derive(Debug, Clone, PartialEq)]
 struct Outcome {
     label: String,
@@ -42,7 +46,11 @@ fn outcome(text: &str) -> Outcome {
     let (label, detail) = crate::wordings::result(text);
     let mut detail: String = detail.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
     let mut asks = false;
-    if let Some(p) = crate::intent_parser::parse_deterministic(text) {
+    if let Some(mut p) = crate::intent_parser::parse_deterministic(text) {
+        if !NAMES.is_empty() {
+            crate::vocabulary::with_saved_name(&mut p.intent, || NAMES.clone());
+            detail = format!("{:?}", p.intent).to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+        }
         use crate::intent_parser::ParsedIntent::{CloseApp, OpenApp};
         if let OpenApp { target } | CloseApp { target } = &p.intent {
             let sure = crate::app_registry::lookup_strict(target);
