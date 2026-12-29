@@ -25,9 +25,9 @@ mod real {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    struct Press { id: u32, from: Instant, to: Instant, how: Pressed }
+    struct Press { id: u32, program: String, from: Instant, to: Instant, how: Pressed }
     /// The real desk, with a clock beside it.
-    struct Watched { desk: WindowsDesk, log: Mutex<Vec<Press>>, looks: Mutex<Vec<u64>> }
+    struct Watched { desk: WindowsDesk, log: Mutex<Vec<Press>>, looks: Mutex<Vec<(String, u64)>> }
     impl Desk for Watched {
         fn leave(&self) {
             self.desk.leave();
@@ -35,13 +35,13 @@ mod real {
         fn look(&self, steps: &[(usize, Step, bool)]) -> Vec<(usize, Found)> {
             let from = Instant::now();
             let found = self.desk.look(steps);
-            self.looks.lock().unwrap().push(from.elapsed().as_millis() as u64);
+            self.looks.lock().unwrap().push((steps.first().map(|s| s.1.program.clone()).unwrap_or_default(), from.elapsed().as_millis() as u64));
             found
         }
         fn press(&self, step: &Step, spot: &Spot, front: bool, stop: &dyn Fn() -> bool) -> Pressed {
             let from = Instant::now();
             let how = self.desk.press(step, spot, front, stop);
-            self.log.lock().unwrap().push(Press { id: step.id, from, to: Instant::now(), how: how.clone() });
+            self.log.lock().unwrap().push(Press { id: step.id, program: step.program.clone(), from, to: Instant::now(), how: how.clone() });
             how
         }
     }
@@ -190,6 +190,8 @@ mod real {
         println!("FOUR reading all four: one after another {} ms, together {} ms", row[6], once[6]);
 
         let own = Arc::new(AtomicBool::new(false));
+        let mut by: BTreeMap<String, (Vec<u64>, Vec<u64>)> = BTreeMap::new();
+        let mut by1 = by.clone();
         let (mut looks4, mut looks1, mut press1, mut n4) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut good, mut faults, mut stops, mut halves) = (0, 0, Vec::new(), Vec::new());
         let (mut fours, mut ones, mut each_ms) = (Vec::new(), Vec::new(), Vec::new());
@@ -257,7 +259,8 @@ mod real {
                     in_order(&steps, &r.log, true)?;
                     arrived(&p, &steps, &says, before)?;
                     fours.push(r.took.as_millis() as u64);
-                    looks4.append(&mut r.desk.looks.lock().unwrap());
+                    for (p, ms) in r.desk.looks.lock().unwrap().drain(..) { looks4.push(ms); by.entry(p).or_default().0.push(ms); }
+                    for p in &r.log { by.entry(p.program.clone()).or_default().1.push(p.to.duration_since(p.from).as_millis() as u64); }
                     n4.push(steps.len() as u64);
                     each_ms.extend(r.log.iter().map(|p| p.to.duration_since(p.from).as_millis() as u64));
                     if kind == "against one cursor" {
@@ -269,7 +272,8 @@ mod real {
                         let End::Told(line) = &one.end else { return Err("asked".into()) };
                         if !line.starts_with("Done") { return Err(format!("one cursor: {line}")) }
                         arrived(&p, &steps, &says, before).map_err(|e| format!("one cursor: {e}"))?;
-                        looks1.append(&mut one.desk.looks.lock().unwrap());
+                        for (p, ms) in one.desk.looks.lock().unwrap().drain(..) { looks1.push(ms); by1.entry(p).or_default().0.push(ms); }
+                        for p in &one.log { by1.entry(p.program.clone()).or_default().1.push(p.to.duration_since(p.from).as_millis() as u64); }
                         press1.extend(one.log.iter().map(|p| p.to.duration_since(p.from).as_millis() as u64));
                         ones.push(one.took.as_millis() as u64);
                         halves.push(r.took.as_millis() as f64 / one.took.as_millis().max(1) as f64);
@@ -289,6 +293,9 @@ mod real {
         println!("FOUR a plan takes {} ms, the same with one cursor {} ms; share of the time: middle {:.2}, best {:.2}, worst {:.2}; at most half in {} of {}", mid(&mut fours), mid(&mut ones), halves.get(halves.len() / 2).unwrap_or(&0.0), halves.first().unwrap_or(&0.0), halves.last().unwrap_or(&0.0), halves.iter().filter(|h| **h <= 0.5).count(), halves.len());
         println!("FOUR one press with its check {} ms; {} stops, middle {} ms, slowest {} ms", mid(&mut each_ms), stops.len(), mid(&mut stops), stops.last().unwrap_or(&0));
         println!("FOUR {} steps a plan; looking: with four {} ms ({} times), with one {} ms ({} times); a press with one {} ms", mid(&mut n4), mid(&mut looks4), looks4.len(), mid(&mut looks1), looks1.len(), mid(&mut press1));
+        for (what, by) in [("four", &mut by), ("one", &mut by1)] {
+            for (n, (l, p)) in by.iter_mut() { println!("FOUR with {what}, {n}: a look {} ms, a press {} ms ({} and {} times)", mid(l), mid(p), l.len(), p.len()); }
+        }
         if faults * 100 > runs * 3 { std::process::exit(1) }
     }
 }

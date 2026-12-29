@@ -78,6 +78,8 @@ pub struct Live {
     pub raw: Vec<Raw>,
     parts: Vec<UIElement>,
     pub area: Area,
+    /// A dialog, a menu or a list was open beside it.
+    with_others: bool,
     news: Option<News>,
 }
 
@@ -303,10 +305,11 @@ pub fn read_window(window: &WindowIdentity, whole: bool) -> Result<Live, String>
     }
     request.set_tree_filter(filter).map_err(err)?;
     let started = Instant::now();
-    let mut live = Live { window: window.clone(), raw: Vec::new(), parts: Vec::new(), area: window_area(window.hwnd), news: None };
+    let mut live = Live { window: window.clone(), raw: Vec::new(), parts: Vec::new(), area: window_area(window.hwnd), with_others: false, news: None };
     let top = a.element_from_handle_build_cache(Handle::from(window.hwnd), &request).map_err(err)?;
     live.add(top, None, 0, started);
     for other in floating(window) {
+        live.with_others = true;
         if live.raw.iter().any(|r| r.window == other) {
             continue;
         }
@@ -351,8 +354,8 @@ impl Live {
             && self.news.as_ref().is_some_and(|n| n.counts.shape.load(Ordering::SeqCst) == n.shape)
             && self.parts[0].get_framework_id().is_ok_and(|f| matches!(f.as_str(), "Win32" | "WinForm"))
             // with a dialog or a menu open it is always read
+            && !self.with_others
             && floating(window).is_empty()
-            && self.raw.iter().all(|r| r.window == self.raw[0].window)
     }
 
     /// The same reading with the words that changed since, or `None` when it has to be read again. The words matter: the
