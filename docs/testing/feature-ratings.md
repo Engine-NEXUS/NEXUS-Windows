@@ -45,7 +45,7 @@ Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable her
 | 33 | Live mode: WhatsApp / browser flows | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 34 | Agent hooks (Claude, Codex, Antigravity, Cursor, Gemini, OpenCode, Aider, Devin, Windsurf, Kilo, Copilot) | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 35 | Shortcut map + action router | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 36 | Click what you say (any button, box or list in a window) | 3.0 | tests only | 2026-12-29 | 2026-12-29: first rating, New (change 307): reads the whole window, chooses from the sentence, presses the program's own way and looks for an effect |
+| 36 | Click what you say (any button, box or list in a window) | 3.0 | tests only | 2026-12-29 | 2026-12-29: 3.0 to 3.0, Closing round of change 307 |
 | 37 | Profile, corrections, routines, review, curator | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 38 | Voice personas + offline twin swap | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 39 | Security: keychain, PII filter, sealed memory | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
@@ -75,7 +75,7 @@ Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable her
 | 63 | Activity Manager (app-only history) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 64 | Focus Mode (Hand Mode load control) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 65 | TTS offline (Kokoro-82M) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Ran the real offline voice (Kokoro) on this laptop. |
-| 66 | Four cursors that work together | 2.5 | tests only | 2026-12-29 | 2026-12-29: first rating, New (change 307): up to four coloured cursors carry out one request in several programs; off by default |
+| 66 | Four cursors that work together | 2.5 | tests only | 2026-12-29 | 2026-12-29: 2.5 to 2.5, Closing round of change 307 |
 | 67 | Leave-by reminders | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 68 | Wake-up sound | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 69 | Overnight record + morning briefing | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
@@ -86,7 +86,9 @@ Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable her
 ## Change log, newest first
 
 - **2026-12-29** Click what you say (any button, box or list in a window): first rated 3.0 (tests only). New (change 307): reads the whole window, chooses from the sentence, presses the program's own way and looks for an effect Saw: 1,003 of 1,007 real clicks right on GitHub's Windows machine, not on the owner's laptop.
+- **2026-12-29** Click what you say (any button, box or list in a window): stayed 3.0 (tests only). Closing round of change 307 Saw: Closing round 1,003 of 1,007 real clicks right on GitHub's Windows machine; not on the owner's laptop.
 - **2026-12-29** Four cursors that work together: first rated 2.5 (tests only). New (change 307): up to four coloured cursors carry out one request in several programs; off by default Saw: All plans right on GitHub's Windows machine. Not yet seen on the owner's laptop.
+- **2026-12-29** Four cursors that work together: stayed 2.5 (tests only). Closing round of change 307 Saw: 300 of 300 plans right on GitHub's Windows machine, slowest stop 20 ms; not faster than one cursor in quick programs. Not on the owner's laptop.
 - **2026-12-28** Wake word "NEXUS" (openWakeWord, own model): stayed 3.0 (run live). Repeated: 10 of 10 calls woke it, down to very quiet ones; 0 of 12 similar words Saw: Three calls in the other runs were missed; computer voices, not the owner's
 - **2026-12-28** Local STT fallback (Moonshine): stayed 3.5 (run live). Repeated: words known 0.41 to 0.62 s after speech (0.6 to 1.3 s the day before) Saw: 7 spoken commands, computer voice
 - **2026-12-28** 9Router (Cerebras > Groq > Gemini > Worker): stayed 3.0 (run live). Any of 13 AI services can do the thinking (change 303); before, that choice in the settings did nothing Saw: Test copy with a stand-in service: first words after 0.09 and 0.19 s, the free services took over after 2.7 s; no real paid service was tried
