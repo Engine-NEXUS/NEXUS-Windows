@@ -32,18 +32,44 @@ Plans: [305](../features/305-three-cloud-sessions-plan.md), [309](../features/30
 
 ## Tested
 
-Interim numbers; the closing round is still running.
-
-| Test | Cases | First result | Last result |
+| Test | Cases in the last round | First result | Last result |
 |---|---:|---:|---:|
-| Real clicks on GitHub's Windows machine | 1,007 | 87.0 of 100 | 99.6 of 100, middle 112 ms |
-| Four cursors on the same machine | 100 runs | 77 of 100 (300 runs) | 100 of 100, slowest stop 17 ms |
-| Simulated windows with a request | 3 of 4 million | 80.9 (made pages), 86.6 (real programs) | 98.98 of 100, wrong press 0.49 |
+| Simulated windows with a request | 4,000,000 on 253 layouts | 80.9 of 100 (made pages), 86.6 (real programs) | 98.98 of 100; wrong press 0.49; middle 0.4 ms |
+| Two controls fit, it must ask | 100,000 | 96.2 of 100 | 98.90 of 100; guessed 0.95 |
 | Wordings | 50,000 | 97.4 of 100 | 99.8 of 100 |
-| Simulated cursor plans, 321 layouts | 1,000,000 | 99.95 of 100 | no mistake |
-| Kept aside, never used for repairs | | 97.95 (pages), 95.74 (programs) | |
+| Simulated cursor plans | 1,000,000 on 321 layouts | 99.95 of 100 | no mistake |
+| Layouts kept aside, never looked at for repairs | 300,000 | 97.95 of 100 (pages), 95.74 (programs) | 98.05 (pages), 96.04 (programs); wrong press 0.68 and 0.98 |
+| Real clicks on GitHub's Windows machine | 1,007 | 87.0 of 100 | 100 of 100, middle 105 ms, 90 of 100 under 346 ms |
+| Four cursors on the same machine | 100 | 77 of 100 | 100 of 100; slowest stop 17 ms |
 
-Ten rules were broken on purpose in a copy (wrong order, no check, no stop and others): all ten were noticed.
+The last rounds used new numbers for the random choices, after the last repair of the rules that choose.
+
+**What each real round found**
+
+| Round | Clicks right | Main faults, then repaired |
+|---|---:|---|
+| 1 | 878 of 1,009 | controls behind a dialog, options that Edge only moves the keyboard to, risky names without a question |
+| 2 | 932 of 1,001 | the Settings page was not loaded yet, lists that only light up a row |
+| 3 | 919 of 1,004 | the same (nearly the same code) |
+| 4 | 969 of 1,002 | "the blue button": the blue line around the button with the keyboard |
+| 5 | 980 of 1,010 | drop-down lists of older programs were never told of the choice; black letters with coloured edges taken for blue |
+| 6 | 1,003 of 1,007 | "tick over 50" |
+| 7 | 999 of 1,001 | two pages with doubtful names, left as they are |
+| 8 | 1,009 of 1,012 | the same |
+| 9 | 1,002 of 1,002 | nothing |
+| 10 | 1,007 of 1,007 | nothing |
+| 11 | 779 of 1,011 | a window of the test machine took the front during the form (18 of 250 there); NEXUS rightly pressed nothing. All other programs: 761 of 761. The test now fetches its form back and names the intruder |
+
+| Round, four cursors | Plans right | One plan | Main faults, then repaired |
+|---|---:|---:|---|
+| 1 and 2 | 230 and 227 of 300 | 1.9 to 3.1 s | a press counted as done when only the keyboard had moved: Calculator lost digits |
+| 3 | 38 of 40 | 5.0 s | the same, smaller |
+| 4 and 5 | stopped after 60 minutes | | a thread let go of its window too late, and all others stood still |
+| 6 to 9 | 100 of 100 each | 1.9 s, then 1.0 s | the whole window was read again after every press |
+
+- Ten rules were broken on purpose in a copy (wrong order, no check, no stop, no question and others): **all ten were noticed**.
+- Rust tests on GitHub's Windows machine: 4,648 passed, 1 failed (`a_closed_port_is_noticed_at_once`, which already failed on the starting branch: something on that machine uses port 80).
+- `node scripts/clicking-harness/check.mjs` runs a quick version (40,000 windows, 40,000 plans) with the other checks.
 
 ## Not tested live
 
@@ -55,5 +81,7 @@ Ten rules were broken on purpose in a copy (wrong order, no check, no stop and o
 
 ## Still wrong
 
-- Four cursors take about as long as one (1.03 times; 0.90 when every press is slow). The goal is half.
-- In the simulation about 0.5 of 100 requests still press a wrong control.
+- **Four cursors do not take half the time of one.** In fast programs they take 0.91 of it, in programs that need 150 ms for each press 0.66. Windows lets one program read only one older window at a time, about 2 ms for each
+  part of it, so the first look at four windows is not faster than one after another. What helped both: a plan now takes 1.0 s, where it took 5.0 s. Reading in a helper process for each window could go further.
+- In the simulation 0.5 of 100 requests press a wrong control (1.0 on the real programs kept aside). Weakest: "beside" (97.2), a misheard name (97.3), counting (98.4).
+- A program that changes something by itself just after a press (a clock, a running download) can make a press without effect look like one that worked.
