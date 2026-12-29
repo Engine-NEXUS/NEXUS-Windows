@@ -42,7 +42,7 @@ const EFFECT_MS: u64 = 700;
 /// A press that arrived, but changed nothing that can be seen for so long, counts as done.
 const ARRIVED_MS: u64 = 180;
 
-const PROPERTIES: [UIProperty; 27] = [
+pub const PROPERTIES: [UIProperty; 27] = [
     UIProperty::Name,
     UIProperty::ControlType,
     UIProperty::LocalizedControlType,
@@ -345,42 +345,50 @@ impl Live {
     pub fn still_good(&self, window: &WindowIdentity, reading: &Reading, hit: Hit) -> bool {
         let Hit::Control(n) = hit else { return false };
         let c = &reading.controls[n];
-        self.good_for(window) && self.same(&self.parts[c.at], &self.raw[c.at]).is_ok() && self.parts[c.at].get_bounding_rectangle().is_ok_and(|r| (r.get_left(), r.get_top()) == (self.raw[c.at].x, self.raw[c.at].y))
+        self.good_for(window).is_ok() && self.same(&self.parts[c.at], &self.raw[c.at]).is_ok() && self.parts[c.at].get_bounding_rectangle().is_ok_and(|r| (r.get_left(), r.get_top()) == (self.raw[c.at].x, self.raw[c.at].y))
     }
 
-    fn good_for(&self, window: &WindowIdentity) -> bool {
-        self.window == *window
-            && self.area == window_area(window.hwnd)
-            && self.news.as_ref().is_some_and(|n| n.counts.shape.load(Ordering::SeqCst) == n.shape)
-            && self.parts[0].get_framework_id().is_ok_and(|f| matches!(f.as_str(), "Win32" | "WinForm"))
+    fn good_for(&self, window: &WindowIdentity) -> Result<(), &'static str> {
+        let Some(news) = &self.news else { return Err("it is not listened to") };
+        let why = if self.window != *window || self.area != window_area(window.hwnd) {
+            "another window or another place"
+        } else if news.counts.shape.load(Ordering::SeqCst) != news.shape {
+            "parts came or went"
+        } else if !self.parts[0].get_framework_id().is_ok_and(|f| matches!(f.as_str(), "Win32" | "WinForm")) {
+            "a program of a newer kind"
+        } else if self.with_others || !floating(window).is_empty() {
             // with a dialog or a menu open it is always read
-            && !self.with_others
-            && floating(window).is_empty()
+            "a dialog or a menu is open"
+        } else {
+            return Ok(());
+        };
+        Err(why)
     }
 
     /// The same reading with the words that changed since, or `None` when it has to be read again. The words matter: the
     /// question above a button says whether pressing it costs something.
-    pub fn refreshed(mut self, window: &WindowIdentity) -> Option<(Self, Reading)> {
-        if !self.good_for(window) {
-            return None;
-        }
+    pub fn refreshed(mut self, window: &WindowIdentity) -> Result<(Self, Reading), String> {
+        self.good_for(window)?;
         let now = children(window);
-        let was = std::mem::take(&mut self.news.as_mut()?.children);
+        let was = self.news.as_mut().map(|n| std::mem::take(&mut n.children)).unwrap_or_default();
         if was.len() != now.len() {
-            return None;
+            return Err(format!("{} windows inside it, not {}", now.len(), was.len()));
         }
         for (a, b) in was.iter().zip(&now) {
             if (a.hwnd, a.shown, a.enabled, a.area.x, a.area.y) != (b.hwnd, b.shown, b.enabled, b.area.x, b.area.y) || a.text == b.text && a.area != b.area {
-                return None;
+                return Err("a part moved or was switched".into());
             }
             if a.text != b.text && a.shown {
-                let r = self.raw.iter_mut().find(|r| r.name == a.text && (r.x, r.y, r.w, r.h) == (a.area.x, a.area.y, a.area.w, a.area.h))?;
+                let part = self.raw.iter_mut().find(|r| r.name == a.text && (r.x, r.y, r.w, r.h) == (a.area.x, a.area.y, a.area.w, a.area.h));
+                let r = part.ok_or("other words in a part that is not known")?;
                 (r.name, r.w, r.h) = (b.text.clone(), b.area.w, b.area.h);
             }
         }
-        self.news.as_mut()?.children = now;
+        if let Some(n) = self.news.as_mut() {
+            n.children = now;
+        }
         let r = self.reading();
-        Some((self, r))
+        Ok((self, r))
     }
 
     fn before(&self) -> Start {

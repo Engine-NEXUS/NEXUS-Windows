@@ -219,7 +219,7 @@ mod on_windows {
             let Some(w) = (self.window)(&first.program) else { return all(Found::Gone(format!("I don't see {} open", first.program))) };
             let colored = steps.iter().map(|(_, s, _)| s.target.as_str()).find(|t| names_a_color(t)).unwrap_or("");
             // no part came or went since the last look, and every target is still in its place: no need to read it again
-            if let Some((live, r)) = last().filter(|_| colored.is_empty()).and_then(|(_, live, _)| live.refreshed(&w)) {
+            if let Some((live, r)) = last().filter(|_| colored.is_empty()).and_then(|(_, live, _)| live.refreshed(&w).map_err(|why| tracing::debug!("[hands] {} is read again: {why}", first.program)).ok()) {
                 let found: Vec<_> = steps.iter().map(|(n, s, turn)| (*n, self.find(&live, &r, s, *turn))).collect();
                 let good = |f: &Found| if let Found::At(spot) = f { hit_of(&r, spot).is_some_and(|h| live.still_good(&w, &r, h)) } else { false };
                 if found.iter().all(|(_, f)| good(f)) {

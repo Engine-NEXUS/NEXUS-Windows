@@ -144,6 +144,55 @@ mod real {
         }
     }
 
+    static WHY: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+    /// Counts what NEXUS says about reading again.
+    struct Reasons;
+    impl tracing::Subscriber for Reasons {
+        fn enabled(&self, m: &tracing::Metadata<'_>) -> bool { m.target().contains("hands_desk") }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, e: &tracing::Event<'_>) {
+            struct Text(String);
+            impl tracing::field::Visit for Text {
+                fn record_debug(&mut self, _: &tracing::field::Field, v: &dyn std::fmt::Debug) { self.0 += &format!("{v:?}"); }
+            }
+            let mut t = Text(String::new());
+            e.record(&mut t);
+            *WHY.lock().unwrap().entry(t.0).or_default() += 1;
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    /// Which property makes reading an older window slow?
+    fn cost(w: &WindowIdentity, name: &str) {
+        use nexus_clicking::desktop_hands::PROPERTIES;
+        use uiautomation::types::{Handle, TreeScope, UIProperty};
+        let Ok(a) = nexus_clicking::desktop_native::ui_automation() else { return };
+        let time = |ps: &[UIProperty], filter: bool| {
+            let mut all: Vec<u64> = (0..3).map(|_| {
+                let t = Instant::now();
+                let Ok(r) = a.create_cache_request() else { return 0 };
+                for p in ps { let _ = r.add_property(*p); }
+                let _ = r.set_tree_scope(TreeScope::Subtree);
+                if filter {
+                    if let (Ok(c), Ok(s)) = (a.get_control_view_condition(), a.create_property_condition(UIProperty::IsOffscreen, uiautomation::variants::Variant::from(false), None)) {
+                        if let Ok(f) = a.create_and_condition(c, s) { let _ = r.set_tree_filter(f); }
+                    }
+                }
+                let _ = a.element_from_handle_build_cache(Handle::from(w.hwnd), &r);
+                t.elapsed().as_millis() as u64
+            }).collect();
+            all.sort();
+            all[1]
+        };
+        println!("FOUR cost {name}: everything {} ms, without the filter {} ms, only the filter {} ms, nothing {} ms", time(&PROPERTIES, true), time(&PROPERTIES, false), time(&[], true), time(&[], false));
+        let base = time(&[UIProperty::ControlType], false);
+        let each: Vec<String> = PROPERTIES.iter().map(|p| format!("{p:?} {}", time(&[UIProperty::ControlType, *p], false) as i64 - base as i64)).collect();
+        println!("FOUR cost {name}: each property more than {base} ms: {}", each.join(", "));
+    }
+
     pub fn main() {
         let args: Vec<String> = std::env::args().collect();
         let dir = std::path::PathBuf::from(&args[1]);
@@ -187,6 +236,8 @@ mod real {
         }
         for (n, w) in p.open.iter() { let t = Instant::now(); let l = read_window(w, false); println!("FOUR reading {n}: {} ms, {} parts", t.elapsed().as_millis(), l.map_or(0, |l| l.raw.len())); }
         row.sort(); once.sort();
+        for name in ["order form", "calculator"] { cost(&p.open[name], name); }
+        let _ = tracing::subscriber::set_global_default(Reasons);
         println!("FOUR reading all four: one after another {} ms, together {} ms", row[6], once[6]);
 
         let own = Arc::new(AtomicBool::new(false));
@@ -293,6 +344,7 @@ mod real {
         println!("FOUR a plan takes {} ms, the same with one cursor {} ms; share of the time: middle {:.2}, best {:.2}, worst {:.2}; at most half in {} of {}", mid(&mut fours), mid(&mut ones), halves.get(halves.len() / 2).unwrap_or(&0.0), halves.first().unwrap_or(&0.0), halves.last().unwrap_or(&0.0), halves.iter().filter(|h| **h <= 0.5).count(), halves.len());
         println!("FOUR one press with its check {} ms; {} stops, middle {} ms, slowest {} ms", mid(&mut each_ms), stops.len(), mid(&mut stops), stops.last().unwrap_or(&0));
         println!("FOUR {} steps a plan; looking: with four {} ms ({} times), with one {} ms ({} times); a press with one {} ms", mid(&mut n4), mid(&mut looks4), looks4.len(), mid(&mut looks1), looks1.len(), mid(&mut press1));
+        for (why, n) in WHY.lock().unwrap().iter() { println!("FOUR {n} x {why}"); }
         for (what, by) in [("four", &mut by), ("one", &mut by1)] {
             for (n, (l, p)) in by.iter_mut() { println!("FOUR with {what}, {n}: a look {} ms, a press {} ms ({} and {} times)", mid(l), mid(p), l.len(), p.len()); }
         }
