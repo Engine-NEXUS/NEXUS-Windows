@@ -732,10 +732,11 @@ impl Live {
     fn taken(&self, reading: &Reading, l: usize, item: &UIElement, in_view: bool, front: bool, stop: &dyn Fn() -> bool, mut done: Done, started: Instant) -> Done {
         let list = &self.parts[reading.controls[l].at];
         let name = item.get_name().unwrap_or_default();
+        let older = || list.get_pattern::<UILegacyIAccessiblePattern>().ok().and_then(|p| p.get_value().ok()).filter(|v| !v.trim().is_empty());
         let has = |ms: u64| {
             let end = Instant::now() + Duration::from_millis(ms);
             loop {
-                if state(list).value.is_some_and(|v| v.trim() == name.trim()) {
+                if state(list).value.or_else(older).is_some_and(|v| v.trim() == name.trim()) {
                     return true;
                 }
                 if Instant::now() > end || stop() {
@@ -745,7 +746,9 @@ impl Live {
             }
         };
         let open = || list.get_pattern::<UIExpandCollapsePattern>().is_ok_and(|p| p.get_state().is_ok_and(|s| s as i32 == 1));
-        if state(list).value.is_some() && !name.is_empty() {
+        // a list that keeps to itself what it has gets a real press
+        let tells = state(list).value.or_else(older).is_some() || list.get_framework_id().is_ok_and(|f| matches!(f.as_str(), "WinForm" | "Win32"));
+        if tells && !name.is_empty() {
             done.seen = has(150);
             if (!done.seen || open()) && !stop() {
                 if let Ok(p) = item.get_pattern::<UILegacyIAccessiblePattern>() {

@@ -847,6 +847,10 @@ pub fn color_of(r: u8, g: u8, b: u8) -> Color {
         } else {
             (r - g) / spread + 4.0
         };
+    // the pale blue Windows lays over the button under the mouse is on every program's buttons
+    if light > 0.84 && spread < 0.26 && (195.0..215.0).contains(&hue) {
+        return Color::White;
+    }
     match hue {
         h if !(15.0..340.0).contains(&h) => if light > 0.72 { Color::Pink } else { Color::Red },
         h if h < 42.0 => if light < 0.36 { Color::Brown } else { Color::Orange },

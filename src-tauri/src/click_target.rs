@@ -92,7 +92,7 @@ pub const SAME: &[&[&str]] = &[
     &["search", "search box", "search field", "find"],
     &["refresh", "reload"],
     &["profile", "account", "my account", "profile picture"],
-    &["maximize", "restore", "full screen"],
+    &["maximize", "restore"],
     &["trash", "bin", "recycle bin", "delete"],
     &["wifi", "network", "internet"],
     &["sound", "volume", "speaker", "speakers"],

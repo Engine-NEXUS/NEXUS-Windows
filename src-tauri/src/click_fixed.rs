@@ -137,3 +137,29 @@ fn a_folder_dropped_on_the_bin_asks() {
     assert_eq!(r.controls.iter().filter(|c| c.role == Role::Item).count(), 2);
     assert!(matches!(gate(&Act::Drag { to: "the recycle bin".into() }, &r, Hit::Control(0), Some("Recycle Bin")), Press::Ask { .. }));
 }
+
+/// Windows lays a pale blue over the button under the mouse, and a blue line around the one with the keyboard: in the
+/// first rounds "the blue button" was asked about because of them.
+#[test]
+fn the_highlight_of_windows_is_no_blue_button() {
+    use crate::control_tree::{color_in, Color};
+    let picture = |edge: [u8; 3], face: [u8; 3]| {
+        let px: Vec<u8> = (0..30 * 130).flat_map(|i| {
+            let on_edge = !(2..128).contains(&(i % 130)) || !(2..28).contains(&(i / 130));
+            let [r, g, b] = if on_edge { edge } else { face };
+            [b, g, r, 255]
+        }).collect();
+        color_in(&px, 130, Area::new(0, 0, 130, 30))
+    };
+    assert_eq!(picture([0, 120, 215], [229, 241, 251]), Some(Color::White));
+    assert_eq!(picture([0, 84, 153], [204, 228, 247]), Some(Color::White));
+    assert_eq!(picture([65, 105, 225], [65, 105, 225]), Some(Color::Blue));
+    assert_eq!(picture([200, 200, 200], [255, 192, 203]), Some(Color::Pink));
+}
+
+#[test]
+fn full_screen_is_not_the_window_button() {
+    let r = window(&[("TitleBar", "", 0, 0, 1000, 30, 0), ("Button", "Maximize", 900, 0, 40, 30, 1), ("Button", "Play", 20, 300, 60, 30, 0)]);
+    assert_eq!(hit(&r, "click maximize"), ["Maximize"]);
+    assert_ne!(hit(&r, "click full screen"), ["Maximize"]);
+}
