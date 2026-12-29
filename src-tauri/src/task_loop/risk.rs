@@ -223,6 +223,21 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
     }
 }
 
+/// The names of what this step may press. A box, a list row, a tab or a tick box is not pressed like a button.
+pub(crate) fn presses<'a>(act: &Act, view: &'a View) -> Vec<&'a str> {
+    let pressed = |c: &&Control| matches!(c.role, Role::Button | Role::Link | Role::Menu);
+    match act {
+        Act::Click { control } => view.control(*control).filter(pressed).map(|c| c.name.as_str()).into_iter().collect(),
+        Act::Key { key } if key == "enter" => match view.controls.iter().find(|c| c.focused) {
+            Some(c) => Some(c).filter(pressed).map(|c| c.name.as_str()).into_iter().collect(),
+            // The default button of a dialog.
+            None if view.dialog => view.controls.iter().filter(|c| c.enabled).filter(pressed).map(|c| c.name.as_str()).collect(),
+            None => vec![],
+        },
+        _ => vec![],
+    }
+}
+
 /// "12:41" or "0:42 / 3:10". It goes on while the owner thinks and is no reason to ask again. An amount is not a clock.
 pub(crate) fn clock(text: &str) -> bool {
     text.contains(':') && text.chars().all(|c| c.is_ascii_digit() || ":/ ".contains(c))

@@ -19,7 +19,8 @@
 //!   `src/desktop/win32/input.rs`, MIT).
 //! - Takeover is opt-in and needs the hand to move 16 px from where NEXUS last put the cursor (openskydive's
 //!   threshold); freefall interrupted on any 3 untagged moves within 250 ms, which a resting hand's jitter can do.
-//!   Keyboard typing never takes over.
+//!   Keyboard typing never takes over, except during a larger task (`TaskGuard`): there any key or mouse button of
+//!   the owner stops it, whatever `ghostTakeover` says, but not while the owner is being asked something.
 //! - On stop, modifier keys and mouse buttons that are down but were not pressed by the owner are released, so a
 //!   stopped chord never leaves Ctrl or Shift stuck.
 //! - The hooks are only installed while acting.
@@ -94,6 +95,15 @@ pub(crate) struct Arbiter {
     /// Keys and buttons the owner is physically holding (seen down, untagged; or down when arming).
     physical_keys: Vec<u32>,
     physical_buttons: u8,
+    /// A larger task runs: the owner's keyboard takes over as well.
+    task: bool,
+    /// The owner is being asked: clicking "Yes" or holding the call key is an answer and no takeover.
+    asking: bool,
+}
+
+/// Volume and media keys reach no program NEXUS is working in.
+fn harmless_key(vk: u32) -> bool {
+    (0xAD..=0xB3).contains(&vk)
 }
 
 impl Arbiter {
@@ -111,17 +121,22 @@ impl Arbiter {
         }
         match e {
             Event::KeyDown { vk } => {
-                if !self.physical_keys.contains(&vk) {
+                // A key that was down already repeats by itself: the hand did nothing new.
+                let new = !self.physical_keys.contains(&vk);
+                if new {
                     self.physical_keys.push(vk);
                 }
+                let hand = self.task && new && !harmless_key(vk);
                 if vk != VK_ESCAPE {
-                    return Decision::Ignore;
+                    return if hand { self.take_over() } else { Decision::Ignore };
                 }
                 if std::mem::replace(&mut self.esc_held, true) {
                     return Decision::Ignore; // auto-repeat of a held Esc
                 }
                 if self.kill.on_escape(t_ms) {
                     Decision::KillAll
+                } else if hand {
+                    self.take_over()
                 } else {
                     Decision::Ignore
                 }
@@ -143,7 +158,7 @@ impl Arbiter {
             }
             Event::Wheel => self.take_over(),
             Event::MouseMove { x, y } => {
-                if !self.takeover || self.taken {
+                if !self.on_guard() {
                     return Decision::Ignore;
                 }
                 match self.anchor {
@@ -165,11 +180,26 @@ impl Arbiter {
     }
 
     fn take_over(&mut self) -> Decision {
-        if !self.takeover || self.taken {
+        if !self.on_guard() {
             return Decision::Ignore;
         }
         self.taken = true;
         Decision::TakeOver
+    }
+
+    /// Would the owner's hand stop the action now?
+    fn on_guard(&self) -> bool {
+        (self.takeover || self.task) && !self.asking && !self.taken
+    }
+
+    /// A larger task begins or ends.
+    pub(crate) fn set_task(&mut self, on: bool) {
+        (self.task, self.asking, self.taken, self.anchor) = (on, false, false, None);
+    }
+
+    /// The owner is being asked, or has answered. Where the hand lies then is where it rests.
+    pub(crate) fn set_asking(&mut self, on: bool) {
+        (self.asking, self.anchor) = (on, None);
     }
 
     /// Is the owner physically holding this key?
@@ -223,6 +253,42 @@ impl Drop for Armed {
     }
 }
 
+/// Who stopped a larger task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StoppedBy {
+    EscTwice,
+    /// The owner's own mouse or keyboard.
+    Hand,
+}
+
+/// Arms the guard for a larger task: the owner's mouse and keyboard both stop it.
+pub(crate) struct TaskGuard {
+    _armed: Armed,
+}
+
+impl TaskGuard {
+    pub(crate) fn new() -> Self {
+        let armed = Armed::new();
+        imp::set_task(true);
+        Self { _armed: armed }
+    }
+
+    pub(crate) fn stopped(&self) -> Option<StoppedBy> {
+        imp::stopped_by()
+    }
+
+    /// While the owner answers a question their hands are their own.
+    pub(crate) fn asking(&self, on: bool) {
+        imp::set_asking(on);
+    }
+}
+
+impl Drop for TaskGuard {
+    fn drop(&mut self) {
+        imp::set_task(false);
+    }
+}
+
 /// Startup: where to read `ghostTakeover`, and what "stop everything" does.
 pub(crate) fn init(app_data_dir: std::path::PathBuf, on_kill: Box<dyn Fn() + Send + Sync>) {
     imp::init(app_data_dir, on_kill)
@@ -252,6 +318,8 @@ mod imp {
     /// Bumped on every arming from zero, so a hook thread from an older arming exits instead of lingering.
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     static STOP: AtomicBool = AtomicBool::new(false);
+    /// Which of the two set `STOP`. Esc twice counts more than a hand that came first.
+    static KILLED: AtomicBool = AtomicBool::new(false);
     /// The running hook thread: (generation, thread id).
     static HOOK_THREAD: parking_lot::Mutex<Option<(u64, u32)>> = parking_lot::Mutex::new(None);
     static ARBITER: parking_lot::Mutex<Option<Arbiter>> = parking_lot::Mutex::new(None);
@@ -262,6 +330,25 @@ mod imp {
 
     pub(super) fn stop_requested() -> bool {
         STOP.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn stopped_by() -> Option<super::StoppedBy> {
+        if !stop_requested() {
+            return None;
+        }
+        Some(if KILLED.load(Ordering::Relaxed) { super::StoppedBy::EscTwice } else { super::StoppedBy::Hand })
+    }
+
+    pub(super) fn set_task(on: bool) {
+        if let Some(a) = ARBITER.lock().as_mut() {
+            a.set_task(on);
+        }
+    }
+
+    pub(super) fn set_asking(on: bool) {
+        if let Some(a) = ARBITER.lock().as_mut() {
+            a.set_asking(on);
+        }
     }
 
     pub(super) fn init(app_data_dir: std::path::PathBuf, on_kill: Box<dyn Fn() + Send + Sync>) {
@@ -283,6 +370,7 @@ mod imp {
         if ARMED.load(Ordering::SeqCst) == 0 {
             return;
         }
+        KILLED.fetch_or(decision == Decision::KillAll, Ordering::Relaxed);
         STOP.store(true, Ordering::Relaxed);
         crate::ghost::request_stop();
         let released = release_stuck_input();
@@ -293,7 +381,7 @@ mod imp {
                 }
                 tracing::warn!("ghost-guard: Esc pressed twice, everything stopped");
             }
-            Decision::TakeOver => tracing::warn!("ghost-guard: the owner moved the mouse, the action stopped"),
+            Decision::TakeOver => tracing::warn!("ghost-guard: the owner took over with mouse or keyboard, the action stopped"),
             Decision::Ignore => return,
         }
         crate::ghost_timing::log(
@@ -315,6 +403,7 @@ mod imp {
             return;
         }
         STOP.store(false, Ordering::Relaxed);
+        KILLED.store(false, Ordering::Relaxed);
         let takeover = DATA_DIR.get().is_some_and(|d| crate::memcore::flag(d, "ghostTakeover", false));
         // Whatever is already down now was pressed before NEXUS acted: it is the owner's.
         let held_keys = MODIFIERS.iter().copied().filter(|vk| key_down(*vk)).collect();
@@ -498,6 +587,11 @@ mod imp {
     }
     pub(super) fn arm() {}
     pub(super) fn disarm() {}
+    pub(super) fn stopped_by() -> Option<super::StoppedBy> {
+        None
+    }
+    pub(super) fn set_task(_: bool) {}
+    pub(super) fn set_asking(_: bool) {}
     pub(super) fn init(_: std::path::PathBuf, _: Box<dyn Fn() + Send + Sync>) {}
 }
 
@@ -609,6 +703,76 @@ mod tests {
             assert_eq!(a.observe(Event::KeyDown { vk }, 0, 0), Decision::Ignore);
             assert_eq!(a.observe(Event::KeyUp { vk }, 0, 1), Decision::Ignore);
         }
+    }
+
+    fn for_task() -> Arbiter {
+        let mut a = Arbiter::new(false, vec![0xA3], 0); // the call key is still down from the request
+        a.set_task(true);
+        a
+    }
+
+    #[test]
+    fn during_a_task_any_key_of_the_owner_stops_it() {
+        for vk in [0x41, 0x0D, 0x20, 0xA0, VK_ESCAPE] {
+            let mut a = for_task();
+            assert_eq!(a.observe(Event::KeyDown { vk }, NEXUS_INPUT_TAG, 0), Decision::Ignore, "NEXUS's own typing");
+            assert_eq!(a.observe(Event::KeyDown { vk }, ENIGO_TAG, 1), Decision::Ignore, "NEXUS's own typing");
+            assert_eq!(a.observe(Event::KeyDown { vk }, 0, 2), Decision::TakeOver, "{vk:#x}");
+            assert_eq!(a.observe(Event::KeyDown { vk: 0x42 }, 0, 3), Decision::Ignore, "only once");
+        }
+    }
+
+    #[test]
+    fn during_a_task_the_mouse_stops_it_without_the_setting() {
+        assert_eq!(for_task().observe(Event::MouseDown { button: 1 }, 0, 0), Decision::TakeOver);
+        assert_eq!(for_task().observe(Event::Wheel, 0, 0), Decision::TakeOver);
+        let mut a = for_task();
+        a.observe(Event::MouseMove { x: 10, y: 10 }, 0, 0);
+        assert_eq!(a.observe(Event::MouseMove { x: 14, y: 12 }, 0, 1), Decision::Ignore, "a resting hand");
+        assert_eq!(a.observe(Event::MouseMove { x: 60, y: 10 }, 0, 2), Decision::TakeOver);
+    }
+
+    #[test]
+    fn a_key_held_since_before_the_task_and_the_volume_keys_do_not_stop_it() {
+        let mut a = for_task();
+        assert_eq!(a.observe(Event::KeyDown { vk: 0xA3 }, 0, 0), Decision::Ignore, "repeats by itself");
+        assert_eq!(a.observe(Event::KeyUp { vk: 0xA3 }, 0, 1), Decision::Ignore);
+        assert_eq!(a.observe(Event::KeyDown { vk: 0xAF }, 0, 2), Decision::Ignore, "volume up");
+        assert_eq!(a.observe(Event::KeyDown { vk: 0xA3 }, 0, 3), Decision::TakeOver, "pressed again");
+    }
+
+    #[test]
+    fn answering_a_question_is_no_takeover() {
+        let mut a = for_task();
+        a.set_asking(true);
+        assert_eq!(a.observe(Event::MouseMove { x: 0, y: 0 }, 0, 0), Decision::Ignore);
+        assert_eq!(a.observe(Event::MouseMove { x: 900, y: 500 }, 0, 1), Decision::Ignore, "on the way to Yes");
+        assert_eq!(a.observe(Event::MouseDown { button: 1 }, 0, 2), Decision::Ignore, "the click on Yes");
+        assert_eq!(a.observe(Event::KeyDown { vk: 0x59 }, 0, 3), Decision::Ignore);
+        a.set_asking(false);
+        assert_eq!(a.observe(Event::MouseMove { x: 902, y: 500 }, 0, 4), Decision::Ignore, "measured from where it lies now");
+        assert_eq!(a.observe(Event::MouseMove { x: 960, y: 500 }, 0, 5), Decision::TakeOver);
+    }
+
+    #[test]
+    fn esc_twice_stops_everything_also_during_a_task_and_a_question() {
+        let mut a = for_task();
+        assert_eq!(a.observe(esc_down(), 0, 0), Decision::TakeOver);
+        a.observe(esc_up(), 0, 40);
+        assert_eq!(a.observe(esc_down(), 0, 300), Decision::KillAll);
+        let mut b = for_task();
+        b.set_asking(true);
+        assert_eq!(b.observe(esc_down(), 0, 0), Decision::Ignore);
+        b.observe(esc_up(), 0, 40);
+        assert_eq!(b.observe(esc_down(), 0, 300), Decision::KillAll);
+    }
+
+    #[test]
+    fn after_the_task_typing_is_free_again() {
+        let mut a = for_task();
+        a.set_task(false);
+        assert_eq!(a.observe(Event::KeyDown { vk: 0x41 }, 0, 0), Decision::Ignore);
+        assert_eq!(a.observe(Event::MouseDown { button: 1 }, 0, 1), Decision::Ignore, "ghostTakeover is off");
     }
 
     #[test]

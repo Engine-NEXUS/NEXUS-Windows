@@ -161,6 +161,11 @@ pub trait Desktop {
     ///
     /// `Type` replaces the text of an `Edit` or a `Cell` and adds to the end of a `Document`.
     fn act(&mut self, window: &Window, act: &Act) -> Result<(), Blocked>;
+    /// What pressing something with this name costs, when the platform knows more words for it than `risk` does. It can
+    /// only add a question.
+    fn costs(&self, _name: &str) -> Option<Risk> {
+        None
+    }
     /// Wait. Returns early when the owner stops it.
     fn pause(&mut self, ms: u64);
     fn now_ms(&self) -> u64;
@@ -487,6 +492,16 @@ pub fn run(
         tokens_out: run.tokens_out,
         ms: run.desktop.now_ms().saturating_sub(started),
     }
+}
+
+/// What this step risks: by the loop's own words, or by those of the platform.
+fn risky_now(desktop: &dyn Desktop, act: &Act, view: &View) -> Option<Risk> {
+    risk::of(act, view).or_else(|| risk::presses(act, view).into_iter().find_map(|name| desktop.costs(name)))
+}
+
+/// Whether the loop could tell from the screen that this request is done, or knows what to ask about it.
+pub fn understands(request: &str) -> bool {
+    unclear::gap(request).is_some() || Finish::read(request).checkable()
 }
 
 /// A window can be unreadable for a moment while it opens or closes.
@@ -903,9 +918,9 @@ impl Run<'_> {
 
         let mut question = None;
         let mut known = false;
-        let judge = |view: &View| risk::of(&act, view).or(careful.then_some(Risk::Other));
-        if let Some(risk) = judge(&self.view) {
-            known = risk::of(&act, &self.view).is_some();
+        let judged = risky_now(&*self.desktop, &act, &self.view);
+        if let Some(risk) = judged.or(careful.then_some(Risk::Other)) {
+            known = judged.is_some();
             let q = Question::about(risk, what.clone(), &self.view, &self.finish.typed_out_of_sight(&self.view));
             if known && self.finish.might_be_done() && self.finish.missing().is_empty() {
                 return self.refuse("everything that was asked for is there already".into(), End::Declined { step: what, silent: false });
@@ -932,7 +947,7 @@ impl Run<'_> {
             // The yes was for this window, this button and this text. If any of it is different now, it is void.
             let now = look(self.desktop)?;
             let still = same_target(&act, &self.view, &now)
-                && judge(&now).is_some_and(|r| self.same_question(&Question::about(r, what.clone(), &now, &self.finish.typed_out_of_sight(&now)), &q));
+                && risky_now(&*self.desktop, &act, &now).or(careful.then_some(Risk::Other)).is_some_and(|r| self.same_question(&Question::about(r, what.clone(), &now, &self.finish.typed_out_of_sight(&now)), &q));
             self.finish.observe(&now);
             self.view = now;
             if !still {
