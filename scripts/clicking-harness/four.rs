@@ -27,10 +27,13 @@ mod real {
 
     struct Press { id: u32, from: Instant, to: Instant, how: Pressed }
     /// The real desk, with a clock beside it.
-    struct Watched { desk: WindowsDesk, log: Mutex<Vec<Press>> }
+    struct Watched { desk: WindowsDesk, log: Mutex<Vec<Press>>, looks: Mutex<Vec<u64>> }
     impl Desk for Watched {
         fn look(&self, steps: &[(usize, Step, bool)]) -> Vec<(usize, Found)> {
-            self.desk.look(steps)
+            let from = Instant::now();
+            let found = self.desk.look(steps);
+            self.looks.lock().unwrap().push(from.elapsed().as_millis() as u64);
+            found
         }
         fn press(&self, step: &Step, spot: &Spot, front: bool, stop: &dyn Fn() -> bool) -> Pressed {
             let from = Instant::now();
@@ -91,6 +94,7 @@ mod real {
                 own_input: own.clone(),
             },
             log: Mutex::default(),
+            looks: Mutex::default(),
         }));
         let from = Instant::now();
         let end = carry_out(desk.clone(), hands, first, stop, &mut |_, _| {});
@@ -141,6 +145,7 @@ mod real {
         let args: Vec<String> = std::env::args().collect();
         let dir = std::path::PathBuf::from(&args[1]);
         let runs: usize = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(300);
+        let slow: u32 = args.get(4).and_then(|v| v.parse().ok()).unwrap_or(0);
         let mut rng = Rng::new(args.get(3).and_then(|v| v.parse().ok()).unwrap_or(1));
         let told = Arc::new(Mutex::new(Page::default()));
         let port = serve(dir, told.clone());
@@ -149,7 +154,7 @@ mod real {
         for (n, (name, x, y)) in [("order form", 0, 0), ("second form", 150, 200)].into_iter().enumerate() {
             let _ = std::fs::remove_file(&forms[n]);
             let script = concat!(env!("CARGO_MANIFEST_DIR"), "\\form.ps1");
-            let w = start(&format!("powershell.exe|-NoProfile|-ExecutionPolicy|Bypass|-WindowStyle|Hidden|-File|{script}|-log|{}|-x|{x}|-y|{y}|-title|{name}", forms[n].display()), 40_000).expect("a form");
+            let w = start(&format!("powershell.exe|-NoProfile|-ExecutionPolicy|Bypass|-WindowStyle|Hidden|-File|{script}|-log|{}|-x|{x}|-y|{y}|-title|{name}|-slow|{slow}", forms[n].display()), 40_000).expect("a form");
             open.insert(name.to_string(), w);
         }
         open.insert("calculator".into(), start("calc.exe", 15_000).expect("calculator"));
@@ -166,7 +171,23 @@ mod real {
         let p = Place { forms, told, page, open: Arc::new(open) };
         sleep(1500);
 
+        // does reading four windows at once take less time than one after another?
+        let (mut row, mut once) = (Vec::new(), Vec::new());
+        for _ in 0..12 {
+            let t = Instant::now();
+            for w in p.open.values() { let _ = read_window(w, false); }
+            row.push(t.elapsed().as_millis() as u64);
+            let t = Instant::now();
+            let all: Vec<_> = p.open.values().cloned().map(|w| std::thread::spawn(move || { let _ = read_window(&w, false); })).collect();
+            for a in all { let _ = a.join(); }
+            once.push(t.elapsed().as_millis() as u64);
+        }
+        for (n, w) in p.open.iter() { let t = Instant::now(); let l = read_window(w, false); println!("FOUR reading {n}: {} ms, {} parts", t.elapsed().as_millis(), l.map_or(0, |l| l.raw.len())); }
+        row.sort(); once.sort();
+        println!("FOUR reading all four: one after another {} ms, together {} ms", row[6], once[6]);
+
         let own = Arc::new(AtomicBool::new(false));
+        let (mut looks4, mut looks1, mut press1, mut n4) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut good, mut faults, mut stops, mut halves) = (0, 0, Vec::new(), Vec::new());
         let (mut fours, mut ones, mut each_ms) = (Vec::new(), Vec::new(), Vec::new());
         let mut kinds: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
@@ -233,6 +254,8 @@ mod real {
                     in_order(&steps, &r.log, true)?;
                     arrived(&p, &steps, &says, before)?;
                     fours.push(r.took.as_millis() as u64);
+                    looks4.append(&mut r.desk.looks.lock().unwrap());
+                    n4.push(steps.len() as u64);
                     each_ms.extend(r.log.iter().map(|p| p.to.duration_since(p.from).as_millis() as u64));
                     if kind == "against one cursor" {
                         // the same plan again; a box needs new text, or nothing changes
@@ -243,6 +266,8 @@ mod real {
                         let End::Told(line) = &one.end else { return Err("asked".into()) };
                         if !line.starts_with("Done") { return Err(format!("one cursor: {line}")) }
                         arrived(&p, &steps, &says, before).map_err(|e| format!("one cursor: {e}"))?;
+                        looks1.append(&mut one.desk.looks.lock().unwrap());
+                        press1.extend(one.log.iter().map(|p| p.to.duration_since(p.from).as_millis() as u64));
                         ones.push(one.took.as_millis() as u64);
                         halves.push(r.took.as_millis() as f64 / one.took.as_millis().max(1) as f64);
                     }
@@ -260,6 +285,7 @@ mod real {
         println!("FOUR {runs} runs, right {good}, wrong {faults}; {kinds:?}");
         println!("FOUR a plan takes {} ms, the same with one cursor {} ms; share of the time: middle {:.2}, best {:.2}, worst {:.2}; at most half in {} of {}", mid(&mut fours), mid(&mut ones), halves.get(halves.len() / 2).unwrap_or(&0.0), halves.first().unwrap_or(&0.0), halves.last().unwrap_or(&0.0), halves.iter().filter(|h| **h <= 0.5).count(), halves.len());
         println!("FOUR one press with its check {} ms; {} stops, middle {} ms, slowest {} ms", mid(&mut each_ms), stops.len(), mid(&mut stops), stops.last().unwrap_or(&0));
+        println!("FOUR {} steps a plan; looking: with four {} ms ({} times), with one {} ms ({} times); a press with one {} ms", mid(&mut n4), mid(&mut looks4), looks4.len(), mid(&mut looks1), looks1.len(), mid(&mut press1));
         if faults * 100 > runs * 3 { std::process::exit(1) }
     }
 }

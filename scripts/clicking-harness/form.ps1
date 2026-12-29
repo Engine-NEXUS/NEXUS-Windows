@@ -1,10 +1,17 @@
 # A window of our own with the usual Windows controls. Writes every use of one to a file: "name TAB what TAB value".
-param([string]$log, [int]$x = 40, [int]$y = 40, [string]$title = 'Order form')
+param([string]$log, [int]$x = 40, [int]$y = 40, [string]$title = 'Order form', [int]$slow = 0)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
-function Tell($name, $what, $value) { [IO.File]::AppendAllText($log, "$name`t$what`t$value`n") }
+$script:uses = 0
+# like a real program, it shows that something happened; -slow makes it need that long for it
+function Tell($name, $what, $value) {
+  if ($slow -and $what -ne 'focus') { [Threading.Thread]::Sleep($slow) }
+  [IO.File]::AppendAllText($log, "$name`t$what`t$value`n")
+  if ($what -ne 'focus' -and $said) { $script:uses++; $said.Text = "Done $($script:uses): $name" }
+}
 $f = New-Object System.Windows.Forms.Form
 $f.Text = $title; $f.StartPosition = 'Manual'; $f.Location = "$x,$y"; $f.ClientSize = '860,560'
+$said = New-Object System.Windows.Forms.Label; $said.Text = 'Ready'; $said.Location = '520,135'; $said.AutoSize = $true; $f.Controls.Add($said)
 $menu = New-Object System.Windows.Forms.MenuStrip
 foreach ($m in 'File', 'Edit', 'View', 'Help') {
   $top = New-Object System.Windows.Forms.ToolStripMenuItem $m

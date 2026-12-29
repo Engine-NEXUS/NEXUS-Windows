@@ -126,6 +126,8 @@ jobs:
           ./target/release/clicks.exe "$env:RUNNER_TEMP\pages" 1000 $env:GITHUB_RUN_NUMBER
   # Plans with four cursors at once in four programs, some stopped by a hand on the mouse.
   four:
+    env:
+      MESSAGE: ${{ github.event.head_commit.message }}
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
     runs-on: windows-latest
     timeout-minutes: 60
@@ -139,4 +141,10 @@ jobs:
         working-directory: scripts/clicking-harness
         run: |
           node pages.mjs "$env:RUNNER_TEMP\pages" 2
-          ./target/release/four.exe "$env:RUNNER_TEMP\pages" 300 $env:GITHUB_RUN_NUMBER
+          $n = if ($env:MESSAGE -match '\[short\]') { 40 } else { 300 }
+          ./target/release/four.exe "$env:RUNNER_TEMP\pages" $n $env:GITHUB_RUN_NUMBER
+          $bad = $LASTEXITCODE
+          Get-Process powershell, msedge, win32calc, calc -ErrorAction SilentlyContinue | Where-Object Id -ne $PID | Stop-Process -Force -ErrorAction SilentlyContinue
+          echo "FOUR the same with forms that need 150 ms for each press"
+          ./target/release/four.exe "$env:RUNNER_TEMP\pages" 60 $env:GITHUB_RUN_NUMBER 150
+          if ($bad -or $LASTEXITCODE) { exit 1 }

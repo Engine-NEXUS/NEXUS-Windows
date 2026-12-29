@@ -32,6 +32,8 @@ use crate::desktop_control::WindowIdentity;
 const READ_MS: u64 = 1_500;
 /// How long NEXUS waits for a press to show.
 const EFFECT_MS: u64 = 700;
+/// A press that arrived, but changed nothing that can be seen for so long, counts as done.
+const ARRIVED_MS: u64 = 180;
 
 const PROPERTIES: [UIProperty; 27] = [
     UIProperty::Name,
@@ -631,13 +633,21 @@ impl Live {
         }
     }
 
-    /// Waits until something is different: the control first, then the program's windows, then what is in the window.
+    /// Waits until something is different: the control first, then the program's windows, then what is in the window. That
+    /// the keyboard went there, or another window came to the front, says only that the press arrived: Calculator then
+    /// still has to clear its number, and a digit pressed meanwhile is lost.
     fn wait(&self, control: Option<(&UIElement, &State)>, before: &(Outside, u64), stop: &dyn Fn() -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(EFFECT_MS);
         let mut n = 0u32;
+        let mut arrived: Option<Instant> = None;
         loop {
-            if control.is_some_and(|(e, was)| state(e) != *was) || outside(&self.window) != before.0 {
+            let (now, out) = (control.map(|(e, _)| state(e)), outside(&self.window));
+            let other = |a: &State, b: &State| State { focus: false, ..a.clone() } != State { focus: false, ..b.clone() };
+            if control.zip(now.as_ref()).is_some_and(|((_, was), now)| other(now, was)) || (Outside { front: 0, ..out.clone() }) != (Outside { front: 0, ..before.0.clone() }) {
                 return true;
+            }
+            if control.zip(now.as_ref()).is_some_and(|((_, was), now)| now != was) || out.front != before.0.front {
+                arrived = arrived.or_else(|| Some(Instant::now()));
             }
             // the whole window is the dear look, so not at first
             if n % 3 == 1 {
@@ -646,6 +656,9 @@ impl Live {
                         return true;
                     }
                 }
+            }
+            if arrived.is_some_and(|t| t.elapsed() > Duration::from_millis(ARRIVED_MS)) {
+                return true;
             }
             if stop() || Instant::now() > end {
                 return false;
