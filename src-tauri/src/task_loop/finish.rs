@@ -1235,13 +1235,13 @@ impl Finish {
                 let same_deed = self.tracks[i].waiting.as_ref().is_some_and(|p| {
                     match &self.tracks[i].check {
                         Check::Gone { .. } => {
-                            let row = norm(&self.tracks[i].name);
+                            let row = self.tracks[i].name.trim();
                             // "Old backups can be deleted" is no question about this file. In the same window (a web
                             // page asks there) the question has to name it.
                             let asks = if p.window == w {
-                                q.says.iter().any(|s| s.contains('?') && norm(s).contains(&row))
+                                q.says.iter().any(|s| s.contains('?') && spells(s, row))
                             } else {
-                                q.says.iter().chain([&q.window]).any(|s| s.contains('?') || norm(s).contains(&row))
+                                q.says.iter().chain([&q.window]).any(|s| s.contains('?') || spells(s, row))
                             };
                             q.risk == Risk::Delete && p.pid == e.before.window.pid && !q.details.iter().any(|(l, _)| l == "selected") && asks
                         }
@@ -1325,6 +1325,7 @@ impl Finish {
 
         // Boxes that are gone now: did this step take their contents along?
         let keeps = e.question.is_some() || saves || KEEPS.contains(&name.as_str());
+        let by_key = matches!(e.act, Act::Key { key } if key == "ctrl+s");
         let gone = |window: Option<u64>, control: Option<u64>, name: &str| {
             window == Some(w) && !e.after.cut && control.is_some_and(|c| e.after.window.id == w && again(e.after, c, name).is_none())
         };
@@ -1337,7 +1338,8 @@ impl Finish {
             let turns = ["next", "continue"].contains(&name.as_str());
             if !turns && e.question.is_some_and(|q| !matches!(q.risk, Risk::Delete | Risk::Other | Risk::Unknown)) {
                 t.kept = Kept::Sent;
-            } else if keeps && t.kept == Kept::No {
+            // Ctrl+S saves a document. A settings page has "Apply", or may still be asking whether to.
+            } else if keeps && t.kept == Kept::No && !(by_key && matches!(t.check, Check::Switched { .. })) {
                 t.kept = Kept::Saved;
             } else if gone(t.window, t.control, &t.name) && t.kept == Kept::No {
                 t.seen = false;
@@ -1599,9 +1601,13 @@ fn said(view: &View) -> impl Iterator<Item = &str> {
 }
 
 fn has_name(title: &str, name: &str) -> bool {
-    let name = norm(name);
+    spells(title, &norm(name))
+}
+
+/// Letter by letter and as a whole word: "Old backups" does not speak of the file "old".
+fn spells(text: &str, name: &str) -> bool {
     let edge = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
-    title.match_indices(&name).any(|(i, n)| edge(title[..i].chars().next_back()) && edge(title[i + n.len()..].chars().next()))
+    !name.is_empty() && text.match_indices(name).any(|(i, n)| edge(text[..i].chars().next_back()) && edge(text[i + n.len()..].chars().next()))
 }
 
 fn asks_to_replace(q: &Question) -> bool {

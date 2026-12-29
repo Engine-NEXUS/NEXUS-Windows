@@ -217,7 +217,7 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
                     return made(format!("What should I {verb}{how}?"), body.len(), body.len(), "", "", Kind::Name);
                 }
                 // "Switch to Mail" goes somewhere.
-                if !said && !what.is_empty() && !has(&["to"]) {
+                if !said && !what.is_empty() && !has(&["to", "up", "down"]) {
                     return made(format!("Should {} be on or off?", what.join(" ")), 0, 0, "", "", Kind::Switch);
                 }
             }

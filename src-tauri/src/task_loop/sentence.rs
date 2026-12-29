@@ -882,7 +882,7 @@ pub(crate) fn read(request: &str) -> Reading {
             // "buy milk is done, tick it": nothing is bought.
             "pay" | "buy" | "order" if position(body, &["is", "was", "are"]).is_none() => add(did(Risk::Pay, body, &home)),
             "merge" => add(did(Risk::Merge, body, &home)),
-            "shut" | "shutdown" | "restart" | "reboot" => {
+            "shut" | "shutdown" | "restart" | "reboot" if verb != "shut" || body.first().is_none_or(|t| t.is(&["down", "it"]) || body.iter().any(|t| t.is(&["computer", "pc", "laptop", "machine", "down"]))) => {
                 let about: Vec<String> = strip(body).into_iter().filter(|w| !matches!(w.as_str(), "down" | "computer" | "pc" | "laptop" | "machine")).collect();
                 let by: &[&str] = if verb.starts_with("shut") { &["shut down", "shutdown", "power off", "turn off"] } else { &["restart", "reboot"] };
                 add(Check::Did { risk: Risk::PowerOff, about, place: vec![], home: vec![], by });

@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-28",
+ "updated": "2026-12-29",
  "features": [
   {
    "feature": "Wake word \"NEXUS\" (openWakeWord, own model)",
@@ -1816,6 +1816,32 @@
      "evidence": "live",
      "what": "New (change 299): rings, circles, underlines and arrows on the control or text that was asked for; it never clicks",
      "saw": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s"
+    }
+   ]
+  },
+  {
+   "feature": "Larger tasks on the screen (several steps, several programs)",
+   "area": "Desktop control",
+   "stars": 2.5,
+   "evidence": "tests",
+   "tests": 44,
+   "note": "200 scripted tasks on GitHub's Windows machine and over 5 million simulated ones; no real AI model, microphone or mail program yet",
+   "lastTested": "2026-12-29",
+   "history": [
+    {
+     "date": "2026-12-28",
+     "from": null,
+     "to": 1.5,
+     "evidence": "tests",
+     "what": "The loop existed only on a simulated desktop and nothing called it (change 302)"
+    },
+    {
+     "date": "2026-12-29",
+     "from": 1.5,
+     "to": 2.5,
+     "evidence": "tests",
+     "what": "Works in real Windows programs, asks before risky steps, stops at the owner's hand and starts from a spoken sentence; off by default (change 308)",
+     "saw": "200 scripted tasks on GitHub's Windows machine and over 5 million simulated ones; no real AI model, microphone or mail program yet"
     }
    ]
   }

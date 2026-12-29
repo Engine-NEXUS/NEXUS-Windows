@@ -282,7 +282,7 @@
 > set the volume to 40
     "40" in "volume"
 > turn the volume up
-       OPEN ["turn the volume up"]   ASKS Should volume up be on or off?
+       OPEN ["turn the volume up"]
 > set the theme to dark in settings
     "dark" in "theme" in settings
 > change the language to German in settings
@@ -735,3 +735,47 @@
     "Tom Berg" in "full name" in edge | saved
 > put "Tom" into Name in edge
     "Tom" in "name" in edge
+> schedule "Team lunch" in google calendar at location "Cafe Rio"
+       OPEN ["create a event Team lunch in google calendar at location Cafe Rio"]
+> switch wifi back on in settings
+    wi fi is on
+> kill airplane mode in settings
+    airplane mode is off
+> key in 45 in cell B7 in excel
+    "45" in "b7" in excel
+> punch 12.5 into C3 in excel
+    "12.5" in "c3" in excel
+> pull the due date out of the order and enter it into C5 in excel
+    the due date in "c5" in excel
+> read the total off the invoice and type it into B2 in excel
+    the total in "b2" in excel
+> bring the tax from the invoice over into C2 in the expenses
+    the tax in "c2" in expenses
+> take whatever the calculator shows and put it in B2 in excel
+    the result in "b2" in excel
+> fire up notepad and type hello
+    notepad is open | "hello"
+> get me to settings
+    settings is open
+> head over to paint
+    paint is open
+> pull up the invoice
+    invoice is open
+> shut the notepad window
+    notepad is closed
+> compose a mail to ann@example.com in outlook with the subject "Hi" saying "All good" but leave it as a draft
+    "ann@example.com" in "to" | "Hi" in "subject" | "All good" in "body"
+> turn up the volume in spotify
+       OPEN ["turn up the volume in spotify"]
+> schedule "Yoga" in calendar and save
+    calendar is open | "Yoga" in title | saved
+> kill notepad
+       OPEN ["kill notepad"]
+> read the mail from Anna out loud
+       OPEN ["read the mail from Anna out loud"]
+> take me to the invoice and copy the total into B2 in excel
+    invoice is open | the total in "b2" in excel
+> pull up settings and turn on dark mode
+    settings is open | dark mode is on
+> shut the door
+       OPEN ["shut the door"]

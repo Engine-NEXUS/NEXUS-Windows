@@ -36,6 +36,17 @@ const SAME: &[(&[&str], &[&str])] = &[
     (&["store"], &["save"]),
     (&["update"], &["change"]),
     (&["go", "into"], &["open"]),
+    (&["fire", "up"], &["open"]),
+    (&["pull", "up"], &["open"]),
+    (&["get", "me", "to"], &["open"]),
+    (&["take", "me", "to"], &["open"]),
+    (&["head", "over", "to"], &["open"]),
+    (&["head", "to"], &["open"]),
+    (&["key", "in"], &["type"]),
+    (&["punch", "in"], &["type"]),
+    (&["punch"], &["type"]),
+    (&["schedule"], &["create", "a", "event"]),
+    (&["kill"], &["turn", "off"]),
     (&["shoot", "an", "email"], &["send", "an", "email"]),
     (&["shoot", "a", "mail"], &["send", "a", "mail"]),
     (&["fire", "off", "an", "email"], &["send", "an", "email"]),
@@ -107,6 +118,15 @@ fn end(t: &[Token], i: usize) -> usize {
 const DROPS: &[&str] = &["drop", "stick", "place", "plug"];
 
 pub(crate) fn plain(mut t: Vec<Token>) -> Vec<Token> {
+    // "… but leave it as a draft"
+    for i in 0..t.len() {
+        let long = [&["leave", "it", "as", "a", "draft"][..], &["keep", "it", "as", "a", "draft"], &["leave", "it", "as", "draft"]];
+        if let Some(w) = long.iter().find(|w| i > 0 && starts(&t, i, w)) {
+            t[i - 1].pause = true;
+            swap(&mut t, i, i + w.len(), &["don't", "send", "it"]);
+            break;
+        }
+    }
     let mut i = 0;
     while i < t.len() {
         let begins = i == 0 || t[i - 1].pause || t[i - 1].is(LINKS) || t[i - 1].is(POLITE);
@@ -129,6 +149,10 @@ fn one(t: &mut Vec<Token>, i: usize) {
                 "mail" => next.quoted || next.low.contains('@') || next.is_to() || next.text.starts_with(char::is_uppercase),
                 // A file, not "wipe the disk" and not the folder "Bin"
                 "wipe" | "bin" | "dump" | "ditch" | "erase" => t[i + 1..end(t, i)].iter().any(|x| x.quoted || x.low.trim_matches('.').contains('.')),
+                "punch" => next.quoted || next.low.starts_with(|c: char| c.is_ascii_digit()) || next.is(&["in"]),
+                "schedule" => next.quoted,
+                // "kill Notepad" closes it.
+                "kill" => t[i + 1..end(t, i)].iter().any(|x| x.is(&["mode"])),
                 "update" | "store" => t[i + 1..end(t, i)].iter().any(|x| x.is(&["to", "as"])),
                 _ => true,
             };
@@ -158,18 +182,41 @@ fn one(t: &mut Vec<Token>, i: usize) {
         return;
     }
     match t[i].low.as_str() {
-        // "grab the total off the receipt"
-        "take" | "copy" => {
-            if let Some(k) = find(t, &["off"]).filter(|&k| k > i + 1 && k + 1 < stop) {
-                swap(t, k, k + 1, &["from"]);
+        // "grab the total off the receipt", "pull the due date out of the order"
+        "take" | "copy" | "read" | "pull" => {
+            // "take whatever the calculator shows"
+            if starts(t, i + 1, &["whatever"]) && stop > i + 3 && t[stop - 1].is(&["shows", "says", "displays"]) {
+                let pause = t[stop - 1].pause;
+                t.remove(stop - 1);
+                t[stop - 2].pause |= pause;
+                swap(t, i, i + 2, &["take", "the", "result", "from"]);
+                return;
+            }
+            if let Some(k) = find(t, &["off", "out"]).filter(|&k| k > i + 1 && k + 1 < stop && (t[k].is(&["off"]) || t[k + 1].is(&["of"]))) {
+                let of = usize::from(t[k].is(&["out"]) && t[k + 1].is(&["of"]));
+                swap(t, k, k + 1 + of, &["from"]);
+            }
+            // "Read the mail from Anna out loud" carries nothing anywhere.
+            let goes_on = (end(t, i)..t.len()).find(|&n| !t[n].is(LINKS)).is_some_and(|n| t[n].is(PICKS_UP));
+            if t[i].is(&["read", "pull"]) && goes_on && find(t, &["from"]).is_some_and(|k| k > i + 1) {
+                swap(t, i, i + 1, &["take"]);
             }
         }
-        // "bring the total from the invoice over to B4"
-        "bring" => {
-            if let Some(k) = find(t, &["over"]).filter(|&k| t.get(k + 1).is_some_and(Token::is_to)) {
+        // "switch wifi back on"
+        "switch" | "turn" => {
+            if let Some(k) = find(t, &["back"]).filter(|&k| k > i && t.get(k + 1).is_some_and(|x| x.is(&["on", "off"]))) {
                 swap(t, k, k + 1, &[]);
             }
-            if find(t, &["from"]).is_some_and(|k| (k + 1..stop.min(t.len())).any(|n| t[n].is_to() && t.get(n + 1).is_some_and(|x| cell(&x.low)))) {
+        }
+        // "shut the Notepad window"
+        "shut" if t[i + 1..stop].iter().any(|x| x.is(&["window", "app", "program", "tab"])) => swap(t, i, i + 1, &["close"]),
+        // "bring the total from the invoice over to B4"
+        "bring" => {
+            let to = |x: &Token| x.is(&["to", "into", "in"]);
+            if let Some(k) = find(t, &["over"]).filter(|&k| t.get(k + 1).is_some_and(to)) {
+                swap(t, k, k + 1, &[]);
+            }
+            if find(t, &["from"]).is_some_and(|k| (k + 1..stop.min(t.len())).any(|n| to(&t[n]) && t.get(n + 1).is_some_and(|x| cell(&x.low)))) {
                 swap(t, i, i + 1, &["copy"]);
             }
         }
