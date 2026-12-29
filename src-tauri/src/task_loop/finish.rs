@@ -406,6 +406,7 @@ const FAILED: &[&str] = &[
     "didn't work", "did not work", "invalid",
 ];
 const SAVE_NOW: &[&str] = &["save", "save changes", "apply", "apply changes", "update", "keep changes", "store", "update event"];
+const TAKES_BACK: &[&str] = &["cancel", "discard", "discard changes", "don't save", "undo", "revert"];
 /// Buttons that take over what stands in the boxes of their window.
 const KEEPS: &[&str] = &["ok", "apply", "next", "continue", "create", "add", "done", "update", "finish"];
 
@@ -1349,6 +1350,18 @@ impl Finish {
                 t.kept = Kept::Saved;
             } else if gone(t.window, t.control, &t.name) && t.kept == Kept::No {
                 t.seen = false;
+            }
+        }
+        // "Save" showed nothing, and now "Cancel": a window that closes after that saved and sent nothing.
+        if TAKES_BACK.contains(&name.as_str()) || matches!(e.act, Act::Key { key } if key.starts_with("esc")) {
+            for t in self.tracks.iter_mut() {
+                if t.window == Some(w) && t.kept == Kept::Saved {
+                    t.kept = Kept::No;
+                }
+                let guessed = t.waiting.as_ref().is_some_and(|p| p.window == w && !p.firm);
+                if guessed && matches!(t.check, Check::Saved { .. } | Check::Did { .. }) {
+                    (t.seen, t.waiting) = (false, None);
+                }
             }
         }
         // It is there again, whatever stands in front of it.
