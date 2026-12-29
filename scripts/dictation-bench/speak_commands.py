@@ -2,7 +2,10 @@
 
     python -I speak_commands.py --texts commands.txt --voices DIR --out DIR --part 0/4 --seed 306 [--noise real.pcm]
 
-Voices: Piper (Indian, British, American and second-language speakers) and Kokoro (its Hindi voices reading English).
+Voices: Piper (Indian, British, American and second-language speakers) and Kokoro (its Hindi voices reading English). The
+Hindi, Telugu and Malayalam voices of Piper read English letters by the rules of their own language, which nobody
+understands (70 % of the words wrong for every engine): they get the English sounds instead, each as the nearest sound of
+their language (4 to 40 % wrong). The Nepali voices stay unclear even so and are left out.
 Every fifth voice is held out. One third of the clips is nearly clean, one third has some room noise (12 to 22 dB), one third
 much noise and an echo (5 to 12 dB). Writes {part}.pcm and {part}.jsonl in the form engines.py reads.
 """
@@ -26,10 +29,12 @@ def voices(d):
         name = f.split("/")[-1].removesuffix("-medium.onnx")
         cfg = json.load(open(f + ".json"))
         n = cfg.get("num_speakers", 1)
+        if name[:2] == "ne":
+            continue
         ids = {v: k for k, v in cfg.get("speaker_id_map", {}).items()}
         for i in range(n):
             who = ids.get(i, str(i))
-            indian = name[:2] in ("hi", "te", "ml", "ne") or who in ("p248", "p251", "p376", "RRBI", "TNI", "SVBI", "ASI")
+            indian = name[:2] in ("hi", "te", "ml") or who in ("p248", "p251", "p376", "RRBI", "TNI", "SVBI", "ASI")
             # an Indian voice speaks as often as six others
             out.append(dict(name=f"{name}/{who}", kind="piper", file=f, speaker=i if n > 1 else None, accent="indian" if indian else name[:5],
                             weight=6 if name == "en_GB-vctk" and indian or name == "en_US-l2arctic" and indian else 5 if indian else {"en_US-libritts_r": .15, "en_GB-vctk": .8, "en_US-l2arctic": 3}[name]))
@@ -37,6 +42,29 @@ def voices(d):
         out.append(dict(name=f"kokoro/{v}", kind="kokoro", file=f"{d}/kokoro/voices/{v}.bin", accent="indian", weight=12))
     for v in "af_heart am_michael bf_emma bm_george".split():
         out.append(dict(name=f"kokoro/{v}", kind="kokoro", file=f"{d}/kokoro/voices/{v}.bin", accent="en_GB" if v[0] == "b" else "en_US", weight=2))
+    return out
+
+
+CANDS = {  # the English sound: the nearest sounds of an Indian language, the first one the voice knows
+    "tʃ": "c", "dʒ": "ɟ", "eɪ": "eː", "əʊ": "oː", "aɪ": "aɪ|ai", "aʊ": "aʊ|au", "ɔɪ": "ɔɪ|oi", "ɪə": "ɪj|ij", "eə": "eː", "ʊə": "ʊə|ua", "ɜː": "əɾ|ar", "ɑː": "aː", "ɔː": "ɔː|oː", "iː": "iː", "uː": "uː",
+    "ɹ": "r", "θ": "tʰ", "ð": "d", "t": "ʈ", "d": "ɖ", "w": "ʋ|v|w", "v": "ʋ|v|b", "ɒ": "ɔ|o", "æ": "ɛ|e", "ə": "ə|a", "ɐ": "ə|a", "ʌ": "ʌ|ə|a", "ɪ": "ɪ|i", "i": "i", "ʊ": "ʊ|u", "u": "u", "ɛ": "ɛ|e", "e": "e",
+    "f": "f|pʰ", "z": "z|s", "ʒ": "ʒ|ɟ", "ʃ": "ʃ|ʂ", "ŋ": "ŋ|nɡ", "g": "ɡ", "ɡ": "ɡ", "a": "a", "o": "o", "ɾ": "ʈ", "l": "l", "r": "r",
+}
+# the sounds each language has (from espeak on ordinary sentences)
+KNOWN = {"hi": ".abcdehijklmnoprstuzɔɖəɛɟɡɪɳɾʃʈʊʋʌʰˈˌː̃", "te": "abcehijklmnoprstuɖɟɡɭʂʈʋʰʲˈˌː", "ml": ".abcdehijklmnoprstuvɐɖəɟɡɨɭɳɾʂʈʰʲˈˌː"}
+
+
+def indian(ipa, lang):
+    known, out, i = KNOWN[lang] + " ", "", 0
+    ipa = ipa.replace("r", "ɹ")
+    while i < len(ipa):
+        n = next((n for n in (2, 1) if ipa[i:i + n] in CANDS), 0)
+        if n:
+            out += next((c for c in CANDS[ipa[i:i + n]].split("|") if all(x in known for x in c)), "")
+            i += n
+        else:
+            out += ipa[i] if ipa[i] in known else ""
+            i += 1
     return out
 
 
@@ -108,7 +136,9 @@ def main():
 
 def piper(f):
     import onnxruntime as ort
-    from piper import PiperVoice, SynthesisConfig
+    from piper_tts import PiperVoice, SynthesisConfig
+    from piper_tts.phonemize_espeak import EspeakPhonemizer
+    english, lang = EspeakPhonemizer(), f.split("/")[-1][:2]
     voice = PiperVoice.load(f)
     o = ort.SessionOptions()
     o.intra_op_num_threads = 1
@@ -116,7 +146,11 @@ def piper(f):
 
     def say(text, v, r):
         c = SynthesisConfig(speaker_id=v["speaker"], length_scale=r.uniform(0.8, 1.2), noise_scale=0.667, noise_w_scale=0.8)
-        x = np.concatenate([c.audio_float_array for c in voice.synthesize(text, c)])
+        if lang in KNOWN:
+            ids = voice.phonemes_to_ids([p for s in english.phonemize("en-gb-x-rp", text) for p in indian("".join(s), lang) + " "])
+            x = np.asarray(voice.phoneme_ids_to_audio(ids, c), "float32").squeeze()
+        else:
+            x = np.concatenate([c.audio_float_array for c in voice.synthesize(text, c)])
         return soxr.resample(x, voice.config.sample_rate, 16000)
     return say
 

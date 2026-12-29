@@ -133,6 +133,17 @@ def _teach_names(transcriber) -> None:
         log.warning("key terms are not used (%s)", e)
 
 
+# One reading at a time. The engine cannot do two at once: with two or three of the same eight recordings read together, 2
+# to 6 of them came back with other words or none (docs/changes/306). That is what live captions did to a command. The work
+# runs in a thread, so /health still answers and nobody takes a busy engine for a dead one.
+_engine = asyncio.Lock()
+
+
+async def _alone(work, *args):
+    async with _engine:
+        return await asyncio.to_thread(work, *args)
+
+
 # ─── Endpoints ─────────────────────────────────────────────────────────────
 
 
@@ -195,13 +206,9 @@ async def transcribe(audio: UploadFile = File(...)) -> JSONResponse:
         return JSONResponse({"text": ""})
 
     # Transcribe using Moonshine
-    transcriber = _get_transcriber()
     _transcribe_start = time.monotonic()
     try:
-        transcript = transcriber.transcribe_without_streaming(
-            audio_data=audio_data,
-            sample_rate=sample_rate,
-        )
+        transcript = await _alone(lambda: _get_transcriber().transcribe_without_streaming(audio_data=audio_data, sample_rate=sample_rate))
         # Join all transcript lines
         text = " ".join(line.text for line in transcript.lines).strip()
     except Exception as e:
@@ -238,17 +245,22 @@ async def listen(request: Request, turn: int, at: int, last: bool = False) -> JS
     do, and its answer is {"text": ...} for the whole turn. 409: this turn is not known here (the engine was restarted,
     a piece got lost); the caller then sends the whole recording to /transcribe.
     """
-    global _heard
     body = await request.body()
     if len(body) % 2:
         return JSONResponse({"error": "not 16-bit audio"}, status_code=400)
+    return JSONResponse(**await _alone(_listen, body, turn, at, last))
+
+
+def _listen(body: bytes, turn: int, at: int, last: bool) -> dict:
+    """The work of /listen: one call at a time (`_alone`), because it closes the stream of an earlier turn."""
+    global _heard
     if at == 0:
         _forget_heard()
         stream_handle = _get_transcriber().create_stream(update_interval=1e9)  # reads only when told to, below
         stream_handle.start()
         _heard = (turn, stream_handle, 0)
     if _heard is None or _heard[0] != turn or _heard[2] != at:
-        return JSONResponse({"error": "unknown turn"}, status_code=409)
+        return dict(content={"error": "unknown turn"}, status_code=409)
     stream_handle = _heard[1]
     samples = [s / 32768.0 for s in array.array("h", body)]
     started = time.monotonic()
@@ -260,14 +272,14 @@ async def listen(request: Request, turn: int, at: int, last: bool = False) -> JS
     except Exception as e:
         log.error("listen: failed: %s", e)
         _forget_heard()
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return dict(content={"error": str(e)}, status_code=500)
     _heard = (turn, stream_handle, at + len(samples))
     if not last:
-        return JSONResponse({"ok": True})
+        return dict(content={"ok": True})
     text = " ".join(line.text for line in transcript.lines).strip()
     log.info("listen: %d samples, the last %d read in %.2fs", _heard[2], len(samples), time.monotonic() - started)
     _forget_heard()
-    return JSONResponse({"text": text})
+    return dict(content={"text": text})
 
 
 @app.websocket("/stream")
@@ -291,8 +303,7 @@ async def stream(websocket: WebSocket) -> None:
     loads a second one), so no text state bleeds between turns.
     """
     await websocket.accept()
-    transcriber = _get_transcriber()
-    stream_handle = transcriber.create_stream()
+    stream_handle = await _alone(lambda: _get_transcriber().create_stream())
     pending_texts: list[str] = []
     # Moonshine reports ONE line at a time and starts a new line after a pause. A caption that showed only the current
     # line would drop everything said before the pause, so keep every line (by id, in order) and send them all joined:
@@ -309,8 +320,9 @@ async def stream(websocket: WebSocket) -> None:
             pending_texts.append(_running_text())
 
     stream_handle.add_listener(_on_event)
-    stream_handle.start()
+    await _alone(stream_handle.start)
     log.info("stream: client connected")
+    waiting: list[float] = []  # sound that came while the engine read a command: the caption takes it later
     try:
         while True:
             message = await websocket.receive()
@@ -320,8 +332,10 @@ async def stream(websocket: WebSocket) -> None:
             if audio_bytes:
                 try:
                     samples = array.array("h", audio_bytes)
-                    float_samples = [s / 32768.0 for s in samples]
-                    await asyncio.to_thread(stream_handle.add_audio, float_samples, 16000)
+                    waiting.extend(s / 32768.0 for s in samples)
+                    if not _engine.locked():
+                        now, waiting = waiting, []
+                        await _alone(stream_handle.add_audio, now, 16000)
                 except Exception as e:
                     log.warning("stream: add_audio failed — %s", e)
                 for text in pending_texts:
@@ -346,7 +360,9 @@ async def stream(websocket: WebSocket) -> None:
             # LineTextChanged/LineCompleted events into pending_texts via
             # _on_event — without flushing those here, the LAST (often most
             # complete) partial would be silently dropped.
-            await asyncio.to_thread(stream_handle.stop)
+            if waiting:
+                await _alone(stream_handle.add_audio, waiting, 16000)
+            await _alone(stream_handle.stop)
         except Exception:
             pass
         try:

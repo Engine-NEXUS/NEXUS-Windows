@@ -1,13 +1,8 @@
-//! Lazy STT server manager Î“Ã‡Ã¶ starts the local faster-whisper STT server
-//! on-demand when the wake word fires, and kills it after idle to save
-//! ~340 MB of RAM at idle.
+//! Starts the speech engine on this computer (`server/stt_server.py`, Moonshine, up to about 720 MB) and stops it again.
 //!
-//! The STT server (server/stt_server.py) uses Moonshine Streaming local
-//! takes ~340 MB of RAM. Instead of running it constantly, we:
-//!   1. Spawn it when the wake word is detected
-//!   2. Kill it after 60 seconds of no transcription requests
-//!
-//! This saves ~340 MB of RAM at idle (the vast majority of the time).
+//! While commands are read by it (no key, privacy mode, or the cloud refuses) it stays: starting it takes 2.7 to 5 s, and
+//! every command after a quiet minute paid for that (docs/changes/306). When it only helped out for a cloud engine it is
+//! stopped after 60 s without a request.
 
 use std::io::BufRead;
 use std::process::Child;
@@ -22,8 +17,8 @@ static STT_RUNNING: AtomicBool = AtomicBool::new(false);
 static STT_STARTING: AtomicBool = AtomicBool::new(false);
 static LAST_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
 
-const STT_IDLE_TIMEOUT: Duration = Duration::from_secs(60); // 60s idle timeout
-const STT_KEEP_ALIVE: bool = false; // Kill idle STT fallback after 60s to enforce strict <150MB RAM limit
+/// Only for an engine that commands do not use.
+const STT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const STT_PORT: u16 = 39217;
 
 /// Get the STT server script path.
@@ -372,61 +367,39 @@ pub fn mark_stt_request() {
     *LAST_REQUEST.lock().unwrap() = Some(Instant::now());
 }
 
-/// Idle-kill decision. During a Ghost Mode session the user pauses between
-/// commands for a while; killing the sidecar then makes the next command pay a
-/// 10–20 s model load. The sidecar only exists here for local-STT users, and it
-/// is reclaimed the first check after the session ends. While Groq refuses for its daily cap every wake check runs on
-/// this engine; killing it then made each "Nexus" pay a ~4.5 s cold start and time out (2026-12-17 00:46-00:51).
-fn idle_kill_due(idle: Duration, ghost_session_active: bool, cloud_limited: bool) -> bool {
-    !ghost_session_active && !cloud_limited && idle > STT_IDLE_TIMEOUT
+/// Stop it now? Never while commands are read by it: the next one would wait 2.7 to 5 s for the model. Nor during a Ghost
+/// session, whose pauses are long, nor while Groq refuses the wake check: every "Nexus" then runs on this engine, and
+/// each paid a cold start of about 4.5 s and timed out (2026-12-17 00:46-00:51). Pure.
+fn idle_kill_due(idle: Duration, for_commands: bool, ghost_session_active: bool, cloud_limited: bool) -> bool {
+    !for_commands && !ghost_session_active && !cloud_limited && idle > STT_IDLE_TIMEOUT
 }
 
-/// Check if the STT server has been idle for too long and kill it.
-/// Called periodically from a background thread.
-/// NOTE: STT is now kept alive permanently (STT_KEEP_ALIVE=true) because
-/// the idle cost is only ~128 MB and killing it adds 10-15s delay on the
-/// next command (cold model load). The monitor thread still runs for
-/// future use but is a no-op.
-pub fn check_stt_idle() {
-    if STT_KEEP_ALIVE {
-        return; // Never kill â€” keep STT always ready for zero delay
-    }
-
+/// Stop an engine that is no longer needed. Called every 10 s from a thread of its own.
+fn check_stt_idle<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if !STT_RUNNING.load(Ordering::Relaxed) {
         return;
     }
-
-    let should_kill = {
-        let last = LAST_REQUEST.lock().unwrap();
-        match *last {
-            Some(t) => idle_kill_due(
-                Instant::now().duration_since(t),
-                crate::ghost::session_active(),
-                crate::stt::cloud_stt_limited(),
-            ),
-            None => false,
-        }
-    };
-
-    if should_kill {
-        tracing::info!("lazy_stt: STT server idle for {}s Î“Ã‡Ã¶ killing to save RAM", STT_IDLE_TIMEOUT.as_secs());
-        let mut child_guard = STT_CHILD.lock().unwrap();
-        if let Some(mut child) = child_guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        STT_RUNNING.store(false, Ordering::Relaxed);
-        *LAST_REQUEST.lock().unwrap() = None;
+    let Some(idle) = LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed()) else { return };
+    // the settings are only read once it has been quiet long enough
+    if idle <= STT_IDLE_TIMEOUT
+        || !idle_kill_due(idle, crate::stt::reads_locally(app), crate::ghost::session_active(), crate::stt::cloud_stt_limited())
+    {
+        return;
     }
+    tracing::info!("lazy_stt: commands use another engine and this one was idle for {} s, stopping it", idle.as_secs());
+    if let Some(mut child) = STT_CHILD.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    STT_RUNNING.store(false, Ordering::Relaxed);
+    *LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Start a background thread that periodically checks if STT should be killed.
-pub fn start_idle_monitor() {
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_secs(10));
-            check_stt_idle();
-        }
+/// The thread that calls [`check_stt_idle`].
+pub fn start_idle_monitor<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(10));
+        check_stt_idle(&app);
     });
 }
 
@@ -527,19 +500,13 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn test_idle_kill_waits_for_ghost_session_to_end() {
-        let long = STT_IDLE_TIMEOUT + Duration::from_secs(1);
-        assert!(idle_kill_due(long, false, false));
-        assert!(!idle_kill_due(long, true, false), "keep the sidecar warm during a ghost session");
-        assert!(!idle_kill_due(Duration::from_secs(5), false, false));
-        assert!(!idle_kill_due(STT_IDLE_TIMEOUT, false, false), "strictly greater than the timeout");
-    }
-
-    #[test]
-    fn the_local_engine_stays_warm_while_the_cloud_check_is_used_up() {
-        let long = STT_IDLE_TIMEOUT + Duration::from_secs(600);
-        assert!(!idle_kill_due(long, false, true), "every wake check needs it while Groq refuses");
-        assert!(idle_kill_due(long, false, false), "freed again once Groq answers");
+    fn the_engine_that_reads_the_commands_is_never_stopped_for_being_quiet() {
+        let (long, hours) = (STT_IDLE_TIMEOUT + Duration::from_secs(1), Duration::from_secs(5 * 3600));
+        assert!(!idle_kill_due(long, true, false, false) && !idle_kill_due(hours, true, false, false), "306: each command after a quiet minute waited for the model");
+        assert!(idle_kill_due(long, false, false, false), "a cloud engine reads the commands: its memory is given back");
+        assert!(!idle_kill_due(long, false, true, false), "not during a Ghost session");
+        assert!(!idle_kill_due(hours, false, false, true), "every wake check needs it while Groq refuses");
+        assert!(!idle_kill_due(STT_IDLE_TIMEOUT, false, false, false), "strictly longer than the limit");
     }
 
     #[test]
