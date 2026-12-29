@@ -114,8 +114,14 @@ fn big_numbers(t: &str) -> String {
 /// What an engine writes twice or glues together: "remind remind me", "at elevenam". Only the first word and the little words:
 /// "please please me" is a song.
 pub(super) fn stutters(t: &str) -> String {
-    // "open file explore": before the search for files takes it
+    // "turn of the music", "open file explore": before a song or a file of that name is looked for
+    const OFF: &[&str] = &["music", "song", "sound", "screen", "wifi", "bluetooth", "volume", "lights"];
+    let low = t.to_lowercase();
     let t = &match t.trim_end_matches(['.', '?', '!']) {
+        x if low.split_once("turn of the ").or_else(|| low.split_once("turn of this ")).is_some_and(|(_, y)| OFF.contains(&y.split([' ', '.', '?', ',']).next().unwrap_or(""))) => {
+            let at = low.find("turn of ").unwrap_or(0) + 7;
+            if t.is_ascii() { format!("{}f{}", &x[..at], &x[at..]) } else { t.to_string() }
+        }
         x if x.to_lowercase().ends_with(" file explore") => format!("{x}r"),
         _ => t.to_string(),
     };
@@ -212,7 +218,8 @@ mod tests {
     fn a_word_written_twice_counts_once() {
         for (said, want) in [
             ("Remind remind me to take my medicine.", "Remind me to take my medicine."), ("schedule a meeting at elevenam on thursday", "schedule a meeting at eleven am on thursday"),
-            ("i am very very tired", "i am very very tired"), ("Open File Explore.", "Open File Explorer"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
+            ("i am very very tired", "i am very very tired"), ("Open File Explore.", "Open File Explorer"), ("Turn of the music", "Turn off the music"),
+            ("at the turn of the century", "at the turn of the century"), ("play please please me", "play please please me"), ("the exam is at ten", "the exam is at ten"), ("wake me at 7am", "wake me at 7am"),
         ] {
             assert_eq!(stutters(said), want, "{said}");
         }

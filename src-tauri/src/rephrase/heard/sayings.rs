@@ -321,7 +321,8 @@ pub(super) fn frame(t: &str) -> Option<String> {
         })
     };
     match w[..] {
-        [_, "me", "when", x, "is", "done" | "finished"] => {
+        ["show" | "open" | "review" | "explain", x, "request", ..] if x != "pull" && number(3).is_some() => return Some(format!("{} pull request {}", w[0], w[3..].join(" "))),
+        [_, "me", "when" | "from" | "one" | "then" | "went" | "wen", x, "is", "done" | "finished"] => {
             if let Some(a) = agent(x) {
                 return Some(format!("tell me when {a} is done"));
             }
@@ -428,7 +429,8 @@ mod tests {
         for (heard, order) in [
             ("set an theme for eight am", Some("set an alarm for eight am")), ("said a timer for five minutes", Some("set a timer for five minutes")), ("start a team for ten minutes", Some("set a timer for ten minutes")),
             ("tubel me when claude is done", Some("tell me when claude is done")), ("how is codex dang", Some("how is codex doing")), ("merge poell request three in nexus", Some("merge pull request three in nexus")),
-            ("puts on some music", Some("put on some music")), ("how is kursa doing", Some("how is cursor doing")), ("how is mom doing", None), ("is dinner done", None), ("shople request twelve nexus", Some("show pull request twelve nexus")), ("puts the laptop to sleep", None), ("set the table for ten people", None), ("cancel the alarm for eight am", None), ("there an alarm for ten am", None), ("i want a break for ten minutes", None),
+            ("puts on some music", Some("put on some music")), ("tell me from codex is done", Some("tell me when codex is done")), ("tell me from where he is", None),
+            ("show poell request seven in nexus", Some("show pull request seven in nexus")), ("show my request to him", None), ("how is kursa doing", Some("how is cursor doing")), ("how is mom doing", None), ("is dinner done", None), ("shople request twelve nexus", Some("show pull request twelve nexus")), ("puts the laptop to sleep", None), ("set the table for ten people", None), ("cancel the alarm for eight am", None), ("there an alarm for ten am", None), ("i want a break for ten minutes", None),
         ] {
             assert_eq!(frame(heard).as_deref(), order, "{heard}");
         }

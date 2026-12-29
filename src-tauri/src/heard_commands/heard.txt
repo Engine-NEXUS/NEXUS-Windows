@@ -25,3 +25,5 @@ start postman | Stark Postman.
 open file explorer | Open File Explore.
 launch task manager | Please Lunch Task Manager.
 open simran's chat | Hey, open, Simran Shack.
+turn off the music | Hello turn of the music.
+show pull request seven in nexus | show poell request seven in nexus
