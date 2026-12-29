@@ -5,7 +5,7 @@
 //! The answer is put where the piece was missing, so the finish line is read from the owner's words alone.
 
 use super::finish::{norm, words};
-use super::sentence::{clauses, position, strip, tokens, Token, FILLER, POLITE};
+use super::sentence::{clauses, letter, position, strip, tokens, Token, FILLER, POLITE};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Gap {
@@ -62,7 +62,11 @@ impl Gap {
         let said = super::prompt::clean(said, 300);
         let quoted = |s: String| (!s.is_empty()).then(|| format!("\"{}\"", s.replace('"', "'")));
         let piece = match self.kind {
-            Kind::Text => quoted(said.trim_matches(['\'', ' ']).to_string()),
+            // "What should I set B2 to?" "To 12."
+            Kind::Text => {
+                let said = said.trim_matches(['\'', ' ']);
+                quoted(said.strip_prefix("to ").filter(|_| self.before.ends_with(" to")).unwrap_or(said).to_string())
+            }
             Kind::Name => quoted(bare(&said)),
             Kind::Person => Some(bare(&said).replace(['"', ',', ';'], " ")).filter(|s| !s.trim().is_empty()),
             Kind::Switch => {
@@ -110,6 +114,10 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
             verb = low(&clause[from]);
         }
         let body = &clause[from + 1..];
+        // "Write an email to Ann" asks for the same as "send an email to Ann".
+        if ["write", "draft", "prepare", "compose", "create"].contains(&verb.as_str()) && letter(body) && !body[0].is_to() {
+            verb = "send".into();
+        }
         // Everything up to `at` words into this clause, and everything from `to` on.
         let made = |question: String, at: usize, to: usize, lead: &str, trail: &str, kind: Kind| {
             let join = |c: &[Vec<Token>]| c.iter().map(|c| written(c)).collect::<Vec<_>>().join(" and ");
@@ -133,6 +141,8 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
         // "Find the invoice and open it": it was named before.
         let named_before = n > 0 && all[..n].iter().any(|c| !strip(&c[1..]).is_empty());
         let back = has(POINTS_BACK) && named_before;
+        // "Open Files and delete it": that is not Files.
+        let does = n.checked_sub(1).and_then(|n| all.get(n)).is_some_and(|c| !["open", "launch", "start", "go", "switch"].contains(&low(&c[0]).as_str()));
         let bare_kind = |body: &[Token]| {
             let left: Vec<String> = strip(body);
             !body.iter().any(|t| t.quoted) && (left.is_empty() || (left.len() == 1 && KINDS.contains(&left[0].as_str())))
@@ -143,7 +153,7 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
             "open" | "launch" | "start" if strip(body).is_empty() && !back && !has(&["new"]) => {
                 return made(format!("What should I {verb}?"), 0, body.len(), "", "", Kind::Name);
             }
-            "delete" | "remove" | "erase" if bare_kind(&body[..place]) && !back => {
+            "delete" | "remove" | "erase" if bare_kind(&body[..place]) && !(back && does) => {
                 let kind = strip(&body[..place]).pop().map_or("What".to_string(), |k| format!("Which {k}"));
                 return made(format!("{kind} should I {verb}?"), 0, place, "", "", Kind::Name);
             }
@@ -243,7 +253,8 @@ pub(crate) fn pick(options: &[String], said: &str) -> Option<usize> {
     if let Some(i) = options.iter().position(|o| norm(o) == plain) {
         return Some(i);
     }
-    let mut said_words = words(&plain);
+    // "Ann Lee's"
+    let mut said_words: Vec<String> = words(&plain).into_iter().map(|w| w.strip_suffix("'s").map_or(w.clone(), String::from)).collect();
     if options.len() == 1 && said_words.first().is_some_and(|w| ["yes", "yeah", "yep", "right", "correct", "sure", "ja"].contains(&w.as_str())) {
         return Some(0);
     }

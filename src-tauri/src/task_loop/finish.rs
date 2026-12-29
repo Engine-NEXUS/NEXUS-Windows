@@ -167,6 +167,10 @@ pub(crate) enum Check {
     Did {
         risk: Risk,
         about: Vec<String>,
+        /// The program the owner named for it.
+        place: Vec<String>,
+        /// The program that was named last, only to tell two of them apart in words.
+        home: Vec<String>,
         /// The button has to say one of these. Empty: any button of that risk.
         by: &'static [&'static str],
     },
@@ -180,9 +184,9 @@ impl Check {
     /// Where the owner said it belongs.
     fn place(&self) -> &[String] {
         match self {
-            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } | Check::Did { .. } => &[],
+            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } => &[],
             Check::Window { place } | Check::Closed { place } | Check::Text { place, .. } | Check::Added { place, .. } | Check::Searched { place, .. }
-            | Check::Copied { place, .. } | Check::Switched { place, .. } | Check::Gone { place, .. } => place,
+            | Check::Copied { place, .. } | Check::Switched { place, .. } | Check::Gone { place, .. } | Check::Did { place, .. } => place,
         }
     }
 
@@ -210,7 +214,7 @@ impl Check {
             Check::Gone { name, .. } => format!("{name} is deleted"),
             Check::Saved { name: Some(n) } => format!("saved as {n}"),
             Check::Saved { name: None } => "saved".into(),
-            Check::Did { risk, about, by } => {
+            Check::Did { risk, about, place, home, by } => {
                 let done = match risk {
                     Risk::Send => "sent",
                     Risk::Pay => "paid",
@@ -219,6 +223,8 @@ impl Check {
                     Risk::Delete => "deleted",
                     Risk::Other | Risk::Unknown => "done",
                 };
+                let home = if place.is_empty() { home.as_slice() } else { &[] };
+                let about: Vec<String> = about.iter().chain(home.iter().filter(|h| !about.contains(h))).cloned().collect();
                 if about.is_empty() { done.into() } else { format!("{} {done}", about.join(" ")) }
             }
         }
@@ -266,6 +272,8 @@ struct Track {
     before: Option<usize>,
     /// `Gone`: the rows above and below it, while it was still there.
     beside: (Option<String>, Option<String>),
+    /// NEXUS changed it, and the window has a button that saves.
+    unsaved: bool,
     /// `Closed`: every window of that name that was seen.
     windows: Vec<u64>,
 }
@@ -325,6 +333,8 @@ struct Typed {
     /// Only a search or a file name.
     lookup: bool,
     document: bool,
+    /// NEXUS went back into it already.
+    back: bool,
     text: String,
     /// What stood there before the first time.
     before: String,
@@ -354,7 +364,23 @@ pub(crate) struct Finish {
     /// Risky steps that ran, and whether the request asked for them.
     approved: Vec<(String, bool)>,
     /// What the owner said must not happen.
-    never: Vec<Risk>,
+    never: Vec<(usize, Risk)>,
+    /// "Apply" was pressed, and nothing showed yet that it was taken over.
+    applied: Vec<Applied>,
+}
+
+#[derive(Debug, Clone)]
+struct Applied {
+    button: String,
+    before: Pending,
+}
+
+impl Applied {
+    /// The button is grey or gone, the window is another page, or the program says so.
+    fn shown(&self, view: &View) -> bool {
+        let still = view.controls.iter().any(|c| c.enabled && c.role == Role::Button && c.label() == self.button);
+        !still || norm(&view.window.title) != norm(&self.before.title) || news(&self.before, view).iter().any(|s| past(&["saved", "applied", "updated", "changed", "created", "added"], s))
+    }
 }
 
 const FAILED: &[&str] = &[
@@ -447,6 +473,11 @@ fn count(text: &str, part: &str) -> usize {
 fn read_values(view: &View, what: &[String]) -> Vec<(String, String)> {
     let with_value: Vec<&Control> =
         view.controls.iter().filter(|c| !c.secure && c.value.as_deref().is_some_and(|v| !v.trim().is_empty())).collect();
+    // Another box of that name says nothing yet: it may hold the one that is meant.
+    let silent = |c: &&Control| c.role.takes_text() && !c.secure && c.value.is_none() && words(&c.name) == what;
+    if view.controls.iter().any(|c| silent(&c)) {
+        return vec![];
+    }
     let pair = |c: &Control| (format!("{} {}", c.label(), c.value.as_deref().unwrap_or("")), c.value.clone().unwrap_or_default());
     if let Some(c) = find(what, &with_value) {
         return vec![pair(c)];
@@ -527,14 +558,19 @@ impl Finish {
             nth: None,
             before: None,
             beside: (None, None),
+            unsaved: false,
             windows: vec![],
         };
-        Self { tracks: checks.into_iter().map(track).collect(), open, typed: vec![], flipped: vec![], edited: vec![], approved: vec![], never }
+        Self { tracks: checks.into_iter().map(track).collect(), open, typed: vec![], flipped: vec![], edited: vec![], approved: vec![], never, applied: vec![] }
     }
 
     /// Is this window the one errand `i` is about? Without a place of its own it goes on where the one before it was.
     fn here(&self, i: usize, w: &Window) -> bool {
         let place = self.tracks[i].check.place();
+        if matches!(self.tracks[i].check, Check::Did { .. }) {
+            // "Pay the bill in full" names no program.
+            return names_words(place, w) || self.goes_on(i, w);
+        }
         if !place.is_empty() { names_words(place, w) } else { self.goes_on(i, w) }
     }
 
@@ -547,8 +583,11 @@ impl Finish {
     }
 
     /// The owner said that this must not happen.
-    pub(crate) fn forbids(&self, risk: Risk) -> bool {
-        self.never.contains(&risk)
+    pub(crate) fn forbids(&self, risk: Risk, w: &Window) -> bool {
+        // "… but don't send it" is about the errand before it, not about the mail to somebody else after that.
+        let about = |i: usize| i == 0 || self.here(i - 1, w);
+        let wanted = |(i, t): (usize, &Track)| matches!(&t.check, Check::Did { risk: r, .. } if *r == risk) && !t.seen && self.here(i, w) && self.contents_ready(t.clause, w.id);
+        self.never.iter().any(|(i, r)| *r == risk && about(*i)) && !self.tracks.iter().enumerate().any(wanted)
     }
 
     /// May the task act in the window that happens to be in front when it starts? "Type hello" means that window;
@@ -579,7 +618,12 @@ impl Finish {
 
     /// What the model is told is still to be seen.
     pub(crate) fn missing(&self) -> Vec<String> {
-        self.tracks.iter().filter(|t| !t.seen).map(|t| t.check.describe()).collect()
+        let open: Vec<String> = self.tracks.iter().filter(|t| !t.seen).map(|t| t.check.describe()).collect();
+        if !open.is_empty() {
+            return open;
+        }
+        // Only at the end: until then it would look as if the text itself was missing.
+        self.tracks.iter().filter(|t| t.unsaved && t.kept == Kept::No).map(|t| format!("not saved yet: {}", t.check.describe())).collect()
     }
 
     /// Values read in one window that belong into another. The next request no longer shows that window.
@@ -592,6 +636,31 @@ impl Finish {
                 _ => None,
             })
             .collect()
+    }
+
+    /// "Apply" may need a moment.
+    pub(crate) fn awaits(&self) -> bool {
+        !self.applied.is_empty()
+    }
+
+    /// What was to go out with a key still stands in its box: it never left.
+    pub(crate) fn never_left(&self, view: &View) -> bool {
+        self.tracks.iter().any(|t| {
+            let here = |p: &&Pending| p.window == view.window.id && !p.failed && !p.sent.is_empty();
+            matches!(t.check, Check::Did { risk: Risk::Send, .. })
+                && !t.seen
+                && t.waiting.as_ref().filter(here).is_some_and(|p| p.sent.iter().all(|s| boxes(view).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, s)))))
+        })
+    }
+
+    /// NEXUS wrote into this box last, and now nothing here has the cursor. Once for each text: some programs never
+    /// say where it is.
+    pub(crate) fn cursor_lost(&mut self, view: &View) -> Option<u64> {
+        let last = self.typed.iter_mut().rfind(|t| t.window == view.window.id).filter(|t| !t.back)?;
+        let c = again(view, last.control, &last.label)?;
+        let lost = !view.busy && c.enabled && c.value.as_deref().is_some_and(|v| !v.trim().is_empty()) && !view.controls.iter().any(|c| c.focused);
+        last.back = lost;
+        lost.then_some(c.id)
     }
 
     /// NEXUS already put this text into this box, or the box already says it.
@@ -665,7 +734,17 @@ impl Finish {
 
     /// The owner said which one. From here on only that one counts. `false`: the answer fits none, or two.
     pub(crate) fn meant(&mut self, which: &Which, said: &str) -> bool {
-        let Some(i) = super::unclear::pick(&which.options, said) else { return false };
+        let Some(i) = super::unclear::pick(&which.options, said) else {
+            // "Do you mean report.docx?" "I mean report.pdf": one that is further down.
+            let other = super::unclear::bare(said);
+            if let Check::Gone { name, .. } = &mut self.tracks[which.track].check {
+                if norm(&other).contains(&norm(name)) && norm(&other) != norm(name) {
+                    *name = other;
+                    return true;
+                }
+            }
+            return false;
+        };
         let one = which.options[i].clone();
         let twins = which.options.iter().any(|o| o.ends_with(" (first)"));
         let t = &mut self.tracks[which.track];
@@ -754,6 +833,7 @@ impl Finish {
         if self.tracks.iter().any(|t| !t.seen && t.waiting.as_ref().is_some_and(|p| !p.failed)) {
             self.watch(view);
         }
+        self.applied.retain(|a| a.before.window != view.window.id || view.busy || !a.shown(view));
         for t in self.tracks.iter_mut().filter(|t| t.slipped && t.kept != Kept::No) {
             t.doubt = Some(format!("{} changed while I did it", t.check.describe()));
         }
@@ -805,6 +885,9 @@ impl Finish {
                     if hit.is_some() {
                         settle(t, view, hit);
                     } else if rows > before {
+                        if rows > before + 1 {
+                            t.doubt = Some(format!("\"{}\" is there more than once now", super::prompt::clean(text, 60)));
+                        }
                         (t.seen, t.window, t.pid, t.control) = (true, Some(view.window.id), Some(view.window.pid), None);
                     } else if t.window == Some(view.window.id) && !view.cut && t.kept != Kept::Sent {
                         t.seen = false;
@@ -865,7 +948,9 @@ impl Finish {
                     settle(t, view, hit);
                 }
                 Check::Gone { name, .. } => {
-                    let items: Vec<&Control> = view.controls.iter().filter(|c| c.role == Role::Item).collect();
+                    // Another window came to the front: what was seen there stays seen.
+                    let mine = t.source.as_deref().is_none_or(|s| s == view.window.title);
+                    let items: Vec<&Control> = view.controls.iter().filter(|c| mine && c.role == Role::Item).collect();
                     if t.name.is_empty() && here {
                         // The row that is called exactly so, or the only one that has it in its name.
                         let exact = items.iter().find(|c| norm(&c.name) == norm(name));
@@ -878,16 +963,19 @@ impl Finish {
                         }
                     }
                     let there = items.iter().any(|c| c.name == t.name);
-                    if let Some(i) = items.iter().position(|c| c.name == t.name) {
+                    // The buttons of the row itself go with it.
+                    let all: Vec<String> = view.controls.iter().filter(|c| mine && c.near != t.name).map(Control::label).collect();
+                    if let Some(i) = all.iter().position(|c| there && *c == t.name) {
                         t.seen = false;
-                        let name = |i: Option<usize>| i.and_then(|i| items.get(i)).map(|c| c.name.clone());
+                        let name = |i: Option<usize>| i.and_then(|i| all.get(i)).cloned();
                         t.beside = (name(i.checked_sub(1)).or(t.beside.0.take()), name(Some(i + 1)).or(t.beside.1.take()));
                     }
                     // A long list is never there as a whole: the rows around it stand together now.
-                    let closed_up = matches!(&t.beside, (Some(a), Some(b)) if items.windows(2).any(|w| w[0].name == *a && w[1].name == *b));
+                    let closed_up = matches!(&t.beside, (Some(a), Some(b)) if all.windows(2).any(|w| w[0] == *a && w[1] == *b));
                     if let Some(p) = &mut t.waiting {
                         p.notice_failure(view);
-                        t.seen = !there && !p.failed && (!view.cut || closed_up || t.seen) && !view.busy && t.source.as_deref() == Some(view.window.title.as_str());
+                        let gone = !there && (!view.cut || closed_up || t.seen) && !view.busy && t.source.is_some();
+                        t.seen = !p.failed && if mine { gone } else { t.seen };
                     }
                 }
                 Check::Saved { name } => {
@@ -912,7 +1000,8 @@ impl Finish {
                 }
                 Check::Did { risk, .. } => {
                     if let Some(p) = &mut t.waiting {
-                        if view.busy {
+                        // "Message sent" in another program is about another message.
+                        if view.busy || view.window.pid != p.pid {
                             continue;
                         }
                         t.pid = Some(p.pid);
@@ -928,6 +1017,9 @@ impl Finish {
                     }
                 }
             }
+        }
+        for t in self.tracks.iter_mut().filter(|t| t.window == Some(view.window.id) && content(&t.check)) {
+            t.unsaved = to_save(t, view, &self.typed, &self.flipped);
         }
     }
 
@@ -945,6 +1037,7 @@ impl Finish {
                         label,
                         lookup: c.is_some_and(risk::lookup),
                         document: c.is_some_and(|c| c.role == Role::Document),
+                        back: false,
                         text: text.clone(),
                         before: c.and_then(|c| c.value.clone()).unwrap_or_default(),
                         title: e.before.window.title.clone(),
@@ -989,6 +1082,7 @@ impl Finish {
                         label: old.label(),
                         lookup: risk::lookup(old),
                         document: false,
+                        back: false,
                         text: new.value.clone().unwrap_or_default(),
                         before: old.value.clone().unwrap_or_default(),
                         title: e.before.window.title.clone(),
@@ -1024,12 +1118,14 @@ impl Finish {
         };
 
         if let Some(q) = e.question {
-            let mut asked_for = ((takes || (ours && saves)) && matches!(q.risk, Risk::Unknown | Risk::Other)) || (replaces && self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. })));
+            let mut asked_for = takes && name != "ok"
+                || (ours && (takes || saves) && matches!(q.risk, Risk::Unknown | Risk::Other))
+                || (replaces && self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. })));
             let looks_up = matches!(e.act, Act::Key { key } if key == "enter") || ["search", "find", "go"].iter().any(|w| has_name(&name, w));
             for i in 0..self.tracks.len() {
                 let clause = self.tracks[i].clause;
                 let wanted = match &self.tracks[i].check {
-                    Check::Did { risk, about, by } => {
+                    Check::Did { risk, about, by, .. } => {
                         q.risk == *risk
                             && concerns(q, about)
                             && self.here(i, &e.before.window)
@@ -1072,11 +1168,11 @@ impl Finish {
                     let hidden = self.tracks[..i].iter().find(|t| {
                         // What "Next" took over on an earlier page was seen when it was pressed.
                         content(&t.check)
-                            && t.kept != Kept::Saved
+                            && t.kept == Kept::No
                             && t.window == Some(w)
                             && t.control.is_some_and(|c| again(e.before, c, &t.name).is_none())
                     });
-                    self.tracks[i].doubt = hidden.map(|t| format!("I could not see {} at the moment I did it", t.check.describe()));
+                    self.tracks[i].doubt = hidden.map(|t| format!("I could not see {} at the moment I did it", t.check.describe())).or_else(|| self.stray(e.before));
                     let new = pending();
                     self.tracks[i].wait_for(new);
                     asked_for = true;
@@ -1087,7 +1183,9 @@ impl Finish {
         }
         if (saves || replaces) && e.changed {
             for i in 0..self.tracks.len() {
-                if matches!(self.tracks[i].check, Check::Saved { .. }) && self.goes_on(i, &e.before.window) {
+                // Saved before the text was there is another saving.
+                let ready = i == 0 || self.tracks[i - 1].seen;
+                if matches!(self.tracks[i].check, Check::Saved { .. }) && ready && self.goes_on(i, &e.before.window) {
                     let new = pending();
                     self.tracks[i].wait_for(new);
                 }
@@ -1109,6 +1207,11 @@ impl Finish {
             if starts {
                 self.tracks[i].wait_for(new);
             }
+        }
+
+        let own_check = self.tracks.iter().any(|t| matches!(t.check, Check::Saved { .. }) && t.waiting.as_ref().is_some_and(|p| p.window == w));
+        if let Some(c) = pressed.filter(|c| c.role == Role::Button && saves && !own_check && ours) {
+            self.applied.push(Applied { button: c.label(), before: pending() });
         }
 
         for t in &mut self.tracks {
@@ -1138,7 +1241,7 @@ impl Finish {
         self.observe(e.after);
         // The end of a long list, and what stood beside the row is the last thing there.
         if let (Act::Scroll { down }, false, false) = (e.act, e.changed, e.after.busy) {
-            let mut rows = e.after.controls.iter().filter(|c| c.role == Role::Item).map(|c| c.name.clone());
+            let mut rows = e.after.controls.iter().map(Control::label);
             let end = if *down { rows.next_back() } else { rows.next() };
             for t in self.tracks.iter_mut().filter(|t| matches!(t.check, Check::Gone { .. }) && t.waiting.as_ref().is_some_and(|p| !p.failed)) {
                 let beside = if *down { &t.beside.0 } else { &t.beside.1 };
@@ -1146,6 +1249,20 @@ impl Finish {
                 t.seen |= last && end.is_some() && end == *beside && t.source.as_deref() == Some(e.after.window.title.as_str());
             }
         }
+    }
+
+    /// Something NEXUS wrote into this window that nobody asked for, and that goes out with the rest.
+    fn stray(&self, view: &View) -> Option<String> {
+        let wanted = |text: &str| {
+            self.tracks.iter().any(|t| match &t.check {
+                Check::Text { text: x, .. } | Check::Added { text: x, .. } => count(text, x) > 0 || count(x, text) > 0,
+                Check::Copied { .. } => t.source.as_deref().is_some_and(|x| same_value(x, text)),
+                _ => false,
+            })
+        };
+        let there = |t: &&Typed| again(view, t.control, &t.label).is_some_and(|c| c.value.as_deref().is_some_and(|v| same_value(v, &t.text)));
+        let one = self.typed.iter().filter(|t| t.window == view.window.id && !t.lookup).filter(there).find(|t| !wanted(&t.text))?;
+        Some(format!("\"{}\" went out too", super::prompt::clean(&one.text, 60)))
     }
 
     /// Everything the owner said before this is there, and what the same clause wants to go out stands in this window.
@@ -1182,6 +1299,16 @@ impl Finish {
     pub(crate) fn confirm(&mut self, front: &View, at: &mut Look) -> Result<Vec<String>, String> {
         if !self.open.is_empty() {
             return Err(format!("I can't tell from the screen whether \"{}\" is done", self.open.join(" ")));
+        }
+        let mut applied = std::mem::take(&mut self.applied);
+        for i in (0..applied.len()).rev() {
+            if at(applied[i].before.window)?.is_none_or(|v| applied[i].shown(&v)) {
+                applied.remove(i);
+            }
+        }
+        self.applied = applied;
+        if let Some(a) = self.applied.first() {
+            return Err(format!("I can't see that \"{}\" had an effect", a.button));
         }
         if self.tracks.is_empty() {
             return Err("I can't tell when this would be finished".into());
@@ -1235,8 +1362,8 @@ impl Finish {
                 t.seen = false;
                 return Err(format!("I no longer see {}", t.check.describe()));
             }
-            let form = t.control.and_then(|c| again(&view, c, &t.name)).is_some_and(|c| matches!(c.role, Role::Edit | Role::Check));
-            if form && view.controls.iter().any(|c| c.enabled && c.role == Role::Button && saving(&norm(&c.name))) {
+            if to_save(t, &view, &self.typed, &self.flipped) {
+                t.unsaved = true;
                 return Err(format!("{} is not saved yet", t.check.describe()));
             }
         }
@@ -1292,7 +1419,7 @@ impl Finish {
             }
         }
         for f in &self.flipped {
-            let wanted = self.tracks.iter().any(|k| matches!(k.check, Check::Switched { .. }) && (k.control == Some(f.control) || k.name == f.label));
+            let wanted = self.tracks.iter().any(|k| matches!(k.check, Check::Switched { .. }) && k.window == Some(f.window) && (k.control == Some(f.control) || k.name == f.label));
             let now = at(f.window).ok().flatten().and_then(|v| again(&v, f.control, &f.label).and_then(|c| c.on));
             if !wanted && now != Some(f.was) {
                 return Some(format!("I also changed {}", super::prompt::clean(&f.label, 40)));
@@ -1346,11 +1473,21 @@ fn holds(view: &View, label: &[String], nth: Option<usize>, text: &str, typed: &
         let c = find_nth(label, nth, &all)?;
         return Some((c.id, box_has(c, text, typed, view.window.id)));
     }
-    // No box named: the one NEXUS typed it into.
+    // No box named: the one NEXUS typed it into. In a search box it only counts when there is no other.
+    let other = all.iter().any(|c| !risk::lookup(c));
     all.iter()
+        .filter(|c| !(other && risk::lookup(c)))
         .filter(|c| typed.iter().any(|t| t.window == view.window.id && (t.control == c.id || t.label == c.label()) && same_value(&t.text, text)))
         .map(|c| (c.id, box_has(c, text, typed, view.window.id)))
         .max_by_key(|(_, yes)| *yes)
+}
+
+/// NEXUS changed this box or switch, and a button in its window still wants to be pressed for it.
+fn to_save(t: &Track, view: &View, typed: &[Typed], flipped: &[Flipped]) -> bool {
+    let Some(c) = t.control.and_then(|c| again(view, c, &t.name)) else { return false };
+    let (w, label) = (view.window.id, c.label());
+    let ours = typed.iter().any(|x| x.window == w && (x.control == c.id || x.label == label)) || flipped.iter().any(|x| x.window == w && (x.control == c.id || x.label == label));
+    ours && matches!(c.role, Role::Edit | Role::Check) && view.controls.iter().any(|c| c.enabled && c.role == Role::Button && saving(&norm(&c.name)))
 }
 
 fn settle(t: &mut Track, view: &View, hit: Option<(u64, bool)>) {

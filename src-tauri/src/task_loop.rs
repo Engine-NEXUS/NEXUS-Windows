@@ -332,6 +332,10 @@ const MOST_IDLE_WAITS: u32 = 4;
 const PLANNED_WAIT_MS: u64 = 4_000;
 const PLANNED_LOOK_MS: u64 = 150;
 /// Questions to the owner in one task, not counting the yes before a risky step.
+/// How long "Apply" may take until something shows.
+const SETTLES_MS: u64 = 3_000;
+/// How long a message may still stand in its box while it is being sent.
+const LEAVES_MS: u64 = 8_000;
 const MOST_ASKED: u32 = 3;
 const LOOK_EVERY_MS: u64 = 100;
 /// The longest a window may say "loading" before the loop goes on without it.
@@ -725,12 +729,47 @@ impl Run<'_> {
 
     /// A last fresh look at every window that holds a result. `Err` says what is not proven.
     fn confirm_done(&mut self) -> Result<Result<Vec<String>, String>, End> {
+        let until = self.desktop.now_ms() + SETTLES_MS;
+        for _ in 0..(SETTLES_MS / LOOK_EVERY_MS) {
+            let seen = self.confirm_once()?;
+            if seen.is_ok() || !self.finish.awaits() || self.desktop.now_ms() >= until {
+                return Ok(seen);
+            }
+            self.desktop.pause(LOOK_EVERY_MS);
+            self.halted()?;
+        }
+        self.confirm_once()
+    }
+
+    fn confirm_once(&mut self) -> Result<Result<Vec<String>, String>, End> {
         self.view = look(self.desktop)?;
         self.finish.observe(&self.view);
         let front = self.view.clone();
         let desktop = &mut *self.desktop;
         let mut at = |id: u64| if id == front.window.id { Ok(Some(front.clone())) } else { desktop.look_at(id) };
         Ok(self.finish.confirm(&front, &mut at))
+    }
+
+    /// A message that was sent with a key and still stands in its box after a good while: the key went elsewhere. The
+    /// owner is asked again before it is tried again.
+    fn never_left(&mut self) -> Result<bool, End> {
+        if !self.finish.never_left(&self.view) {
+            return Ok(false);
+        }
+        let until = self.desktop.now_ms() + LEAVES_MS;
+        for _ in 0..(LEAVES_MS / LOOK_EVERY_MS) {
+            if self.desktop.now_ms() >= until {
+                break;
+            }
+            self.desktop.pause(LOOK_EVERY_MS);
+            self.halted()?;
+            self.view = look(self.desktop)?;
+            self.finish.observe(&self.view);
+            if !self.finish.never_left(&self.view) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Nothing ran. The third time in a row ends the task: a model that insists is not going to get further.
@@ -744,13 +783,41 @@ impl Run<'_> {
         Ok(())
     }
 
+    fn ask_which(&mut self, which: &finish::Which) -> Flow {
+        let asks = || End::Asks(which.question.clone());
+        if self.asked >= MOST_ASKED {
+            return Err(asks());
+        }
+        let Some(said) = self.owner_says(&which.question)? else { return Err(asks()) };
+        if !self.finish.meant(which, &said) {
+            return Err(asks());
+        }
+        self.request = format!("{} (you asked: {} The owner answered: {})", self.request, prompt::clean(&which.question, 200), prompt::clean(&said, 200));
+        self.note.clear();
+        self.view = look(self.desktop)?;
+        self.finish.observe(&self.view);
+        Ok(())
+    }
+
     /// `careful`: the model says it cannot be taken back.
     fn step(&mut self, act: Act, expect: Expect, careful: bool) -> Flow {
         let what = act.describe(&self.view);
         let signature = act.signature(&self.view);
 
         if let Act::Wait { ms } = act {
+            if let Some(which) = self.finish.which(&act, &self.view) {
+                return self.ask_which(&which);
+            }
             return self.wait(ms, what, &expect);
+        }
+
+        // A window that came in between took the cursor away: back into the box first, or Enter goes nowhere.
+        let enter = matches!(&act, Act::Key { key } if key == "enter");
+        if let Some(control) = if enter { self.finish.cursor_lost(&self.view) } else { None } {
+            self.step(Act::Click { control }, Expect::Change, false)?;
+            if !self.view.control(control).is_some_and(|c| c.focused) && !self.note.is_empty() {
+                return Ok(());
+            }
         }
 
         // Opensky: an input without a visible effect is not repeated.
@@ -777,7 +844,7 @@ impl Run<'_> {
             }
         }
 
-        if matches!(act, Act::Type { .. }) && self.finish.sending_from(self.view.window.id) {
+        if (enter || matches!(act, Act::Type { .. })) && self.finish.sending_from(self.view.window.id) && !(enter && self.never_left()?) {
             return self.refuse("it is still being sent. Wait for the result".into(), End::Unsure(what));
         }
 
@@ -805,18 +872,7 @@ impl Run<'_> {
 
         // Two things fit what the owner said: they decide, not the model.
         if let Some(which) = self.finish.which(&act, &self.view) {
-            if self.asked >= MOST_ASKED {
-                return Err(End::Asks(which.question));
-            }
-            let Some(said) = self.owner_says(&which.question)? else { return Err(End::Asks(which.question)) };
-            if !self.finish.meant(&which, &said) {
-                return Err(End::Asks(which.question));
-            }
-            self.request = format!("{} (you asked: {} The owner answered: {})", self.request, prompt::clean(&which.question, 200), prompt::clean(&said, 200));
-            self.note.clear();
-            self.view = look(self.desktop)?;
-            self.finish.observe(&self.view);
-            return Ok(());
+            return self.ask_which(&which);
         }
         if let Some(other) = self.finish.not_meant(&act, &self.view) {
             return self.refuse(other, End::NotAsExpected(what));
@@ -828,10 +884,10 @@ impl Run<'_> {
         if let Some(risk) = judge(&self.view) {
             known = risk::of(&act, &self.view).is_some();
             let q = Question::about(risk, what.clone(), &self.view, &self.finish.typed_out_of_sight(&self.view));
-            if self.finish.forbids(risk) {
+            if self.finish.forbids(risk, &self.view.window) {
                 return self.refuse("the owner said not to do that".into(), End::Declined { step: what, silent: false });
             }
-            if self.sent.iter().any(|old| self.same_question(old, &q)) {
+            if self.sent.iter().any(|old| self.same_question(old, &q)) && !self.never_left()? {
                 // Its effect may only be late. It never runs twice, and it is not given up at once either.
                 return self.refuse("that ran already and must not run twice. Wait for the result".into(), End::Unsure(what));
             }

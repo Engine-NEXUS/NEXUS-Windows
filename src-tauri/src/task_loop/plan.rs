@@ -217,7 +217,9 @@ impl Plan {
 
     /// Give up what is left. Says which steps that were.
     pub(crate) fn drop_rest(&mut self) -> Option<String> {
+        // One step alone: the model knows which.
+        let several = !self.done.is_empty() || self.left.len() > 1;
         let left: Vec<String> = std::mem::take(&mut self.left).iter().map(|s| s.id.to_string()).collect();
-        (!left.is_empty()).then(|| format!("Of your steps, {} did not run.", left.join(", ")))
+        (several && !left.is_empty()).then(|| format!("Of your steps, {} did not run.", left.join(", ")))
     }
 }

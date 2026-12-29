@@ -51,8 +51,12 @@ impl Want {
     }
 
     fn hit(&self, entry: &str) -> bool {
+        // The switch is right, and "Apply" is still to be pressed.
+        if entry.starts_with("not saved yet") && !self.path.iter().any(|m| matches!(m, Move::Flip(..))) {
+            return false;
+        }
         self.signs.iter().any(|s| {
-            let s = s.to_lowercase();
+            let s = s.to_lowercase().replace("wi-fi", "wi fi");
             match s.as_str() {
                 "saved" => entry == "saved",
                 "saved as" => entry.starts_with("saved as"),
@@ -125,13 +129,15 @@ impl Model2 {
     /// The wants that are still open, in order.
     fn open(&mut self, s: &Seen) -> Vec<usize> {
         let entries: Vec<String> = s.missing.split("; ").map(str::to_lowercase).filter(|e| !e.is_empty()).collect();
-        let hits = |w: &Want| entries.iter().filter(|e| w.hit(e)).count();
         let wants = &self.wants;
+        // "opera sent" is not about the mail.
+        let elsewhere = |w: &Want, e: &str| e.ends_with(" sent") && !e.starts_with('"') && !e.contains(&w.app.to_lowercase()) && wants.iter().any(|o| o.app != w.app && e.contains(&o.app.to_lowercase()));
+        let hits = |w: &Want| entries.iter().filter(|e| w.hit(e) && !elsewhere(w, e)).count();
         let silent = self.silent.get_or_insert_with(|| (0..wants.len()).filter(|i| hits(&wants[*i]) == 0).collect());
         (0..wants.len())
             .filter(|&i| {
                 // Two mails to send, one entry left: the first is out.
-                let later = wants[i + 1..].iter().filter(|w| w.signs == wants[i].signs).count();
+                let later = wants[i + 1..].iter().filter(|w| w.signs == wants[i].signs && (w.app == wants[i].app || w.signs != ["sent"])).count();
                 silent.contains(&i) || hits(&wants[i]) > later
             })
             .collect()
@@ -187,6 +193,11 @@ impl Model2 {
         let last = w.path.len().saturating_sub(1);
         for (k, m) in w.path.iter().enumerate().filter(|(_, m)| m.at() == reached) {
             let answer = match m {
+                // The button is scrolled away and the row is chosen: the key does the same.
+                Move::Press(_, n, _) if n == "Delete" && s.more && Self::line(&s, n, "").is_none() && k > 0 => {
+                    if s.steps.ends_with("press delete (no effect)") { return Self::look_on(&s) }
+                    "key delete -> change".into()
+                }
                 Move::Press(_, n, near) => {
                     let Some(l) = Self::line(&s, n, near).filter(|l| !(l.on == Some(true) && l.role == "item")) else { continue };
                     if failed && l.focused {

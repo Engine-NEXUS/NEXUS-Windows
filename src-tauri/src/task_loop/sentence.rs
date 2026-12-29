@@ -19,6 +19,9 @@ impl Token {
     fn is(&self, any: &[&str]) -> bool {
         !self.quoted && any.contains(&self.low.as_str())
     }
+    pub(crate) fn is_to(&self) -> bool {
+        self.is(&["to"])
+    }
     fn word(text: &str) -> Self {
         Self { text: text.into(), low: text.into(), quoted: false, pause: false }
     }
@@ -253,8 +256,14 @@ fn thing(tokens: &[Token]) -> Vec<String> {
     strip(tokens).into_iter().filter(|w| !kinds.contains(&w.as_str())).collect()
 }
 
+/// "submit it", "merge the pull request in github".
+fn did(risk: Risk, body: &[Token], home: &[String]) -> Check {
+    let named = place_of(body).1;
+    Check::Did { risk, about: thing(body), home: if named.is_empty() { home.to_vec() } else { vec![] }, place: named, by: &[] }
+}
+
 /// "to ann@x.com with subject Lunch and text See you at noon". `home`: the program was named before.
-fn mail(tokens: &[Token], home: bool) -> Option<(Vec<Check>, Vec<String>)> {
+fn mail(tokens: &[Token], home: bool) -> Option<(Vec<Check>, Vec<String>, Vec<String>)> {
     let mut checks = Vec::new();
     let mut about = Vec::new();
     // "… "On my way" to Ann in chat": where to. Without quotes it may belong to the text: not when it says when, and
@@ -319,7 +328,7 @@ fn mail(tokens: &[Token], home: bool) -> Option<(Vec<Check>, Vec<String>)> {
             at.clone_from(&place);
         }
     }
-    Some((checks, about))
+    Some((checks, about, place))
 }
 
 /// "the total and the tax": two things.
@@ -429,7 +438,8 @@ pub(crate) struct Reading {
     /// Parts nobody here understood.
     pub open: Vec<String>,
     /// "… but don't send it."
-    pub never: Vec<Risk>,
+    /// With the number of checks that stand before it.
+    pub never: Vec<(usize, Risk)>,
 }
 
 /// The words that hold a value until a later errand says where it goes.
@@ -439,7 +449,7 @@ const PICKS_UP: &[&str] = &["put", "paste", "enter", "type", "write", "add"];
 pub(crate) fn read(request: &str) -> Reading {
     let mut out: Vec<(usize, Check)> = Vec::new();
     let mut open: Vec<String> = Vec::new();
-    let mut never: Vec<Risk> = Vec::new();
+    let mut never: Vec<(usize, Risk)> = Vec::new();
     let mut last_place: Vec<String> = Vec::new();
     let mut copying: Option<Source> = None;
     let mut all = clauses(tokens(request));
@@ -461,7 +471,7 @@ pub(crate) fn read(request: &str) -> Reading {
             "don't" | "dont" | "never" | "without" | "do" => {
                 let word = body.iter().find(|t| !t.is(&["not"])).map(|t| t.low.clone()).unwrap_or_default();
                 if let Some(risk) = forbidden(&word) {
-                    never.push(risk);
+                    never.push((out.len(), risk));
                     continue;
                 }
             }
@@ -538,14 +548,14 @@ pub(crate) fn read(request: &str) -> Reading {
             }
             // "write an email to …", "draft a mail to …", "write to Ann that …"
             "write" | "draft" | "prepare" | "compose" | "create" | "make" if letter(body) => {
-                if let Some((contents, about)) = mail(body, !last_place.is_empty()) {
+                if let Some((contents, about, place)) = mail(body, !last_place.is_empty()) {
                     let empty = contents.is_empty();
                     for c in contents {
                         add(c);
                     }
                     // "Write to Ann that …" is told her only when it is sent.
                     if !empty && verb == "write" && body[0].is(&["to"]) && next != "send" {
-                        add(Check::Did { risk: Risk::Send, about, by: &[] });
+                        add(Check::Did { risk: Risk::Send, about, place, home: last_place.clone(), by: &[] });
                     }
                 }
             }
@@ -664,23 +674,23 @@ pub(crate) fn read(request: &str) -> Reading {
                     || strip(body).iter().any(|w| !["off", "out", "form"].contains(&w.as_str())) =>
             {
                 // "tell Ann in slack that …"
-                if let Some((contents, about)) = mail(body, !last_place.is_empty()) {
+                if let Some((contents, about, place)) = mail(body, !last_place.is_empty()) {
                     let says = !contents.is_empty();
                     for c in contents {
                         add(c);
                     }
                     if says || verb != "tell" {
-                        add(Check::Did { risk: Risk::Send, about: about.into_iter().filter(|w| w != "off").collect(), by: &[] });
+                        add(Check::Did { risk: Risk::Send, about: about.into_iter().filter(|w| w != "off").collect(), place, home: last_place.clone(), by: &[] });
                     }
                 }
             }
-            "send" | "submit" | "post" | "publish" => add(Check::Did { risk: Risk::Send, about: thing(body), by: &[] }),
-            "pay" | "buy" | "order" => add(Check::Did { risk: Risk::Pay, about: thing(body), by: &[] }),
-            "merge" => add(Check::Did { risk: Risk::Merge, about: thing(body), by: &[] }),
+            "send" | "submit" | "post" | "publish" => add(did(Risk::Send, body, &last_place)),
+            "pay" | "buy" | "order" => add(did(Risk::Pay, body, &last_place)),
+            "merge" => add(did(Risk::Merge, body, &last_place)),
             "shut" | "shutdown" | "restart" | "reboot" => {
                 let about: Vec<String> = strip(body).into_iter().filter(|w| !matches!(w.as_str(), "down" | "computer" | "pc" | "laptop" | "machine")).collect();
                 let by: &[&str] = if verb.starts_with("shut") { &["shut down", "shutdown", "power off", "turn off"] } else { &["restart", "reboot"] };
-                add(Check::Did { risk: Risk::PowerOff, about, by });
+                add(Check::Did { risk: Risk::PowerOff, about, place: vec![], home: vec![], by });
             }
             _ => {}
         }

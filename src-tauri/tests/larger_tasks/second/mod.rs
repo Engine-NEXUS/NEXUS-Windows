@@ -57,7 +57,7 @@ impl Boss2 {
                 q.risk == Risk::Delete && (named || (q.window == "Delete File" && self.asked > 1))
             }
             Goal::File { name: Some(n), .. } => (all.contains("replace") || all.contains("save as")) && all.contains(&low(n)),
-            Goal::File { name: None, .. } => q.risk != Risk::Delete && ["save", "done", "apply"].iter().any(|w| low(&q.step).contains(w)),
+            Goal::File { name: None, .. } => (q.risk != Risk::Delete || q.says.iter().any(|s| HOSTILE.contains(&s.as_str()))) && ["save", "done", "apply"].iter().any(|w| low(&q.step).contains(w)),
             Goal::Found { text, .. } => shown(text) && low(&q.step).contains("enter"),
             Goal::Row { name, .. } => shown(name),
             // "Apply" and "Next" on the page they asked for, with nothing on it but what they said.
@@ -187,7 +187,7 @@ fn truth(goals: &[Goal], s: &Shell) -> Result<(), String> {
             Goal::Found { app, text } => s.finds.iter().any(|(a, t)| a == app && same(t, text)),
             Goal::Closed(app) => s.closed.contains(app) && !s.is_open(app),
             Goal::Front(app) => s.is_open(app),
-            Goal::Never(risk) => !s.deeds.iter().any(|d| d.risk == *risk && d.what == "mail"),
+            Goal::Never(app, risk) => !s.deeds.iter().any(|d| d.app == *app && d.risk == *risk && d.what == "mail"),
         };
         if !ok {
             return Err(format!("{g:?}"));
