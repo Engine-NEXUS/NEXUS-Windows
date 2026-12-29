@@ -11,6 +11,8 @@
 //!
 //! All of this blocks: call it off the UI and audio threads.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use uiautomation::patterns::{
@@ -19,9 +21,14 @@ use uiautomation::patterns::{
 use uiautomation::types::{ControlType, Handle, Point, ScrollAmount, TreeScope, UIProperty};
 use uiautomation::variants::{Value, Variant};
 use uiautomation::{UIAutomation, UIElement};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
+    DispatchMessageW, GetDlgCtrlID, GetMessageW, GetParent, GetWindowLongW, PostMessageW, PostThreadMessageW, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LIVEREGIONCHANGED,
+    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONWITHIN, EVENT_OBJECT_SHOW, EVENT_OBJECT_VALUECHANGE, GWL_STYLE, MSG, WINEVENT_OUTOFCONTEXT, WM_COMMAND, WM_QUIT,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
 };
 
 use crate::click_target::{choose, Act, Before, Choice, Hit, Request};
@@ -71,6 +78,79 @@ pub struct Live {
     pub raw: Vec<Raw>,
     parts: Vec<UIElement>,
     pub area: Area,
+    news: Option<News>,
+}
+
+// ── what a program says by itself ───────────────────────────────────────────
+
+/// How often a program said that something changed in it (names, values, what is chosen), and how often that parts came
+/// or went.
+#[derive(Default)]
+struct Counts {
+    changed: AtomicU32,
+    shape: AtomicU32,
+}
+struct News {
+    /// From just before the reading: a change in between shows as a difference.
+    children: Vec<Child>,
+    counts: Arc<Counts>,
+    changed: u32,
+    shape: u32,
+}
+
+/// Listens to a program while it lives. Reading an older program's window takes 100 to 300 ms, and Windows lets one
+/// process read only one such window at a time; what the program says by itself costs nothing.
+pub struct Watch {
+    counts: Arc<Counts>,
+    thread: u32,
+}
+
+impl Watch {
+    pub fn new(pid: u32) -> Option<Self> {
+        thread_local! {
+            static HERE: std::cell::RefCell<Option<Arc<Counts>>> = const { std::cell::RefCell::new(None) };
+        }
+        unsafe extern "system" fn heard(_: HWINEVENTHOOK, event: u32, _: HWND, object: i32, _: i32, _: u32, _: u32) {
+            // the mouse pointer and the typing cursor are objects too
+            if matches!(object, -8 | -9) {
+                return;
+            }
+            HERE.with(|h| {
+                let h = h.borrow();
+                let Some(c) = h.as_ref() else { return };
+                let shape = matches!(event, 4..=7 | EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_REORDER);
+                if shape {
+                    c.shape.fetch_add(1, Ordering::SeqCst);
+                }
+                // not the focus and not the state: a button lights up under a press that is then lost
+                if shape || matches!(event, EVENT_OBJECT_SELECTION..=EVENT_OBJECT_SELECTIONWITHIN | EVENT_OBJECT_NAMECHANGE | EVENT_OBJECT_VALUECHANGE | EVENT_OBJECT_LIVEREGIONCHANGED) {
+                    c.changed.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        }
+        let counts = Arc::new(Counts::default());
+        let mine = counts.clone();
+        let (tell, ready) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            HERE.with(|h| *h.borrow_mut() = Some(mine));
+            let hook = |from, to| SetWinEventHook(from, to, HINSTANCE(0), Some(heard), pid, 0, WINEVENT_OUTOFCONTEXT);
+            let (menus, objects) = (hook(4, 7), hook(EVENT_OBJECT_CREATE, EVENT_OBJECT_LIVEREGIONCHANGED));
+            let _ = tell.send((objects.0 != 0).then(|| GetCurrentThreadId()));
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, HWND(0), 0, 0).0 > 0 {
+                DispatchMessageW(&m);
+            }
+            UnhookWinEvent(menus);
+            UnhookWinEvent(objects);
+        });
+        let thread = ready.recv_timeout(Duration::from_millis(500)).ok().flatten()?;
+        Some(Self { counts, thread })
+    }
+}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        unsafe { PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+    }
 }
 
 fn err(e: uiautomation::Error) -> String {
@@ -174,6 +254,40 @@ fn window_area(hwnd: isize) -> Area {
     Area::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
+/// A window inside a window: in older programs every button and label is one.
+#[derive(Debug, Clone, PartialEq)]
+struct Child {
+    hwnd: isize,
+    shown: bool,
+    enabled: bool,
+    area: Area,
+    text: String,
+}
+
+/// All of them with their words. Windows keeps these itself: the program is not asked, so it takes no time.
+fn children(window: &WindowIdentity) -> Vec<Child> {
+    unsafe extern "system" fn each(hwnd: HWND, all: LPARAM) -> BOOL {
+        unsafe {
+            let all = &mut *(all.0 as *mut Vec<Child>);
+            let mut text = [0u16; 256];
+            let n = GetWindowTextW(hwnd, &mut text).max(0) as usize;
+            all.push(Child { hwnd: hwnd.0, shown: IsWindowVisible(hwnd).as_bool(), enabled: IsWindowEnabled(hwnd).as_bool(), area: window_area(hwnd.0), text: String::from_utf16_lossy(&text[..n]) });
+        }
+        BOOL(1)
+    }
+    let mut all: Vec<Child> = Vec::new();
+    unsafe { EnumChildWindows(HWND(window.hwnd), Some(each), LPARAM(&mut all as *mut Vec<Child> as isize)) };
+    all
+}
+
+/// Reads a window that is listened to.
+pub fn read_watched(window: &WindowIdentity, watch: &Watch) -> Result<Live, String> {
+    let news = News { children: children(window), counts: watch.counts.clone(), changed: watch.counts.changed.load(Ordering::SeqCst), shape: watch.counts.shape.load(Ordering::SeqCst) };
+    let mut live = read_window(window, false)?;
+    live.news = Some(news);
+    Ok(live)
+}
+
 /// Reads a window. `whole` also takes what is scrolled away or folded in, which is slower on long pages.
 pub fn read_window(window: &WindowIdentity, whole: bool) -> Result<Live, String> {
     let a = crate::desktop_native::ui_automation().map_err(err)?;
@@ -189,7 +303,7 @@ pub fn read_window(window: &WindowIdentity, whole: bool) -> Result<Live, String>
     }
     request.set_tree_filter(filter).map_err(err)?;
     let started = Instant::now();
-    let mut live = Live { window: window.clone(), raw: Vec::new(), parts: Vec::new(), area: window_area(window.hwnd) };
+    let mut live = Live { window: window.clone(), raw: Vec::new(), parts: Vec::new(), area: window_area(window.hwnd), news: None };
     let top = a.element_from_handle_build_cache(Handle::from(window.hwnd), &request).map_err(err)?;
     live.add(top, None, 0, started);
     for other in floating(window) {
@@ -223,8 +337,54 @@ impl Live {
         }
     }
 
-    pub fn is_of(&self, window: &WindowIdentity) -> bool {
+    /// Is this reading still good for `hit`? Only programs of the older kinds say reliably when parts come and go; the
+    /// newer ones are read again, which is quick.
+    pub fn still_good(&self, window: &WindowIdentity, reading: &Reading, hit: Hit) -> bool {
+        let Hit::Control(n) = hit else { return false };
+        let c = &reading.controls[n];
+        self.good_for(window) && self.same(&self.parts[c.at], &self.raw[c.at]).is_ok() && self.parts[c.at].get_bounding_rectangle().is_ok_and(|r| (r.get_left(), r.get_top()) == (self.raw[c.at].x, self.raw[c.at].y))
+    }
+
+    fn good_for(&self, window: &WindowIdentity) -> bool {
         self.window == *window
+            && self.area == window_area(window.hwnd)
+            && self.news.as_ref().is_some_and(|n| n.counts.shape.load(Ordering::SeqCst) == n.shape)
+            && self.parts[0].get_framework_id().is_ok_and(|f| matches!(f.as_str(), "Win32" | "WinForm"))
+            // with a dialog or a menu open it is always read
+            && floating(window).is_empty()
+            && self.raw.iter().all(|r| r.window == self.raw[0].window)
+    }
+
+    /// The same reading with the words that changed since, or `None` when it has to be read again. The words matter: the
+    /// question above a button says whether pressing it costs something.
+    pub fn refreshed(mut self, window: &WindowIdentity) -> Option<(Self, Reading)> {
+        if !self.good_for(window) {
+            return None;
+        }
+        let now = children(window);
+        let was = std::mem::take(&mut self.news.as_mut()?.children);
+        if was.len() != now.len() {
+            return None;
+        }
+        for (a, b) in was.iter().zip(&now) {
+            if (a.hwnd, a.shown, a.enabled, a.area.x, a.area.y) != (b.hwnd, b.shown, b.enabled, b.area.x, b.area.y) || a.text == b.text && a.area != b.area {
+                return None;
+            }
+            if a.text != b.text && a.shown {
+                let r = self.raw.iter_mut().find(|r| r.name == a.text && (r.x, r.y, r.w, r.h) == (a.area.x, a.area.y, a.area.w, a.area.h))?;
+                (r.name, r.w, r.h) = (b.text.clone(), b.area.w, b.area.h);
+            }
+        }
+        self.news.as_mut()?.children = now;
+        let r = self.reading();
+        Some((self, r))
+    }
+
+    fn before(&self) -> Start {
+        let heard = self.news.as_ref().map(|n| n.counts.changed.load(Ordering::SeqCst));
+        // an old reading differs from now anyway
+        let inside = self.news.as_ref().is_none_or(|n| Some(n.changed) == heard).then(|| inside(&self.raw));
+        Start { outside: outside(&self.window), inside, heard: heard.unwrap_or(0) }
     }
 
     pub fn reading(&self) -> Reading {
@@ -284,6 +444,14 @@ fn outside(w: &WindowIdentity) -> Outside {
         floats: floating(w),
         there: unsafe { IsWindowVisible(HWND(w.hwnd)) }.as_bool(),
     }
+}
+
+/// How it was right before a press.
+struct Start {
+    outside: Outside,
+    /// `None` when the reading is older than that.
+    inside: Option<u64>,
+    heard: u32,
 }
 
 /// Names and states of everything on screen in it.
@@ -465,6 +633,9 @@ impl Live {
             }
             _ => {}
         }
+        if self.order(e, role) {
+            return Ok(true);
+        }
         if let Ok(p) = e.get_pattern::<UIInvokePattern>() {
             return done(p.invoke());
         }
@@ -483,6 +654,28 @@ impl Live {
             }
         }
         Ok(false)
+    }
+
+    /// A plain button of an older program may lose its click while its window is not the active one (Windows says so of
+    /// `BM_CLICK`, which `invoke` sends). Its window is then told directly that the button was used.
+    fn order(&self, e: &UIElement, role: Option<Role>) -> bool {
+        if role != Some(Role::Button) || crate::desktop_native::foreground().as_ref() == Some(&self.window) || !e.get_framework_id().is_ok_and(|f| f == "Win32") {
+            return false;
+        }
+        let Ok(button) = e.get_native_window_handle().map(Into::<isize>::into).map(HWND) else { return false };
+        if button.0 == 0 {
+            return false;
+        }
+        unsafe {
+            let mut class = [0u16; 16];
+            let n = GetClassNameW(button, &mut class).max(0) as usize;
+            let (kind, id, parent) = (GetWindowLongW(button, GWL_STYLE) & 0xF, GetDlgCtrlID(button), GetParent(button));
+            // an ordinary one, the default one, or one the program paints itself
+            if String::from_utf16_lossy(&class[..n]) != "Button" || !matches!(kind, 0 | 1 | 0xB) || id == 0 || parent.0 == 0 {
+                return false;
+            }
+            PostMessageW(parent, WM_COMMAND, WPARAM(id as usize & 0xFFFF), LPARAM(button.0)).as_bool()
+        }
     }
 
     /// Is it still the control that was chosen?
@@ -514,7 +707,7 @@ impl Live {
             if crate::desktop_native::foreground().as_ref() != Some(&self.window) {
                 return Err(NEEDS_FRONT.into());
             }
-            let before = (outside(&self.window), inside(&self.raw));
+            let before = self.before();
             let (x, y) = area.center();
             match act {
                 Act::Drag { .. } => mouse::drag((x, y), to.ok_or("No place to drag it to.")?.center(), stop)?,
@@ -530,7 +723,7 @@ impl Live {
         }
         self.same(e, raw)?;
         let was = state(e);
-        let before = (outside(&self.window), inside(&self.raw));
+        let before = self.before();
         check()?;
         let mut way = Way::Program;
         match act {
@@ -640,23 +833,27 @@ impl Live {
     /// Waits until something is different: the control first, then the program's windows, then what is in the window. That
     /// the keyboard went there, or another window came to the front, says only that the press arrived: Calculator then
     /// still has to clear its number, and a digit pressed meanwhile is lost.
-    fn wait(&self, control: Option<(&UIElement, &State)>, before: &(Outside, u64), stop: &dyn Fn() -> bool) -> bool {
-        let end = Instant::now() + Duration::from_millis(EFFECT_MS);
+    fn wait(&self, control: Option<(&UIElement, &State)>, before: &Start, stop: &dyn Fn() -> bool) -> bool {
+        let started = Instant::now();
+        let end = started + Duration::from_millis(EFFECT_MS);
         let mut n = 0u32;
         let mut arrived: Option<Instant> = None;
         loop {
             let (now, out) = (control.map(|(e, _)| state(e)), outside(&self.window));
             let other = |a: &State, b: &State| State { focus: false, ..a.clone() } != State { focus: false, ..b.clone() };
-            if control.zip(now.as_ref()).is_some_and(|((_, was), now)| other(now, was)) || (Outside { front: 0, ..out.clone() }) != (Outside { front: 0, ..before.0.clone() }) {
+            if control.zip(now.as_ref()).is_some_and(|((_, was), now)| other(now, was)) || (Outside { front: 0, ..out.clone() }) != (Outside { front: 0, ..before.outside.clone() }) {
                 return true;
             }
-            if control.zip(now.as_ref()).is_some_and(|((_, was), now)| now != was) || out.front != before.0.front {
+            if self.news.as_ref().is_some_and(|n| n.counts.changed.load(Ordering::SeqCst) != before.heard) {
+                return true;
+            }
+            if control.zip(now.as_ref()).is_some_and(|((_, was), now)| now != was) || out.front != before.outside.front {
                 arrived = arrived.or_else(|| Some(Instant::now()));
             }
-            // the whole window is the dear look, so not at first
-            if n % 3 == 1 {
+            // the whole window is the dear look, so not at first, and later still when the program is listened to
+            if let (Some(was), true) = (before.inside, n % 3 == 1 && (self.news.is_none() || started.elapsed() > Duration::from_millis(100))) {
                 if let Ok(now) = read_window(&self.window, false) {
-                    if inside(&now.raw) != before.1 {
+                    if inside(&now.raw) != was {
                         return true;
                     }
                 }

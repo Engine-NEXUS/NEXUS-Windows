@@ -105,7 +105,7 @@ mod on_windows {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-    use crate::desktop_hands::{read_window, see_colors, Live, NEEDS_FRONT, TYPE_IT};
+    use crate::desktop_hands::{read_watched, read_window, see_colors, Live, Watch, NEEDS_FRONT, TYPE_IT};
 
     pub struct WindowsDesk {
         /// The window of a program that is spoken of by name.
@@ -119,19 +119,40 @@ mod on_windows {
         pub own_input: Arc<AtomicBool>,
     }
 
-    /// What a look read is good for the press right after it.
-    const FRESH: Duration = Duration::from_millis(120);
-    thread_local! {
-        static SEEN: std::cell::RefCell<Option<(Instant, Live, Reading)>> = const { std::cell::RefCell::new(None) };
+    /// What is known of the program this thread works for.
+    struct Seen {
+        watch: Option<Watch>,
+        live: Option<(Instant, Live, Reading)>,
+        pid: u32,
     }
+    thread_local! {
+        static SEEN: std::cell::RefCell<Seen> = const { std::cell::RefCell::new(Seen { watch: None, live: None, pid: 0 }) };
+    }
+    /// So long a reading is good for the press right after it, also when the program does not say what changes in it.
+    const FRESH: Duration = Duration::from_millis(120);
 
     fn see(w: &WindowIdentity, target: &str) -> Result<(Live, Reading), String> {
-        let live = read_window(w, false)?;
+        let live = SEEN.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.pid != w.pid {
+                *s = Seen { watch: Watch::new(w.pid), live: None, pid: w.pid };
+            }
+            match &s.watch {
+                Some(watch) => read_watched(w, watch),
+                None => read_window(w, false),
+            }
+        })?;
         let mut r = live.reading();
         if names_a_color(target) {
             see_colors(&mut r);
         }
         Ok((live, r))
+    }
+    fn last() -> Option<(Instant, Live, Reading)> {
+        SEEN.with(|s| s.borrow_mut().live.take())
+    }
+    fn keep(at: Instant, live: Live, r: Reading) {
+        SEEN.with(|s| s.borrow_mut().live = Some((at, live, r)));
     }
 
     /// Has the owner touched the mouse or the keyboard? What NEXUS sends itself is not looked at.
@@ -177,35 +198,20 @@ mod on_windows {
             let all = |f: Found| steps.iter().map(|(n, _, _)| (*n, f.clone())).collect::<Vec<_>>();
             let Some(w) = (self.window)(&first.program) else { return all(Found::Gone(format!("I don't see {} open", first.program))) };
             let colored = steps.iter().map(|(_, s, _)| s.target.as_str()).find(|t| names_a_color(t)).unwrap_or("");
+            // no part came or went since the last look, and every target is still in its place: no need to read it again
+            if let Some((live, r)) = last().filter(|_| colored.is_empty()).and_then(|(_, live, _)| live.refreshed(&w)) {
+                let found: Vec<_> = steps.iter().map(|(n, s, turn)| (*n, self.find(&live, &r, s, *turn))).collect();
+                let good = |f: &Found| if let Found::At(spot) = f { hit_of(&r, spot).is_some_and(|h| live.still_good(&w, &r, h)) } else { false };
+                if found.iter().all(|(_, f)| good(f)) {
+                    keep(Instant::now(), live, r);
+                    return found;
+                }
+            }
             let read_at = Instant::now();
             // a window that is just drawing itself may not answer; it is asked again
             let Ok((live, r)) = see(&w, colored) else { return all(Found::NotYet) };
-            let found = steps
-                .iter()
-                .map(|(n, s, turn)| {
-                    let q = Request { act: s.action.clone(), target: s.target.clone() };
-                    let spot = |h: Hit, sure: bool| match (self.ask)(&r, h, &s.action) {
-                        Err(why) => Found::Unclear(why),
-                        Ok(ask) => {
-                            let name = r.name_of(h).to_string();
-                            let ask = ask.or_else(|| (!sure).then(|| format!("Do you mean {name}, sir?")));
-                            Found::At(Spot { name, area: r.area_of(h), ask })
-                        }
-                    };
-                    let found = match choose(&q, &r, &Before::default()) {
-                        Choice::One(h) => spot(h, true),
-                        Choice::Unsure(h) => spot(h, false),
-                        Choice::Ask(hits) => Found::Unclear(format!("{} controls fit", hits.len())),
-                        Choice::Away(i) if *turn => {
-                            let _ = live.act(&r, Hit::Control(i), &Act::Show, None, false, &|| false);
-                            Found::NotYet
-                        }
-                        Choice::Away(_) | Choice::Grey(_) | Choice::Nothing(_) => Found::NotYet,
-                    };
-                    (*n, found)
-                })
-                .collect();
-            SEEN.with(|s| *s.borrow_mut() = Some((read_at, live, r)));
+            let found = steps.iter().map(|(n, s, turn)| (*n, self.find(&live, &r, s, *turn))).collect();
+            keep(read_at, live, r);
             found
         }
 
@@ -221,26 +227,53 @@ mod on_windows {
         }
     }
 
+    /// The same control at the same place, or nothing.
+    fn hit_of(r: &Reading, spot: &Spot) -> Option<Hit> {
+        let near = |a: &crate::control_tree::Area| (a.x - spot.area.x).abs() <= 3 && (a.y - spot.area.y).abs() <= 3;
+        let hit = r.controls.iter().position(|c| c.in_view && c.enabled && c.name == spot.name && near(&c.area)).map(Hit::Control);
+        hit.or_else(|| r.words.iter().position(|x| x.in_view && x.text == spot.name && near(&x.area)).map(Hit::Words))
+    }
+
     impl WindowsDesk {
+        fn find(&self, live: &Live, r: &Reading, s: &Step, turn: bool) -> Found {
+            let q = Request { act: s.action.clone(), target: s.target.clone() };
+            let spot = |h: Hit, sure: bool| match (self.ask)(r, h, &s.action) {
+                Err(why) => Found::Unclear(why),
+                Ok(ask) => {
+                    let name = r.name_of(h).to_string();
+                    let ask = ask.or_else(|| (!sure).then(|| format!("Do you mean {name}, sir?")));
+                    Found::At(Spot { name, area: r.area_of(h), ask })
+                }
+            };
+            match choose(&q, r, &Before::default()) {
+                Choice::One(h) => spot(h, true),
+                Choice::Unsure(h) => spot(h, false),
+                Choice::Ask(hits) => Found::Unclear(format!("{} controls fit", hits.len())),
+                Choice::Away(i) if turn => {
+                    let _ = live.act(r, Hit::Control(i), &Act::Show, None, false, &|| false);
+                    Found::NotYet
+                }
+                Choice::Away(_) | Choice::Grey(_) | Choice::Nothing(_) => Found::NotYet,
+            }
+        }
+
         fn do_it(&self, w: &WindowIdentity, step: &Step, spot: &Spot, front: bool, stop: &dyn Fn() -> bool) -> Pressed {
             if stop() {
                 return Pressed::Stopped;
             }
-            let seen_now = SEEN.with(|s| s.borrow_mut().take()).filter(|(at, live, _)| !front && at.elapsed() < FRESH && live.is_of(w));
-            let (live, r) = match seen_now {
-                Some((_, live, r)) => (live, r),
+            let ready = last().filter(|(at, live, r)| !front && hit_of(r, spot).is_some_and(|h| live.still_good(w, r, h) || at.elapsed() < FRESH && live.window == *w));
+            let (read_at, live, r) = match ready {
+                Some(x) => x,
                 None => {
-                    let Ok(live) = read_window(w, false) else { return Pressed::Moved };
-                    let r = live.reading();
-                    (live, r)
+                    let at = Instant::now();
+                    let Ok((live, r)) = see(w, "") else { return Pressed::Moved };
+                    (at, live, r)
                 }
             };
-            // the same control at the same place, or nothing
-            let near = |a: &crate::control_tree::Area| (a.x - spot.area.x).abs() <= 3 && (a.y - spot.area.y).abs() <= 3;
-            let hit = r.controls.iter().position(|c| c.in_view && c.enabled && c.name == spot.name && near(&c.area)).map(Hit::Control);
-            let Some(hit) = hit.or_else(|| r.words.iter().position(|x| x.in_view && x.text == spot.name && near(&x.area)).map(Hit::Words)) else { return Pressed::Moved };
+            let Some(hit) = hit_of(&r, spot) else { return Pressed::Moved };
             let done = live.act(&r, hit, &step.action, None, front, stop);
-            match (&step.action, done) {
+            let plain = !matches!(step.action, Act::Choose { .. } | Act::Fill { .. }) && !front && done.as_ref().is_ok_and(|d| d.seen);
+            let how = match (&step.action, done) {
                 (_, Err(_)) if stop() => Pressed::Stopped,
                 (Act::Choose { option }, Ok(_)) => match live.choose_in(&r, hit, option, front, &|name| self.plain_option(name), stop) {
                     // some lists take only a real press
@@ -257,7 +290,12 @@ mod on_windows {
                     Err(why) => Pressed::Failed(why),
                 },
                 (_, Err(why)) => Pressed::Failed(why),
+            };
+            if plain {
+                // the next look asks whether it is still true
+                keep(read_at, live, r);
             }
+            how
         }
 
         /// An option that costs something is not chosen on the way.
