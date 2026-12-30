@@ -1836,10 +1836,8 @@ fn space_variation_lookup(name: &str) -> Option<String> {
 
     // Try adding a space at common boundaries (consonantΓåÆvowel transitions)
     // This is a simple heuristic for compound words
-    let chars: Vec<char> = name.chars().collect();
-    for i in 1..chars.len() {
-        let prev = chars[i - 1];
-        let curr = chars[i];
+    // Places are counted in bytes: "müller" fell over here when letters were counted.
+    for ((_, prev), (i, curr)) in name.char_indices().zip(name.char_indices().skip(1)) {
         // Insert space between consonant and vowel (e.g. "googlechrome" ΓåÆ "google chrome")
         if !is_vowel(prev) && is_vowel(curr) {
             let mut modified = name[..i].to_string();
@@ -8827,6 +8825,15 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Found by the larger tasks of change 308: a letter of two bytes before a possible word boundary ended the parser.
+    #[test]
+    fn a_name_with_an_umlaut_is_no_crash() {
+        for said in ["open müller", "launch grüße aus köln", "go to señor résumé", "open 東京 app"] {
+            let _ = parse_deterministic(said);
+            let _ = space_variation_lookup(said);
+        }
+    }
 
     /// Owner's log 2026-12-20: "Pipe for me." went to the chat model, which answered that it cannot type.
     #[test]

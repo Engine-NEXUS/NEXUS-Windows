@@ -1,10 +1,10 @@
 # NEXUS feature ratings
 
-Last updated 2026-12-29. 72 features, 71 rated, average 3.11 of 5.
+Last updated 2026-12-29. 73 features, 72 rated, average 3.10 of 5.
 
 A rating rests on evidence: a feature **seen working in real use** or **run live** can reach 5 stars; one with **only automated tests** is capped at 3. Every change is logged below with its date and how it improved. Regenerate with `node scripts/feature-ratings.mjs report`; add a re-rating with `set`.
 
-Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable here.
+Evidence now: 4 seen in real use, 39 run live, 29 tests only, 1 not testable here.
 
 ## All features, best first
 
@@ -63,24 +63,25 @@ Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable her
 | 51 | Music control (Spotify / Apple Music) | 3.0 | run live | 2026-12-10 | 2026-12-10: 3.0 to 3.0, Focus keeper and no-focus raise for the Spotify transition, any-spelling title match for Hindi/Telugu, YouTube when the Spotify app is missing |
 | 52 | Timetable from an image + reminders | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 53 | Notification brain: state machine and GitHub Actions / deploy watchers | 2.5 | seen in real use | 2026-12-06 | 2026-12-06: 1.5 to 2.5, Corrected my own mistake: successes were never logged, so "6 of 6 failed" was wrong. Failures now log their whole cause and a success is logged. |
-| 54 | Speaker verification / owner check | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 55 | Vision-grounded click | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 56 | WhatsApp priority people (read-only) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Asked your daily copy who your priority people are. |
-| 57 | Endpointing / VAD / turn detection | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 58 | Proactive-speech policy | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 59 | Gated commit + draft PR | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 60 | Directed-speech gate (TV / side-talk filter) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Replayed your real log through the speech gate. |
-| 61 | Captions (word-by-word, black capsule) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 62 | Ask-first shutdown / sleep / restart | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 63 | Activity Manager (app-only history) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 64 | Focus Mode (Hand Mode load control) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 65 | TTS offline (Kokoro-82M) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Ran the real offline voice (Kokoro) on this laptop. |
-| 66 | Four cursors that work together | 2.5 | tests only | 2026-12-29 | 2026-12-29: 2.5 to 2.5, Closing round of change 307 |
-| 67 | Leave-by reminders | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 68 | Wake-up sound | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 69 | Overnight record + morning briefing | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 70 | Window theming (solid panels) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 71 | Device Links (phone / laptop pairing) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 54 | Larger tasks on the screen (several steps, several programs) | 2.5 | tests only | 2026-12-29 | 2026-12-29: 1.5 to 2.5, Works in real Windows programs, asks before risky steps, stops at the owner's hand and starts from a spoken sentence; off by default (change 308) |
+| 55 | Speaker verification / owner check | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 56 | Vision-grounded click | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 57 | WhatsApp priority people (read-only) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Asked your daily copy who your priority people are. |
+| 58 | Endpointing / VAD / turn detection | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 59 | Proactive-speech policy | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 60 | Gated commit + draft PR | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 61 | Directed-speech gate (TV / side-talk filter) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Replayed your real log through the speech gate. |
+| 62 | Captions (word-by-word, black capsule) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 63 | Ask-first shutdown / sleep / restart | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 64 | Activity Manager (app-only history) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 65 | Focus Mode (Hand Mode load control) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 66 | TTS offline (Kokoro-82M) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Ran the real offline voice (Kokoro) on this laptop. |
+| 67 | Four cursors that work together | 2.5 | tests only | 2026-12-29 | 2026-12-29: 2.5 to 2.5, Closing round of change 307 |
+| 68 | Leave-by reminders | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 69 | Wake-up sound | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 70 | Overnight record + morning briefing | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 71 | Window theming (solid panels) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 72 | Device Links (phone / laptop pairing) | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 |  | Installer / release pipeline | not rated | not testable here | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 
 ## Change log, newest first
@@ -89,6 +90,7 @@ Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable her
 - **2026-12-29** Click what you say (any button, box or list in a window): stayed 3.0 (tests only). Closing round of change 307 Saw: Closing round 1,003 of 1,007 real clicks right on GitHub's Windows machine; not on the owner's laptop.
 - **2026-12-29** Four cursors that work together: first rated 2.5 (tests only). New (change 307): up to four coloured cursors carry out one request in several programs; off by default Saw: All plans right on GitHub's Windows machine. Not yet seen on the owner's laptop.
 - **2026-12-29** Four cursors that work together: stayed 2.5 (tests only). Closing round of change 307 Saw: 300 of 300 plans right on GitHub's Windows machine, slowest stop 20 ms; not faster than one cursor in quick programs. Not on the owner's laptop.
+- **2026-12-29** Larger tasks on the screen (several steps, several programs): 1.5 to 2.5 (tests only). Works in real Windows programs, asks before risky steps, stops at the owner's hand and starts from a spoken sentence; off by default (change 308) Saw: 200 scripted tasks on GitHub's Windows machine and over 5 million simulated ones; no real AI model, microphone or mail program yet
 - **2026-12-28** Wake word "NEXUS" (openWakeWord, own model): stayed 3.0 (run live). Repeated: 10 of 10 calls woke it, down to very quiet ones; 0 of 12 similar words Saw: Three calls in the other runs were missed; computer voices, not the owner's
 - **2026-12-28** Local STT fallback (Moonshine): stayed 3.5 (run live). Repeated: words known 0.41 to 0.62 s after speech (0.6 to 1.3 s the day before) Saw: 7 spoken commands, computer voice
 - **2026-12-28** 9Router (Cerebras > Groq > Gemini > Worker): stayed 3.0 (run live). Any of 13 AI services can do the thinking (change 303); before, that choice in the settings did nothing Saw: Test copy with a stand-in service: first words after 0.09 and 0.19 s, the free services took over after 2.7 s; no real paid service was tried
@@ -100,6 +102,7 @@ Evidence now: 4 seen in real use, 39 run live, 28 tests only, 1 not testable her
 - **2026-12-28** GitHub by voice without owner (repo, PR list, PR number search): 2.5 to 3.0 (run live). Project names of several words are understood in every GitHub command (change 296). Saw: Test copy: nexus win and nexus papers found in 7 of 7 commands, changes asked first, a spoken no cancelled. Not seen: a yes, the owner's own voice.
 - **2026-12-28** GitHub by voice without owner (repo, PR list, PR number search): 3.0 to 3.5 (run live). Change 298: any user's projects (77,780 public names tested, 98 % right from text; 79 % of 62 unused accented recordings), all projects read instead of 300, 'Which one?' can be answered Saw: Live with 134 real projects, reading only: number, name and no after 'Which one?', four misheard commands, find pr, unknown name refused
 - **2026-12-28** Where is it: marks on the screen (point, circle, underline): first rated 4.0 (run live). New (change 299): rings, circles, underlines and arrows on the control or text that was asked for; it never clicks Saw: Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s
+- **2026-12-28** Larger tasks on the screen (several steps, several programs): first rated 1.5 (tests only). The loop existed only on a simulated desktop and nothing called it (change 302)
 - **2026-12-27** Wake word "NEXUS" (openWakeWord, own model): stayed 2.0 (run live). Second check reads the whole word (silence added, second reading with later sound), quiet voices pass the first gate; in the test copy only (docs/changes/287) Saw: Daily copy before the change: 1 of the owner's 10 calls woke. Test copy after: 9 of 10 computer-voice calls, 0 of 12 other words. Rating stays until the owner's voice is counted.
 - **2026-12-27** Wake word "NEXUS" (openWakeWord, own model): 2.0 to 3.0 (run live). both wake gates repaired (287); a call right after a command no longer hangs (288) Saw: owner on the daily copy: woke on every call; test copy: 8 of 8 quick call-and-close rounds
 - **2026-12-27** Local STT fallback (Moonshine): 2.5 to 3.0 (run live). One thread instead of 16, and the connection stays open: a short command is heard in about 0.7 s instead of 2 to 5 s, same words (change 286). Still 29 percent wrong words on the owner's voice Saw: Isolated full app: 8 of 8 spoken commands (computer voice) understood; owner recordings outside the app: 30 of 30 same words

@@ -1082,6 +1082,11 @@ async fn process_transcript_inner<R: Runtime>(
         }
     }
 
+    // "Stop" ends a larger task, whoever says it: it only makes things safer.
+    if crate::task_run::running() && crate::ghost::is_stop_phrase(&transcript) && crate::task_run::stop() {
+        return Ok(end_quietly(&app)); // the task itself says how far it got
+    }
+
     // A question NEXUS just asked ("Shall I start?", "App or browser?",
     // "Add these slots?") owns the next short answer. Anything that is not a
     // clear answer drops the offer and is handled as a normal command.
@@ -1145,7 +1150,11 @@ async fn process_transcript_inner<R: Runtime>(
                 offer::clear();
                 crate::action_kernel::pending::clear();
             }
-            Some(o) if reply != Reply::Other => {
+            // The answer goes to the task that asked; its next line comes from there.
+            Some(ref o @ Offer::LargerTask { .. }) if crate::task_run::answered(o, reply, &transcript) => {
+                return Ok(end_quietly(&app));
+            }
+            Some(o) if reply != Reply::Other && !matches!(o, Offer::LargerTask { .. }) => {
                 return run_offer_reply(app, o, reply, &transcript).await;
             }
             _ => {
@@ -1486,6 +1495,17 @@ async fn process_transcript_inner<R: Runtime>(
         tracing::warn!("stt: correction changed an executable phrase; requesting repeat (session={})", turn.session);
         return say_and_finish(&app, request_id,
             "I may have misheard that action or name. Please say it again.".into());
+    }
+
+    // Several steps on the screen that no command knows (`largerTasks`, off by default). Only the owner's own voice.
+    let larger_task = origin == crate::action_kernel::Origin::UserVoice
+        && matches!(turn.ownership, crate::voice_profile::TurnOwnership::Verified | crate::voice_profile::TurnOwnership::Unenrolled)
+        && app.path().app_data_dir().is_ok_and(|dir| crate::memcore::flag(&dir, "largerTasks", false))
+        && crate::task_run::wants(&transcript, crate::task_run::heard(unmatched.as_ref(), unknown_command));
+    if larger_task {
+        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+        let line = crate::task_run::start(&app, transcript);
+        return say_and_finish(&app, request_id, line);
     }
 
     if unknown_command {
@@ -6808,6 +6828,14 @@ pub(crate) fn say_and_finish<R: Runtime>(app: &AppHandle<R>, request_id: String,
     Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
+/// End a turn without a word: a running larger task says the next line. `Done` lets the orb go back to rest.
+fn end_quietly<R: Runtime>(app: &AppHandle<R>) -> ProcessResult {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    emit(app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+    clear_active_request(&request_id);
+    local_result(request_id, Subsystem::LocalCommand)
+}
+
 /// "Analyse this and add section 2 to my timetable": read the image (screen
 /// or clipboard), show what was found, and ask before saving anything.
 async fn run_timetable_add<R: Runtime>(
@@ -7297,6 +7325,8 @@ async fn run_offer_reply<R: Runtime>(
             return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
         }
         (Offer::StartTyping, _) => "Understood, sir. I won't type.".to_string(),
+        // answered by the task that asked (`task_run::answered`)
+        (Offer::LargerTask { .. }, _) => "That task is over, sir.".to_string(),
         (Offer::RememberConflict { key, old, new }, _) => {
             use crate::memory::ConflictChoice;
             let saved = |k: &str, v: &str| dir.as_ref().is_some_and(|d| crate::memory::remember(d, k, v));
@@ -12185,6 +12215,7 @@ fn may_answer_offer(
                 | Offer::RememberConflict { .. }
                 | Offer::CodingAgent { .. }
                 | Offer::AgentTask { .. }
+                | Offer::LargerTask { .. }
                 | Offer::AgentCopied { .. }
                 | Offer::AgentProject { .. }
                 | Offer::WatchPlan { .. }

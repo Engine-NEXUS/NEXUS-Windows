@@ -1117,6 +1117,12 @@ pub fn note_launched(entry: &AppEntry) {
     RECENT_LAUNCH.lock().insert(entry.display_name.to_lowercase(), std::time::Instant::now());
 }
 
+/// The real-window tests close a program and open it again within seconds, which nobody does by hand.
+#[cfg(all(test, windows))]
+pub(crate) fn forget_launches() {
+    RECENT_LAUNCH.lock().clear();
+}
+
 /// True when `entry` was launched less than `LAUNCH_SETTLE` ago.
 pub fn recently_launched(entry: &AppEntry) -> bool {
     RECENT_LAUNCH
@@ -1178,6 +1184,10 @@ pub(crate) fn window_matches_entry(
     window_aumid: Option<&str>,
 ) -> bool {
     if is_own_window {
+        return false;
+    }
+    // The desktop itself is a window of explorer.exe. "Open File Explorer" brought it to the front and opened nothing.
+    if title == "Program Manager" {
         return false;
     }
 
@@ -2993,6 +3003,10 @@ mod tests {
         assert!(window_matches_entry("New Tab", "brave.exe", &brave, false, None));
         let notepad = app("Notepad", &["notepad"], r"C:\x\notepad.exe");
         assert!(window_matches_entry("Untitled - Notepad", "notepad.exe", &notepad, false, None));
+        // The desktop is a window of explorer.exe too, and always there.
+        let files = app("File Explorer", &["explorer"], r"C:\Windows\explorer.exe");
+        assert!(!window_matches_entry("Program Manager", "explorer.exe", &files, false, None));
+        assert!(window_matches_entry("Downloads - File Explorer", "explorer.exe", &files, false, None));
     }
 
     #[test]

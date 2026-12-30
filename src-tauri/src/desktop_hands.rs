@@ -7,7 +7,7 @@
 //!
 //! What is asked of a program in one call, and which way to press which control, is translated from Benson
 //! (`kenveroworks/benson` at `164366f`, `windows/src/Benson.Windows/Hands/Uia.cs` and
-//! `WindowsAccessibilityEngine.Acting.cs`, MIT, Copyright (c) 2026 Keneru; see THIRD_PARTY_NOTICES.md).
+//! `WindowsAccessibilityEngine.Acting.cs`, MIT, Copyright (c) 2026 Kenvero; see THIRD_PARTY_NOTICES.md).
 //!
 //! All of this blocks: call it off the UI and audio threads.
 

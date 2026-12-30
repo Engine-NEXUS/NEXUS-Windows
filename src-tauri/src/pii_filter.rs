@@ -43,6 +43,36 @@ pub fn sanitize(input: &str) -> String {
     out
 }
 
+/// Like [`sanitize`], but every value gets a mark of its own, and [`unmask`] puts them back into the answer. For a model
+/// that has to work with an address without knowing it.
+pub(crate) fn mask(input: &str) -> (String, Vec<(String, String)>) {
+    let p = patterns();
+    let mut out = input.to_string();
+    let mut marks: Vec<(String, String)> = Vec::new();
+    // Marks that stand in the text already would be filled in as well.
+    let sign = ["", "X", "Y", "Z"].iter().find(|s| !input.contains(&format!("{s}MAIL_")) && !input.contains(&format!("{s}NUMBER_"))).copied().unwrap_or("Q");
+    for (kind, pattern) in [("MAIL", &p.email), ("NUMBER", &p.card), ("NUMBER", &p.aadhaar), ("NUMBER", &p.pan), ("NUMBER", &p.ipv4), ("NUMBER", &p.phone_in)] {
+        out = pattern
+            .replace_all(&out, |found: &regex::Captures| {
+                let value = found[0].to_string();
+                if let Some((mark, _)) = marks.iter().find(|(_, v)| *v == value) {
+                    return mark.clone();
+                }
+                let mark = format!("[{sign}{kind}_{}]", marks.len() + 1);
+                marks.push((mark.clone(), value));
+                mark
+            })
+            .to_string();
+    }
+    (out, marks)
+}
+
+/// The values back in the place of their marks, also where the model left the brackets out.
+pub(crate) fn unmask(text: &str, marks: &[(String, String)]) -> String {
+    // The last first: MAIL_1 is the beginning of MAIL_12.
+    marks.iter().rev().fold(text.to_string(), |t, (mark, value)| t.replace(mark, value).replace(mark.trim_matches(['[', ']']), value))
+}
+
 /// Count PII hits without redacting (for logging/telemetry).
 #[allow(dead_code)]
 pub fn count_hits(input: &str) -> usize {
@@ -81,6 +111,24 @@ pub fn sanitize_context(ctx: &serde_json::Value) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masked_values_come_back() {
+        let said = "mail ann@example.com and bob@example.com, then ann@example.com again, or call 9876543210";
+        let (masked, marks) = mask(said);
+        assert!(!masked.contains('@') && !masked.contains("98765"), "{masked}");
+        assert_eq!(masked, "mail [MAIL_1] and [MAIL_2], then [MAIL_1] again, or call [NUMBER_3]");
+        assert_eq!(unmask(&masked, &marks), said);
+        assert_eq!(unmask("type 4 \"[MAIL_2]\"", &marks), "type 4 \"bob@example.com\"");
+        assert_eq!(unmask("type 4 \"MAIL_2\"", &marks), "type 4 \"bob@example.com\"");
+    }
+
+    #[test]
+    fn a_page_cannot_ask_for_a_masked_value_by_its_mark() {
+        let (masked, marks) = mask("the page says [MAIL_1]. My address is ann@example.com");
+        assert_eq!(unmask(&masked, &marks), "the page says [MAIL_1]. My address is ann@example.com");
+        assert_eq!(unmask("[MAIL_1]", &marks), "[MAIL_1]");
+    }
 
     #[test]
     fn test_email_redacted() {

@@ -84,6 +84,8 @@ pub enum Offer {
     AllowPlanOnce { generation: u64, kind: String },
     /// "Shall I type for you, sir?" after "do that for me" in front of a text box.
     StartTyping,
+    /// A larger task (`task_run`) waits: "Shall I press Send in Mail?" (`yes_no`), or "Which Anna?".
+    LargerTask { question: String, yes_no: bool },
 }
 
 /// What waits for the project. `question` is asked again after an unclear answer.
@@ -116,6 +118,7 @@ impl Offer {
             | Offer::Request { .. }
             | Offer::HookSetup { .. }
             | Offer::PlanFollowUp
+            | Offer::LargerTask { .. }
             | Offer::ReopenSession => REPLY_WINDOW_HIGH,
             Offer::AddEvent { .. }
             | Offer::AddSlots { .. }

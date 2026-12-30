@@ -2245,6 +2245,9 @@ pub struct NexusSettings {
     /// streamed lines, each run as it arrives (ghost_planner).
     #[serde(default)]
     pub ghost_planner: bool,
+    /// A request for several steps on the screen that no command knows is worked off with the thinker (task_run).
+    #[serde(default)]
+    pub larger_tasks: bool,
     /// A request no grammar understood is shown to the cloud model with the list of actions, and its choice is only
     /// written to the log (action_chooser). Off by default; never in privacy mode.
     #[serde(default)]
@@ -2708,6 +2711,7 @@ impl Default for NexusSettings {
             local_pointer_model: String::new(),
             local_pointer_url: String::new(),
             ghost_planner: false,
+            larger_tasks: false,
             action_chooser: false,
             act_while_speaking: false,
             memcore_leave_by: default_memcore(),

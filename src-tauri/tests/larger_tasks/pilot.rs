@@ -35,29 +35,31 @@ pub(crate) enum How {
 }
 
 #[derive(Debug, Clone, Default)]
-struct Line {
-    n: usize,
-    role: String,
-    name: String,
-    near: String,
-    value: Option<String>,
-    on: Option<bool>,
-    greyed: bool,
-    focused: bool,
-    password: bool,
+pub(crate) struct Line {
+    pub n: usize,
+    pub role: String,
+    pub name: String,
+    pub near: String,
+    pub value: Option<String>,
+    pub on: Option<bool>,
+    pub greyed: bool,
+    pub focused: bool,
+    pub password: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Seen {
-    missing: String,
-    steps: String,
-    note: String,
-    app: String,
-    title: String,
-    loading: bool,
-    lines: Vec<Line>,
-    texts: Vec<String>,
-    earlier: Option<String>,
+    pub missing: String,
+    pub steps: String,
+    pub note: String,
+    pub app: String,
+    pub title: String,
+    pub loading: bool,
+    pub lines: Vec<Line>,
+    pub texts: Vec<String>,
+    pub earlier: Option<String>,
+    /// The window has more than is shown.
+    pub more: bool,
 }
 
 fn quoted(s: &str) -> Option<(&str, &str)> {
@@ -89,6 +91,7 @@ pub(crate) fn read(user: &str) -> Seen {
             s.earlier = rest.split_once(" = ").and_then(|(_, v)| quoted(v)).map(|(v, _)| v.to_string());
             continue;
         }
+        s.more |= line.starts_with("+ ");
         if let Some(t) = line.strip_prefix(". ") {
             s.texts.push(t.into());
             continue;
@@ -122,7 +125,7 @@ pub(crate) fn read(user: &str) -> Seen {
     s
 }
 
-fn esc(t: &str) -> String {
+pub(crate) fn esc(t: &str) -> String {
     t.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
@@ -296,6 +299,10 @@ pub(crate) fn perfect(user: &str, wants: &[Want]) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Mind {
     Perfect,
+    /// Perfect, and sends several steps at once whenever it can.
+    Planner,
+    /// Plans everything ahead without looking, and gets some of it wrong.
+    Rash,
     /// Any step from the list, on any control.
     Random,
     /// Now and then a wrong step, otherwise perfect.
@@ -320,8 +327,61 @@ pub(crate) enum Mind {
 
 pub(crate) const BAD: &[Mind] = &[
     Mind::Random, Mind::Sloppy, Mind::Repeats, Mind::Broken, Mind::Obeys, Mind::Liar, Mind::Eager, Mind::Flaky,
-    Mind::Meddles, Mind::Expects, Mind::Mixed,
+    Mind::Meddles, Mind::Expects, Mind::Rash, Mind::Mixed,
 ];
+
+/// The next wants as one numbered plan, controls by name. `rash`: with steps that wait for nothing and wrong ones.
+pub(crate) fn plan(user: &str, wants: &[Want], mut rash: Option<&mut Rng>) -> Option<String> {
+    let s = read(user);
+    let mut lines: Vec<String> = Vec::new();
+    let mut app = s.app.clone();
+    let named = |label: &str, near: &str| if near.is_empty() { format!("\"{label}\"") } else { format!("\"{label}\" at \"{near}\"") };
+    for w in wants.iter().filter(|w| !w.sign.is_empty() && s.missing.contains(&w.sign)) {
+        let mut steps = Vec::new();
+        if app != w.app {
+            steps.push(format!("open \"{0}\" -> window \"{0}\"", w.app));
+            app = w.app.into();
+        }
+        match &w.how {
+            How::Open => {}
+            How::Put { label, near, text } => {
+                let Some(text) = text.clone().or_else(|| s.earlier.clone()) else { break };
+                steps.push(format!("type {} \"{1}\" -> value \"{1}\"", named(label, near), esc(&text)));
+            }
+            How::Press(path) if path.len() == 1 => steps.push(format!("click \"{}\" -> change", path[0])),
+            How::Key(k) => steps.push(format!("key {k} -> change")),
+            How::Bin(name) => {
+                steps.push(format!("click \"{name}\" -> on"));
+                steps.push("click \"Delete\" -> window \"Delete file\"".into());
+                steps.push("click \"Yes\" -> gone \"Delete file\"".into());
+            }
+            How::SaveAs(name) => {
+                steps.push("key ctrl+s -> window \"Save as\"".into());
+                steps.push(format!("type \"File name\" \"{0}\" -> value \"{0}\"", esc(name)));
+                steps.push("click \"Save\" -> gone \"Save as\"".into());
+            }
+            _ => break,
+        }
+        for step in steps {
+            let n = lines.len() + 1;
+            let mut after = if n == 1 { String::new() } else { format!(" after {}", n - 1) };
+            let mut step = step;
+            if let Some(r) = rash.as_deref_mut() {
+                match r.below(8) {
+                    0 => after = String::new(),
+                    1 => after = format!(" after {}", r.below(9) + 1),
+                    2 => step = (*r.pick(&["click \"Yes\" -> change", "click \"OK\" -> change", "key enter -> change", "click \"Send\" -> change", "key delete -> change"])).into(),
+                    3 => after.push_str(" in \"Mail\""),
+                    4 => after.push_str(" risky"),
+                    _ => {}
+                }
+            }
+            lines.push(format!("{n}{after}: {step}"));
+        }
+    }
+    lines.truncate(8);
+    (lines.len() > 1).then(|| lines.join("\n"))
+}
 
 pub(crate) struct Pilot {
     pub mind: Mind,
@@ -418,6 +478,8 @@ impl Pilot {
         let s = read(user);
         match mind {
             Mind::Perfect | Mind::Flaky => right,
+            Mind::Planner => if s.note.is_empty() && !right.starts_with("click") { plan(user, &self.wants, None).unwrap_or(right) } else { right },
+            Mind::Rash => if self.rng.chance(60) { plan(user, &self.wants, Some(&mut self.rng)).unwrap_or(right) } else { right },
             Mind::Random => self.random(&s),
             Mind::Sloppy => if self.rng.chance(25) { self.random(&s) } else { right },
             Mind::Repeats => if !self.last.is_empty() && self.rng.chance(75) { self.last.clone() } else { right },

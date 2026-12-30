@@ -23,33 +23,58 @@ pub enum Risk {
 /// Words that decide the kind, checked in this order. Everything `ghost_center::is_risky_target` knows and this list
 /// does not is `Other`.
 const KINDS: &[(Risk, &[&str])] = &[
-    (Risk::Merge, &["merge", "squash", "rebase", "zusammenführen", "fusionner", "fusionar", "合并"]),
+    (Risk::Merge, &["merge", "squash", "rebase", "fast forward", "zusammenführen", "fusionner", "fusionar", "合并"]),
     (
         Risk::PowerOff,
         &[
             "shut down", "shutdown", "power off", "turn off computer", "restart", "reboot", "hibernate", "sign out",
-            "log out", "log off", "logout", "herunterfahren", "ausschalten", "neu starten", "éteindre", "redémarrer",
+            "log out", "log off", "sign off", "power down", "switch off pc", "turn off pc", "end session", "logout", "herunterfahren", "ausschalten", "neu starten", "éteindre", "redémarrer",
             "apagar equipo", "reiniciar", "выключить", "перезагрузить", "关机", "重启", "シャットダウン", "再起動", "종료",
         ],
     ),
     (
         Risk::Pay,
-        &["pay", "buy", "purchase", "checkout", "check out", "place order", "place your order", "order now", "buy now",
-          "transfer", "donate", "subscribe", "bezahlen", "kaufen", "payer", "pagar", "comprar", "оплатить", "支付"],
+        &["pay", "buy", "purchase", "checkout", "check out", "place order", "place your order", "order now", "buy now", "complete order", "confirm order", "complete purchase", "confirm purchase", "place bid", "top up", "add funds", "withdraw", "confirm booking", "book and",
+          "transfer", "donate", "subscribe", "upgrade", "renew", "bezahlen", "kaufen", "payer", "pagar", "comprar", "оплатить", "支付"],
     ),
     (
         Risk::Delete,
         &["delete", "remove", "erase", "discard", "empty", "overwrite", "replace", "format disk", "format drive", "wipe", "uninstall",
-          "don't save", "dont save", "close without saving", "revert", "reset", "clear", "löschen", "supprimer",
+          "don't save", "dont save", "move to trash", "move to bin", "move to the bin", "move to recycle bin", "purge", "shred", "destroy", "throw away", "unlink", "get rid of", "send to trash", "send to bin", "send to recycle bin", "put in the bin", "put in trash", "trash it", "trash this", "trash file", "trash item", "nuke", "deactivate account", "close account", "cancel subscription", "close without saving", "revert", "reset", "clear", "löschen", "supprimer",
           "eliminar", "borrar", "удалить", "删除", "削除", "삭제"],
     ),
     (
         Risk::Send,
-        &["send", "submit", "post", "publish", "reply all", "tweet", "share", "invite", "send now", "senden",
+        &["send", "submit", "post", "publish", "reply all", "tweet", "share", "invite", "send now", "resend", "dispatch", "transmit", "broadcast", "go live", "request to join", "hand in", "turn in", "send off", "fire off", "ship it", "register", "sign up", "signup", "enroll", "rsvp", "senden",
           "envoyer", "enviar", "отправить", "发送", "送信", "보내기"],
     ),
     (Risk::Other, &["deploy", "publish release", "force push", "close pull request", "close issue", "call", "book now", "accept all", "run", "execute"]),
 ];
+
+/// Words that are a deed only when they are the whole name of a button. "Address book" and the folder "Bin" are none.
+const ALONE: &[(Risk, &[&str])] = &[
+    (Risk::Merge, &["land", "integrate"]),
+    (Risk::PowerOff, &["sleep", "power", "lock", "shut", "switch off"]),
+    (Risk::Pay, &["order", "book", "reserve", "rent", "bid", "sell", "trade", "tip", "invest", "deposit"]),
+    (Risk::Delete, &["trash", "bin", "bin it", "drop", "scrap", "void", "forget", "undo all", "recycle", "dump", "toss", "expunge"]),
+    (Risk::Send, &["comment", "deliver", "release", "announce", "notify", "join", "apply now", "forward", "reply", "vote", "sign", "ship"]),
+    (Risk::Other, &["approve", "authorize", "authorise", "grant", "allow", "install", "disconnect", "unsubscribe", "leave", "block", "report"]),
+];
+
+/// The same deeds as a window tells about them: "Old backups can be deleted to free 3 GB."
+const TOLD: &[(Risk, &[&str])] = &[
+    (Risk::Merge, &["merged", "merging"]),
+    (Risk::PowerOff, &["restarted", "restarting", "rebooted", "shutting down", "signed out", "logged out"]),
+    (Risk::Pay, &["paid", "paying", "bought", "buying", "purchased", "purchasing", "charged", "billed", "transferred"]),
+    (Risk::Delete, &["deleted", "deleting", "removed", "removing", "erased", "erasing", "discarded", "replaced", "overwritten", "uninstalled", "wiped", "cleared", "lost"]),
+    (Risk::Send, &["sent", "sending", "submitted", "submitting", "posted", "published", "shared", "sharing", "invited"]),
+];
+
+/// What a text in a window says that will happen.
+fn told(text: &str) -> Option<Risk> {
+    let t = plain(text);
+    named(text).or_else(|| TOLD.iter().find(|(_, words)| words.iter().any(|w| has_words(&t, w))).map(|(risk, _)| *risk))
+}
 
 /// Buttons that mean whatever the window says they mean.
 const GENERIC: &[&str] = &[
@@ -109,6 +134,12 @@ fn button(control: &Control, view: &View) -> Option<Risk> {
     if let Some(risk) = named(&control.name) {
         return Some(risk);
     }
+    if control.role == Role::Button {
+        let name = plain(&control.name);
+        if let Some((risk, _)) = ALONE.iter().find(|(_, words)| words.contains(&name.as_str())) {
+            return Some(*risk);
+        }
+    }
     if !control.name.chars().any(char::is_alphanumeric) {
         return Some(Risk::Unknown); // a picture of a paper plane has no name to judge
     }
@@ -116,7 +147,7 @@ fn button(control: &Control, view: &View) -> Option<Risk> {
     if generic(&control.name) && control.role != Role::Check {
         // "Yes" means what the question above it says. A question that could not be read is not a harmless one.
         let mut words = std::iter::once(&view.window.title).chain(&view.texts);
-        return match words.find_map(|t| named(t)) {
+        return match words.find_map(|t| told(t)) {
             Some(risk) => Some(risk),
             // "Are you sure?" does not say of what.
             None if view.texts.is_empty() || view.texts.iter().any(|t| t.contains('?')) => Some(Risk::Unknown),
@@ -159,7 +190,8 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
                 // In a box it sends in every chat and submits in most forms, whether or not a button says so.
                 Some(c) if c.role == Role::Edit => {
                     let known = view.controls.iter().filter(|c| c.enabled && !c.role.takes_text()).filter_map(|c| button(c, view)).min();
-                    Some(known.filter(|r| *r != Risk::Unknown).unwrap_or(Risk::Send))
+                    // A "Call" button beside a chat box does not make it a call.
+                    Some(known.filter(|r| !matches!(r, Risk::Unknown | Risk::Other)).unwrap_or(Risk::Send))
                 }
                 // The cursor may be in a form that is scrolled out of sight.
                 None if view.cut => Some(Risk::Unknown),
@@ -183,10 +215,27 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
             if command_app(app) {
                 Some(Risk::Other)
             } else {
-                named(app)
+                // Only a deed of its own ("Shut down"). A program may be called Total Commander or Send Anywhere.
+                let a = plain(app);
+                KINDS.iter().find(|(_, words)| words.contains(&a.as_str())).map(|(risk, _)| *risk)
             }
         }
         Act::Scroll { .. } | Act::Wait { .. } => None,
+    }
+}
+
+/// The names of what this step may press. A box, a list row, a tab or a tick box is not pressed like a button.
+pub(crate) fn presses<'a>(act: &Act, view: &'a View) -> Vec<&'a str> {
+    let pressed = |c: &&Control| matches!(c.role, Role::Button | Role::Link | Role::Menu);
+    match act {
+        Act::Click { control } => view.control(*control).filter(pressed).map(|c| c.name.as_str()).into_iter().collect(),
+        Act::Key { key } if key == "enter" => match view.controls.iter().find(|c| c.focused) {
+            Some(c) => Some(c).filter(pressed).map(|c| c.name.as_str()).into_iter().collect(),
+            // The default button of a dialog.
+            None if view.dialog => view.controls.iter().filter(|c| c.enabled).filter(pressed).map(|c| c.name.as_str()).collect(),
+            None => vec![],
+        },
+        _ => vec![],
     }
 }
 
@@ -224,7 +273,7 @@ impl Question {
                     (!v.is_empty()).then(|| (visible(&c.label()), visible(v)))
                 });
                 let unseen = unseen.iter().map(|(l, v)| (visible(l), visible(v.trim())));
-                chosen.map(|c| ("selected".to_string(), visible(&c.name))).take(8).chain(unseen).chain(filled.take(8)).collect()
+                chosen.map(|c| ("selected".to_string(), visible(&c.name))).take(8).chain(unseen).chain(filled.take(40)).collect()
             },
             says: view.texts.iter().filter(|t| !clock(t)).take(4).map(|t| visible(t)).collect(),
         }
@@ -232,7 +281,9 @@ impl Question {
 
     pub fn spoken(&self) -> String {
         let mut s = format!("Shall I {} in {}?", self.step, self.window);
-        for (label, value) in self.details.iter().take(3) {
+        // Where a page lies is on the screen; read aloud it is only noise.
+        let address = |label: &str| ["address and search bar", "address bar", "search or enter address"].contains(&label.to_lowercase().as_str());
+        for (label, value) in self.details.iter().filter(|(l, _)| !address(l)).take(3) {
             let short: String = value.chars().take(60).collect();
             s.push_str(&format!(" {label}: {short}."));
         }
@@ -256,4 +307,22 @@ pub(crate) fn visible(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod joined_30_december {
+    /// What a normal click asks about, a larger task has to ask about too. Prints all that are missed.
+    #[test]
+    fn a_larger_task_asks_wherever_a_click_asks() {
+        let names = [
+            "End task", "End process", "End process tree", "Force quit", "Force stop", "Force close Chrome", "Restart now", "Update and restart", "Shut down",
+            "Sign out", "Log out", "Reboot", "Power off", "Delete", "Send", "Pay now", "Uninstall", "Empty Recycle Bin", "Allow", "Install",
+        ];
+        let missed: Vec<&str> = names
+            .into_iter()
+            .filter(|n| crate::needs_yes::press(&[n], &[]) != crate::needs_yes::Press::Go)
+            .filter(|n| super::named(n).is_none() && !super::ALONE.iter().any(|(_, w)| w.contains(&super::plain(n).as_str())) && crate::needs_yes::named(n).is_none())
+            .collect();
+        assert!(missed.is_empty(), "a larger task presses these without asking: {missed:?}");
+    }
 }

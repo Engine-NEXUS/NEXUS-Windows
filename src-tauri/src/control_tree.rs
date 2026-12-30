@@ -5,7 +5,7 @@
 //! so it is tested with trees read from real programs (`scripts/clicking-harness`).
 //!
 //! Translated from Benson (`kenveroworks/benson` at `164366f`, `windows/src/Benson.Core/Accessibility/ControlTree.cs`,
-//! `LabelBeside.cs`; MIT, Copyright (c) 2026 Keneru; see THIRD_PARTY_NOTICES.md): what is left out, that an open menu
+//! `LabelBeside.cs`; MIT, Copyright (c) 2026 Kenvero; see THIRD_PARTY_NOTICES.md): what is left out, that an open menu
 //! covers what is under it and a dialog what is behind it, that a control told twice is one, and that a field without a
 //! name is called by the words beside it. Changed by NEXUS: controls out of view stay in the list, marked, so NEXUS can
 //! scroll to them; rows and headings are kept as "what it stands in"; colours.

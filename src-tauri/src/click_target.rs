@@ -7,7 +7,7 @@
 //!
 //! The ladder of names (the very name, one that begins with it, one that has it inside) and "nearest to what was named,
 //! the same row first" are translated from Benson (`kenveroworks/benson` at `164366f`,
-//! `windows/src/Benson.Core/Brain/TargetResolver.cs`, MIT, Copyright (c) 2026 Keneru; see THIRD_PARTY_NOTICES.md). The
+//! `windows/src/Benson.Core/Brain/TargetResolver.cs`, MIT, Copyright (c) 2026 Kenvero; see THIRD_PARTY_NOTICES.md). The
 //! grammar, places, counting, colours and "that one" are NEXUS's own.
 
 use once_cell::sync::Lazy;
