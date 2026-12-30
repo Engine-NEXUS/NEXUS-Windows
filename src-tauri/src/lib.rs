@@ -180,6 +180,8 @@ mod agent_watch;
 // The OWW engine uses the existing embedding_model.onnx for speaker embeddings.
 mod meeting_detect;
 mod mic_permissions;
+#[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake")))]
+mod mic_probe;
 mod mpris;
 pub(crate) mod media_player;
 mod architect;

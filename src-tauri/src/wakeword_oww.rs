@@ -1568,16 +1568,15 @@ pub(crate) mod engine {
                 super::LAST_NONSILENT_FOR_RECOVERY.store(n, Ordering::Relaxed);
                 super::HEARD_REAL_AUDIO.store(true, Ordering::Relaxed);
             }
-            // Bit-exact-zero streak: quiet rooms produce nonzero floor noise,
-            // so exact 0.0 means driver-level silence (dropout/mute), not quiet.
-            // This is the Meet-parity discriminator (content vs terminal).
+            // Digital silence: a dead or muted driver, or the noise filter of Windows while nobody speaks near the laptop.
+            // The recovery thread finds out which (mic_probe.rs).
             if !super::is_digital_silence(rms) {
                 super::MIC_SOUND_CBS.fetch_add(1, Ordering::Relaxed);
             }
             if super::is_digital_silence(rms) {
-                super::EXACT_ZERO_CBS.fetch_add(1, Ordering::Relaxed);
+                let _ = super::ZEROS_SINCE_MS.compare_exchange(0, super::monotonic_ms(), Ordering::Relaxed, Ordering::Relaxed);
             } else {
-                super::EXACT_ZERO_CBS.store(0, Ordering::Relaxed);
+                super::ZEROS_SINCE_MS.store(0, Ordering::Relaxed);
             }
 
         // Mic heartbeat (INFO, ~every 2s): proves the mic is alive even when
@@ -1600,21 +1599,12 @@ pub(crate) mod engine {
             let total = SAMPLE_COUNT.load(Ordering::Relaxed);
             let last_nonsilent = LAST_NONSILENT_CB.load(Ordering::Relaxed);
             let max_rms = MAX_RMS_SEEN.load(Ordering::Relaxed) as f32 / 1e6;
-            let silence_secs = (n - last_nonsilent) as f64 * 0.03; // approx seconds of silence
+            let silence_secs = (n - last_nonsilent) as f64 * 0.01; // about 100 callbacks a second
             tracing::debug!(
                 "audio: {} callbacks, ~{:.1}s processed, RMS={:.6}, max_RMS_seen={:.6}, silent_for~{:.0}s",
                 n, total as f64 / 16000.0, rms, max_rms, silence_secs
             );
 
-            // Warn if mic has been silent for more than 60 seconds
-            if n - last_nonsilent > 2000 && n > 2000 {
-                tracing::warn!(
-                    "audio: mic has been silent for ~{:.0}s (callbacks {}-{}, max RMS ever seen: {:.6}). \
-                     Intel SST driver may need a restart. Try: 1) Unmute mic in Windows settings, \
-                     2) Disable 'Audio Enhancements' in mic properties, 3) Restart the app.",
-                    silence_secs, last_nonsilent, n, max_rms
-                );
-            }
         }
 
         // 1. Downmix to mono f32 (active stereo pair on quad arrays)
@@ -2993,9 +2983,6 @@ const STREAM_SUSPECT_ZERO_SECS: u64 = 10;
 /// Minimum gap between precautionary restarts (backoff floor).
 #[allow(dead_code)]
 const STREAM_RESTART_FLOOR_SECS: u64 = 60;
-/// Callback-rate assumption shared with the existing monitor math.
-#[allow(dead_code)]
-const STREAM_CBK_PER_SEC: u64 = 33;
 
 /// Stream health: Meet's three states (live-muted / muted-by-OS / ended).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3073,11 +3060,9 @@ pub fn is_digital_silence(rms: f32) -> bool {
     rms < 1.0e-6
 }
 
-/// Consecutive bit-exact-zero callbacks (rms == 0.0f32 exactly).
-/// Quiet rooms produce nonzero floor noise; only a dead/stuck driver (or a
-/// muted-at-OS-level mic) emits exact zeros. Updated on the audio path.
+/// When the present run of digital silence began (`monotonic_ms`), 0 while there is sound. Updated on the audio path.
 #[cfg(not(feature = "mock-wake"))]
-static EXACT_ZERO_CBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ZEROS_SINCE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// True once any callback carried sound above the wake gate (0.002) this run. A locked-out driver can send values like\n/// 1e-5 forever, which is not digital silence but is not sound either.
 #[cfg(not(feature = "mock-wake"))]
 static HEARD_REAL_AUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -4815,16 +4800,16 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     #[cfg(not(feature = "mock-wake"))]
     {
         tracing::info!("silence-recovery: spawning monitor thread");
+        let app_for_mic = app.clone();
         std::thread::Builder::new()
             .name("silence-recovery".into())
             .spawn(move || {
                 use std::sync::atomic::Ordering;
                 #[allow(unused_imports)]
                 use cpal::traits::{DeviceTrait, HostTrait};
-                #[cfg(target_os = "windows")]
-                use std::os::windows::process::CommandExt;
                 tracing::info!("silence-recovery: thread started, monitoring for mic silence");
                 let mut consecutive_silent_restarts: u64 = 0;
+                let mut zeros = crate::mic_probe::Watch::default();
                 loop {
                     // Base poll interval is 5s, but apply exponential backoff
                     // after consecutive silent restarts. The Intel SST driver
@@ -4870,12 +4855,12 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     // persisting with prior audio this session (driver stuck).
                     let callbacks_stalled = now_cb.saturating_sub(last_cb) == 0;
                     let silence_duration = now_cb.saturating_sub(last_non_silent);
-                    // ~33 callbacks/sec → poll_secs * 33 callbacks
-                    let long_silence = silence_duration > (poll_secs * 33);
-                    let exact_zero_cbs =
-                        EXACT_ZERO_CBS.load(Ordering::Relaxed);
+                    let zeros_since = ZEROS_SINCE_MS.load(Ordering::Relaxed);
                     let exact_zero_secs =
-                        exact_zero_cbs / STREAM_CBK_PER_SEC;
+                        if zeros_since == 0 { 0 } else { monotonic_ms().saturating_sub(zeros_since) / 1000 };
+                    if zeros_since == 0 {
+                        zeros.sound_is_back();
+                    }
                     // Prior audio = any above-gate callback ever observed
                     // (file-root index; nonzero means the mic worked before).
                     // Distinguishes dropout from never-working/muted-at-OS,
@@ -4912,11 +4897,37 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             exact_zero_secs
                         );
                     }
-                    let should_restart = matches!(
+                    let mut should_restart = matches!(
                         health,
                         StreamHealth::Dead
                     ) || early_start
                         || (callbacks_stalled && device_present);
+
+                    // Zeros alone prove nothing: the noise filter of Windows gives them in any quiet room. Listen
+                    // without that filter first, and tell the owner when the microphone really is muted or dead.
+                    let only_zeros = !stream_error && device_present && !early_start && !callbacks_stalled;
+                    if should_restart && only_zeros {
+                        should_restart = false;
+                        let now = monotonic_ms();
+                        if zeros.due(now) {
+                            let heard = crate::mic_probe::look();
+                            // The half second is long enough for a sound or a command to have started.
+                            if ZEROS_SINCE_MS.load(Ordering::Relaxed) == 0 || STT_CAPTURING.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            let (step, tell) = zeros.decide(heard, now);
+                            tracing::info!("silence-recovery: zeros for {exact_zero_secs}s, without the filter: {heard:?} -> {step:?}");
+                            should_restart = step == crate::mic_probe::Step::Restart;
+                            if let Some(tell) = tell {
+                                crate::proactive_policy::submit(
+                                    &app_for_mic,
+                                    format!("microphone_{now}"),
+                                    tell.line().to_string(),
+                                    crate::google::types::AlertUrgency::High,
+                                );
+                            }
+                        }
+                    }
 
                     if health == StreamHealth::Suspect {
                         tracing::debug!(
@@ -4935,6 +4946,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         let hard_evidence = stream_error || !device_present;
                         if !hard_evidence
                             && !early_start
+                            && !only_zeros // these have their own growing gaps (mic_probe::Watch)
                             && now_ms.saturating_sub(last_rs)
                                 < STREAM_RESTART_FLOOR_SECS * 1000
                         {
@@ -4945,7 +4957,9 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         } else {
                             LAST_RESTART_MS.store(now_ms, Ordering::Relaxed);
                             // The new stream has to earn its own run of silence.
-                            EXACT_ZERO_CBS.store(0, Ordering::Relaxed);
+                            if !only_zeros {
+                                ZEROS_SINCE_MS.store(0, Ordering::Relaxed);
+                            }
                             // ...proceed to restart below...
                         let restart_n = RECOVERY_RESTART_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
                         consecutive_silent_restarts = consecutive_silent_restarts.saturating_add(1);
@@ -4953,39 +4967,6 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             "silence-recovery #{}: restarting audio stream (stalled={}, silence_callbacks={}, total_callbacks={})",
                             restart_n, callbacks_stalled, silence_duration, now_cb
                         );
-
-                        // Every 12 restarts (~60s of continuous silence),
-                        // try to restart the Windows Audio service. This can
-                        // fix the Intel SST driver when simple stream restarts
-                        // don't help. Requires admin privileges — if we don't
-                        // have them, the command silently fails.
-                        if restart_n % 12 == 0 {
-                            tracing::warn!(
-                                "silence-recovery #{}: 12 restarts failed — attempting Windows Audio service restart",
-                                restart_n
-                            );
-                            #[cfg(target_os = "windows")]
-                            {
-                                let _ = std::process::Command::new("net")
-                                    .args(["stop", "Audiosrv"])
-                                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                                    .stdout(std::process::Stdio::null())
-                                    .stderr(std::process::Stdio::null())
-                                    .status();
-                                std::thread::sleep(std::time::Duration::from_secs(2));
-                                let _ = std::process::Command::new("net")
-                                    .args(["start", "Audiosrv"])
-                                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                                    .stdout(std::process::Stdio::null())
-                                    .stderr(std::process::Stdio::null())
-                                    .status();
-                                std::thread::sleep(std::time::Duration::from_secs(3));
-                                tracing::info!(
-                                    "silence-recovery #{}: Windows Audio service restart attempted",
-                                    restart_n
-                                );
-                            }
-                        }
 
                         // Drop the old stream
                         {
@@ -5048,7 +5029,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     }
 
                     // If audio is flowing and non-silent, reset the backoff
-                    if !callbacks_stalled && !long_silence && consecutive_silent_restarts > 0 {
+                    if !callbacks_stalled && zeros_since == 0 && consecutive_silent_restarts > 0 {
                         tracing::info!(
                             "silence-recovery: audio recovered after {} restart(s) — resetting backoff",
                             consecutive_silent_restarts
