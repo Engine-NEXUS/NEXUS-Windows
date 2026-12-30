@@ -8,6 +8,8 @@
 //! [`Watch`] is the decision (pure, tested); [`look`] is the half second.
 
 /// What the unfiltered path says.
+// Only the Windows `look` can hear or see a muted microphone; elsewhere it always answers `Unknown`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Heard {
     /// The room can be heard: the microphone works.
@@ -109,6 +111,7 @@ impl Watch {
 }
 
 /// Quieter than any room without a filter (measured idle: 5e-5 to 1e-3), louder than the dither of a dead driver.
+#[cfg(target_os = "windows")]
 const ROOM_RMS: f32 = 1.0e-5;
 
 #[cfg(not(target_os = "windows"))]

@@ -1,5 +1,7 @@
 # Four-star programme
 
+> **Old scale (November 2026), not the stars that count.** It gave points for code and tests, so a "4" here is no proof of a live run. The valid stars are in [feature-ratings.md](feature-ratings.md), reviewed in [change 315](../changes/315-stars-only-with-proof.md).
+
 Owner goal (2026-11-18): every in-scope feature above 4 stars (raw score above 80%) before a new feature is planned. One feature at a time, lowest score first: fix the flow, test it, prove it live, then update the scorecard from evidence and move on.
 
 Source: `docs/testing/scorecard-data.json` (weights B 0.20, T 0.20, L 0.30, S 0.15, I 0.15). Stars = raw / 20. Starting point: 8 of 68 above 4 stars.

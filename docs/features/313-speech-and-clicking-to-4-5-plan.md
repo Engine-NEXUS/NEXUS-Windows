@@ -1,13 +1,13 @@
 # 313: Plan: speech to text and clicking to 4.5 stars
 
-Written 2026-12-30. **A plan: nothing in it is built.** It goes on from plan [311](311-benson-setup-routine-and-agents-plan.md).
+Written 2026-12-30. **A plan: only step S1 is built** ([change 314](../changes/314-silence-is-not-a-broken-microphone.md)), and it has not run in the app yet. It goes on from plan [311](311-benson-setup-routine-and-agents-plan.md).
 
 | Area | 16 Dec | Daily NEXUS | New code | Benson | Skydive | Goal |
 |---|---:|---:|---:|---:|---:|---:|
-| Speech to text | 2.5 | 3.5 | 3.5 | 4 | 4.5 | 4.5 |
+| Speech to text | 2.5 | 3 | 3 | 4 | 4.5 | 4.5 |
 | Windows and clicking | 2.5 | 3.5 | 3.5 | 4 | 4.5 | 4.5 |
 
-The stars of Benson and Skydive are estimates from their code and their documents; nobody measured them.
+The stars of Benson and Skydive are estimates from their code and their documents; nobody measured them. Speech was at 3.5 until the review of the proof ([change 315](../changes/315-stars-only-with-proof.md)).
 
 **Short answer.** Clicking is close: it needs a live run and three repairs. Speech is far: the best engine that fits understands about
 78 of 100 commands (an estimate), the goal is 97. No single engine closes that. It takes names from the screen, a second ear for unclear
@@ -28,25 +28,42 @@ speech, and a short question when it is still unclear. 4.5 cannot be promised fo
 | | Found | Proof |
 |---|---|---|
 | 1 | **The Groq key is refused** (error 401). NEXUS hears only with the engine on the laptop, which gets 11.0 % of the words of Indian speakers wrong | log of 28 to 30 December; note of change 306 |
-| 2 | **The microphone was restarted 275 times in three days.** The rule wants 60 seconds of pure silence, but it counts 33 pieces of sound a second and about 100 arrive, so it acts after 20. Every twelfth time it also tries to restart the sound service of Windows, which would cut the sound of every program | log; `wakeword_oww.rs`, `STREAM_CBK_PER_SEC` |
-| 3 | A microphone that really gives nothing is only written to the log. The owner is not told | the same place |
+| 2 | **The microphone was restarted 294 times in three days, and it was never dead.** The noise and echo filter of Windows gives pure silence while nobody speaks near the laptop, and NEXUS took that for a broken driver. Its clock was wrong too: it acted after about 20 seconds instead of 60. Repaired in the code | change 314 |
+| 3 | A microphone that really gives nothing was only written to the log. Repaired in the code: the owner is told once | change 314 |
 | 4 | Names are lost: 8 to 12 of 100 commands do the right thing with a wrong name, song or number | change 306 |
 | 5 | An unclear sentence from Groq is thrown away, and the engine on the laptop never says that it is unsure. There is no second opinion and no question | `stt.rs`, `stt_server.py` |
 
-Row 2 is not the reason for most missed calls: pure silence was only 20 of 2,001 readings. Why it comes at all is not known.
+Row 2 is not the reason for most missed calls: pure silence was only 20 of 2,001 readings. **Open question: does the same filter also swallow the owner's voice?** Test V below answers it.
 
 ## Steps for speech
 
 | Step | What | Taken from | Memory | Counts when |
 |---|---|---|---|---|
 | S0 | **New Groq key.** The owner makes it and enters it in the Command Hub | | 0 | the log shows no 401 |
-| S1 | Microphone: right clock, no restart of the Windows sound service, and a plain sentence on the screen when nothing arrives ("I get no sound from the microphone. Is its key switched off?") | own | 0 | one day with at most 5 restarts |
+| S1 | **Built, change 314.** Microphone: after 60 s of pure silence NEXUS listens for half a second without the filter. Room heard: no restart. Muted or dead: the owner is told once. Still to do: run it in the test copy, also with a muted and an unplugged microphone | own | 0 | one normal day with at most 5 restarts |
 | S2 | Join session 306 when it has finished. Its code fits onto this branch; only the licence table collides (tried on 30 December) | branch `claude/306-speech-to-text` | 0 | all tests |
 | S3 | Parakeet Ultra: 5.7 % instead of 11.0 % of the words of Indian speakers wrong. Run it inside NEXUS instead of in Python | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4, Apache-2.0, has an official Rust package; the way of using it from Benson's `SherpaParakeetStt.cs` (quiet speech made louder, silence at the end) | to be measured; without Python probably less than today's 372 MB | 100 sentences on the laptop, old and new engine side by side |
 | S4 | **One place for names.** NEXUS already compares by sound, but separately for programs, buttons, songs and projects (`sound_match.rs`); contacts come with 306. New: all of them at once, also open windows, with a rule which kind wins. One clear winner is taken, two are asked | Benson `NameMatcher.cs` and its tests | none | names right: 95 of 100 |
 | S5 | **Second ear:** clear sentences stay on the laptop. Only an unclear one also goes to Groq, and never in privacy mode. Still unclear: "Did you mean ...?" | the idea of Benson's Hybrid mode | none | 97 of 100, at most 5 questions |
 | S6 | A sentence that goes on after a pause belongs to the command: heard again as one, as long as nothing was done yet | Benson `CommandJoining.cs` | none | 20 sentences with a pause of 1 s |
 | S7 | Talking over NEXUS: its own voice is taken out of the microphone, "stop" works at once | Benson `Audio/TalkOver/` (nine files, no model) | small | 19 of 20 "stop", no stop by its own voice |
+
+### Test V: does the Windows filter swallow the owner's voice?
+
+Only the owner can answer it: sounds played by the laptop are removed by the echo filter on purpose. About 15 minutes.
+
+1. A small recorder opens the microphone twice at the same moment: the normal path, and the path without the filter.
+2. The owner says "Nexus" 20 times and 20 everyday commands: half at the desk, half from about 2 m, some of them quietly.
+3. Both recordings of each sentence go through the same wake word model and the same speech engine. The recordings stay on the laptop.
+4. Counted for each path: calls noticed, words wrong, commands understood, and how often the beginning of a word is missing.
+
+| Result | What follows |
+|---|---|
+| Equal, at most 1 call and 1 command apart | the filter stays, look for missed calls elsewhere |
+| Without the filter at least 3 calls or 3 commands better | use that path, with a filter for low rumble (98 % of its energy is under 300 Hz) and new loudness limits, then repeat the test |
+| In between | 20 more of each before deciding |
+
+This test comes before S3: a better engine cannot hear what the filter has removed.
 
 **If 97 is not reached after S5:** train Parakeet further on Indian English, on a rented machine with a graphics card. Allowed by
 the licences of the model (CC BY 4.0) and of Common Voice (CC0), not with SLURP. It costs money, so the owner decides then.
@@ -87,7 +104,7 @@ What stays impossible: pressing in programs that run as administrator.
 
 ## Order
 
-1. **S0** (the owner, some minutes) and **S1**.
+1. **S0** (the owner, some minutes), the live run of **S1**, and **test V**.
 2. **C1**, together with the live run of plan 311. One test copy, one sitting.
 3. **S2, S3**, when 306 has finished. The model is a download of 410 MB, which the owner starts.
 4. **S4 with C3**: one part, helps both.
@@ -99,7 +116,7 @@ After each step: all tests, the memory before and after, a live run in the test 
 
 | After | Speech | Clicking |
 |---|---:|---:|
-| 1 to 2 | 3.5 | 4 |
+| 1 to 2 | 3 to 3.5 | 4 |
 | 3 | 4 | 4 |
 | 4 to 5 | 4 to 4.5 | 4 |
 | 6 | the same | 4.5 |

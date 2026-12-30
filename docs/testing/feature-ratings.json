@@ -90,7 +90,7 @@
    "stars": 3.5,
    "evidence": "used",
    "tests": 11,
-   "note": "Copilot button: 19 wakes, cancel and hold-to-type work. Ctrl+Space was not pressed in these logs.",
+   "note": "12 November: 11 of 11 presses of Ctrl+Space right (sent by a script). 6 December: 19 wakes with the Copilot button.",
    "lastTested": "2026-12-06",
    "history": [
     {
@@ -100,17 +100,25 @@
      "evidence": "used",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "Copilot button: 19 wakes, cancel and hold-to-type work. Ctrl+Space was not pressed in these logs."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 3.5,
+     "to": 3.5,
+     "evidence": "used",
+     "what": "Review of the proof (change 315), no new run: stays, with the missing proof added.",
+     "saw": "12 November: 11 of 11 presses of Ctrl+Space right (sent by a script). 6 December: 19 wakes with the Copilot button."
     }
    ]
   },
   {
    "feature": "Cloud STT (Groq Whisper turbo) + hallucination filter",
    "area": "Voice front end",
-   "stars": 4,
+   "stars": 3,
    "evidence": "live",
    "tests": 68,
-   "note": "Groq took 266 to 299 ms per command; 1 of 2 'open notepad' attempts was misheard (Open Note platforming).",
-   "lastTested": "2026-12-06",
+   "note": "Worked in the test copy on 20 December (12 of 12 sentences of one long recording). In the 6 December voice test 1 of 2 commands was misheard, and one-word accuracy was 5 of 7. A new key and 20 real commands are needed.",
+   "lastTested": "2026-12-20",
    "history": [
     {
      "date": "2026-12-06",
@@ -127,16 +135,24 @@
      "evidence": "live",
      "what": "Voice test: command speech on your daily copy.",
      "saw": "Groq took 266 to 299 ms per command; 1 of 2 'open notepad' attempts was misheard (Open Note platforming)."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 3,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. Groq has refused the saved key since 26 December, so this does not work on the laptop today.",
+     "saw": "Worked in the test copy on 20 December (12 of 12 sentences of one long recording). In the 6 December voice test 1 of 2 commands was misheard, and one-word accuracy was 5 of 7. A new key and 20 real commands are needed."
     }
    ]
   },
   {
    "feature": "Local STT fallback (Moonshine)",
    "area": "Voice front end",
-   "stars": 3.5,
+   "stars": 3,
    "evidence": "live",
    "tests": 9,
-   "note": "7 spoken commands, computer voice",
+   "note": "Computer voice: 7 of 7 commands, words known after 0.41 to 0.62 s. Real recordings, mostly with a far microphone: 48.9 percent of 407 commands understood (change 306). Owner, 29 recordings on 4 December with the small model: 28.7 percent of the words wrong. The owner has not been counted in the running app.",
    "lastTested": "2026-12-28",
    "history": [
     {
@@ -186,6 +202,14 @@
      "evidence": "live",
      "what": "Repeated: words known 0.41 to 0.62 s after speech (0.6 to 1.3 s the day before)",
      "saw": "7 spoken commands, computer voice"
+    },
+    {
+     "date": "2026-12-30",
+     "from": 3.5,
+     "to": 3,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. The live runs used a clear computer voice.",
+     "saw": "Computer voice: 7 of 7 commands, words known after 0.41 to 0.62 s. Real recordings, mostly with a far microphone: 48.9 percent of 407 commands understood (change 306). Owner, 29 recordings on 4 December with the small model: 28.7 percent of the words wrong. The owner has not been counted in the running app."
     }
    ]
   },
@@ -287,7 +311,7 @@
    "stars": 4,
    "evidence": "live",
    "tests": 54,
-   "note": "First sound 156 to 631 ms (about 240 ms typical) for 37, 68 and 111 characters. A second benchmark that opened fresh connections was refused with HTTP 429.",
+   "note": "11 of 11 replies on 12 November and every line in the logs of 6 December used the online voice; first sound about 240 ms. Speaker opening early (change 267) was never measured.",
    "lastTested": "2026-12-06",
    "history": [
     {
@@ -305,6 +329,14 @@
      "evidence": "live",
      "what": "Measured the real online voice over the network.",
      "saw": "First sound 156 to 631 ms (about 240 ms typical) for 37, 68 and 111 characters. A second benchmark that opened fresh connections was refused with HTTP 429."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 4,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: stays. The proof is real use, and the Edge connection code is the same.",
+     "saw": "11 of 11 replies on 12 November and every line in the logs of 6 December used the online voice; first sound about 240 ms. Speaker opening early (change 267) was never measured."
     }
    ]
   },
@@ -627,11 +659,11 @@
   {
    "feature": "Ghost mode (voice drives the PC)",
    "area": "Desktop control",
-   "stars": 3.5,
+   "stars": 3,
    "evidence": "live",
    "tests": 41,
-   "note": "test copy with a stand-in for the front window: replay of opening an app; clicks and shortcuts in a replay not tested",
-   "lastTested": "2026-12-27",
+   "note": "Switching on and off works, and one opened program was replayed. 10 of 10 clicks were made by a test program, not by NEXUS. Planning needs a key that works.",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -648,6 +680,14 @@
      "evidence": "live",
      "what": "Steps that worked are remembered and run again without a model; queued requests no longer nest (change 294)",
      "saw": "test copy with a stand-in for the front window: replay of opening an app; clicks and shortcuts in a replay not tested"
+    },
+    {
+     "date": "2026-12-30",
+     "from": 3.5,
+     "to": 3,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. A click in Ghost mode was never seen in the app.",
+     "saw": "Switching on and off works, and one opened program was replayed. 10 of 10 clicks were made by a test program, not by NEXUS. Planning needs a key that works."
     }
    ]
   },
@@ -743,10 +783,10 @@
   {
    "feature": "Action Kernel (voice file control, quarantine delete, undo)",
    "area": "Desktop control",
-   "stars": 4,
+   "stars": 3.5,
    "evidence": "live",
    "tests": 5,
-   "note": "26 of 26 right: asked, no pressed nothing, yes pressed exactly that button, a changed button or window pressed nothing. Not seen: other programs' windows, GitHub questions.",
+   "note": "Files: about 8 steps in two runs (12 November: delete, yes, undo, refused wipe; 6 December: create, list, undo). The file sentences and the asking rules changed afterwards and were not run again with files.",
    "lastTested": "2026-12-28",
    "history": [
     {
@@ -772,6 +812,14 @@
      "evidence": "live",
      "what": "Questions before real buttons tried on the owner's screen (change 295), against a window whose buttons only count presses.",
      "saw": "26 of 26 right: asked, no pressed nothing, yes pressed exactly that button, a changed button or window pressed nothing. Not seen: other programs' windows, GitHub questions."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. The 26 of 26 of 28 December were questions before button presses, not files.",
+     "saw": "Files: about 8 steps in two runs (12 November: delete, yes, undo, refused wipe; 6 December: create, list, undo). The file sentences and the asking rules changed afterwards and were not run again with files."
     }
    ]
   },
@@ -838,8 +886,8 @@
    "stars": 4,
    "evidence": "live",
    "tests": 39,
-   "note": "'Open notepad' opened it and said Ok sir in 0.8 s; 'Close notepad' closed Notepad in 0.25 s and said so. Both correct first time.",
-   "lastTested": "2026-12-06",
+   "note": "12 November 5 of 5; 6 December open and close right after one misheard try; 21 December Notepad opened and typed into 7 of 7; 27 and 28 December closing and opening again all right. New wordings (change 300) are tested as text only.",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -864,6 +912,14 @@
      "evidence": "live",
      "what": "Voice retest on your daily copy.",
      "saw": "'Open notepad' opened it and said Ok sir in 0.8 s; 'Close notepad' closed Notepad in 0.25 s and said so. Both correct first time."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 4,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: stays. Repeated runs in the real app.",
+     "saw": "12 November 5 of 5; 6 December open and close right after one misheard try; 21 December Notepad opened and typed into 7 of 7; 27 and 28 December closing and opening again all right. New wordings (change 300) are tested as text only."
     }
    ]
   },
@@ -1113,7 +1169,7 @@
    "stars": 4,
    "evidence": "live",
    "tests": 16,
-   "note": "Execution state 0x3 (stay awake) while held and 0x0 after release, on this laptop.",
+   "note": "20 holds and 38 releases in the real logs, none stuck; Windows reported 0x3 while held and 0x0 after. Not tried: a task over several hours on battery.",
    "lastTested": "2026-12-06",
    "history": [
     {
@@ -1131,6 +1187,14 @@
      "evidence": "live",
      "what": "Checked against the real Windows power state instead of tests.",
      "saw": "Execution state 0x3 (stay awake) while held and 0x0 after release, on this laptop."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 4,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: stays. Checked in Windows itself, and the code has not changed since.",
+     "saw": "20 holds and 38 releases in the real logs, none stuck; Windows reported 0x3 while held and 0x0 after. Not tried: a task over several hours on battery."
     }
    ]
   },
@@ -1291,11 +1355,11 @@
   {
    "feature": "Boot briefing + resume points",
    "area": "Memory and proactive",
-   "stars": 3.5,
+   "stars": 3,
    "evidence": "live",
    "tests": 45,
-   "note": "Where did I leave off was answered from your real resume data.",
-   "lastTested": "2026-12-06",
+   "note": "All 4 start-up questions closed before the answer could be heard. The repair (change 282) worked in one run of the test copy; no real start was checked after it. \"Where did I leave off\" was answered on 6 December.",
+   "lastTested": "2026-12-26",
    "history": [
     {
      "date": "2026-12-06",
@@ -1312,6 +1376,14 @@
      "evidence": "live",
      "what": "Re-tested on your daily copy through its real engine, read-only.",
      "saw": "Where did I leave off was answered from your real resume data."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 3.5,
+     "to": 3,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. The logs of 23 to 25 December show it failing at real starts.",
+     "saw": "All 4 start-up questions closed before the answer could be heard. The repair (change 282) worked in one run of the test copy; no real start was checked after it. \"Where did I leave off\" was answered on 6 December."
     }
    ]
   },
@@ -1513,11 +1585,11 @@
   {
    "feature": "Cloudflare Worker",
    "area": "Integrations",
-   "stars": 4,
+   "stars": 3.5,
    "evidence": "live",
    "tests": 12,
-   "note": "Answered 3 of 3 cloud questions in under a second with no key on the test copy.",
-   "lastTested": "2026-12-06",
+   "note": "Four live answers on record: 3 of 3 on 6 December and one on 28 December after 2.7 s. Its code is unchanged. Sign-in and pull request analysis have no recent written run.",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -1526,6 +1598,14 @@
      "evidence": "live",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "Answered 3 of 3 cloud questions in under a second with no key on the test copy."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. Too few tries for 4 stars.",
+     "saw": "Four live answers on record: 3 of 3 on 6 December and one on 28 December after 2.7 s. Its code is unchanged. Sign-in and pull request analysis have no recent written run."
     }
    ]
   },
@@ -1635,11 +1715,11 @@
   {
    "feature": "Command Hub / settings UI",
    "area": "Platform and quality",
-   "stars": 4,
+   "stars": 3.5,
    "evidence": "live",
    "tests": 245,
-   "note": "31 of 33 built-in checks pass; the 2 failures are quirks of the test script. Used today without error.",
-   "lastTested": "2026-12-06",
+   "note": "28 December, real settings window: choosing an AI service, model list and test button worked; a wrong Grok key was still saved, and that repair was not run again. Never opened in the app: AI Use and Cost, the switches for four cursors and larger tasks.",
+   "lastTested": "2026-12-28",
    "history": [
     {
      "date": "2026-12-06",
@@ -1648,17 +1728,25 @@
      "evidence": "live",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "31 of 33 built-in checks pass; the 2 failures are quirks of the test script. Used today without error."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. The 31 of 33 are from 6 December; since then 31 files changed and pages were added.",
+     "saw": "28 December, real settings window: choosing an AI service, model list and test button worked; a wrong Grok key was still saved, and that repair was not run again. Never opened in the app: AI Use and Cost, the switches for four cursors and larger tasks."
     }
    ]
   },
   {
    "feature": "Resource footprint (RAM / CPU / battery)",
    "area": "Platform and quality",
-   "stars": 3.5,
+   "stars": 3,
    "evidence": "used",
    "tests": 7,
-   "note": "About 263 MB for the whole app, measured earlier.",
-   "lastTested": "2026-12-06",
+   "note": "Last full count with a written record: 629 to 638 MB on 12 November. The speech engine on the laptop (about 395 MB) now runs because Groq refuses. Nothing was measured as a whole since.",
+   "lastTested": "2026-11-12",
    "history": [
     {
      "date": "2026-12-06",
@@ -1667,6 +1755,14 @@
      "evidence": "used",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "About 263 MB for the whole app, measured earlier."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 3.5,
+     "to": 3,
+     "evidence": "used",
+     "what": "Review of the proof (change 315), no new run: lowered. The 263 MB no longer fit.",
+     "saw": "Last full count with a written record: 629 to 638 MB on 12 November. The speech engine on the laptop (about 395 MB) now runs because Groq refuses. Nothing was measured as a whole since."
     }
    ]
   },
@@ -1692,10 +1788,10 @@
   {
    "feature": "Reverse engineer website/app",
    "area": "Desktop control",
-   "stars": 4,
+   "stars": 3.5,
    "evidence": "live",
    "tests": 195,
-   "note": "nextjs.org read in about 5 s: Next.js on Vercel with Tailwind, 13 technologies, 8 confirmed.",
+   "note": "Named websites: 6 scans in the app worked and bad addresses were refused. The five of 25 November ended without the tour of the page. Never run in the app: the tour, \"this website\", a desktop program by voice.",
    "lastTested": "2026-12-06",
    "history": [
     {
@@ -1705,6 +1801,14 @@
      "evidence": "live",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "nextjs.org read in about 5 s: Next.js on Vercel with Tailwind, 13 technologies, 8 confirmed."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 3.5,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: lowered. Only half of what the name promises was run.",
+     "saw": "Named websites: 6 scans in the app worked and bad addresses were refused. The five of 25 November ended without the tour of the page. Never run in the app: the tour, \"this website\", a desktop program by voice."
     }
    ]
   },
@@ -1814,7 +1918,7 @@
    "stars": 4,
    "evidence": "live",
    "tests": 11,
-   "note": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s",
+   "note": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms. Given as text, not by voice. The spelling repair for the 2 misses has a test only.",
    "lastTested": "2026-12-28",
    "history": [
     {
@@ -1824,6 +1928,14 @@
      "evidence": "live",
      "what": "New (change 299): rings, circles, underlines and arrows on the control or text that was asked for; it never clicks",
      "saw": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s"
+    },
+    {
+     "date": "2026-12-30",
+     "from": 4,
+     "to": 4,
+     "evidence": "live",
+     "what": "Review of the proof (change 315), no new run: stays. The strongest proof of all.",
+     "saw": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms. Given as text, not by voice. The spelling repair for the 2 misses has a test only."
     }
    ]
   },
