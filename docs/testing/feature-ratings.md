@@ -1,6 +1,6 @@
 # NEXUS feature ratings
 
-Last updated 2026-12-29. 73 features, 72 rated, average 3.10 of 5.
+Last updated 2026-12-30. 73 features, 72 rated, average 3.10 of 5.
 
 A rating rests on evidence: a feature **seen working in real use** or **run live** can reach 5 stars; one with **only automated tests** is capped at 3. Every change is logged below with its date and how it improved. Regenerate with `node scripts/feature-ratings.mjs report`; add a re-rating with `set`.
 
@@ -53,17 +53,17 @@ Evidence now: 4 seen in real use, 39 run live, 29 tests only, 1 not testable her
 | 41 | Mishearing normaliser + learned corrections | 3.0 | run live | 2026-12-28 | 2026-12-28: 3.0 to 3.0, Change 297: a request after an open question is carried out instead of 'was that a yes or a no?' (62 of 62 sentences, before 12); GitHub commands heard wrong are mended |
 | 42 | Architecture mapper | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 43 | Live captions while you speak (local / Groq / Deepgram) | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 44 | MCP connect system (Swiggy, Amazon, WhatsApp) | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 45 | Session snapshot / restore | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 46 | Google accounts + OAuth | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 47 | Compound commands ("X then Y") | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 48 | Boot hello / shutdown flow / resume hello | 3.0 | run live | 2026-12-06 | 2026-12-06: 2.0 to 3.0, Fixed the crash at Windows sign-out: the process now leaves cleanly at exit instead of into a dead event loop. Quit from the tray also works now. |
-| 49 | NLU fallback (BERT-Mini ONNX) | 3.0 | run live | 2026-12-06 | 2026-12-06: 2.5 to 3.0, Loaded the real model and parsed with it. |
-| 50 | Calendar read / add | 3.0 | run live | 2026-12-06 | 2026-12-06: 3.0 to 3.0, Asked your daily copy for today's calendar. |
-| 51 | Music control (Spotify / Apple Music) | 3.0 | run live | 2026-12-10 | 2026-12-10: 3.0 to 3.0, Focus keeper and no-focus raise for the Spotify transition, any-spelling title match for Hindi/Telugu, YouTube when the Spotify app is missing |
-| 52 | Timetable from an image + reminders | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
-| 53 | Notification brain: state machine and GitHub Actions / deploy watchers | 2.5 | seen in real use | 2026-12-06 | 2026-12-06: 1.5 to 2.5, Corrected my own mistake: successes were never logged, so "6 of 6 failed" was wrong. Failures now log their whole cause and a success is logged. |
-| 54 | Larger tasks on the screen (several steps, several programs) | 2.5 | tests only | 2026-12-29 | 2026-12-29: 1.5 to 2.5, Works in real Windows programs, asks before risky steps, stops at the owner's hand and starts from a spoken sentence; off by default (change 308) |
+| 44 | Larger tasks on the screen (several steps, several programs) | 3.0 | tests only | 2026-12-30 | 2026-12-30: 2.5 to 3.0, Asks before End task and Force quit like a normal click; starts for 33 of 50 everyday tasks instead of 18, and for 29 of 32 fresh ones; off by default, not run live, no real AI model asked (change 310) |
+| 45 | MCP connect system (Swiggy, Amazon, WhatsApp) | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 46 | Session snapshot / restore | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 47 | Google accounts + OAuth | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 48 | Compound commands ("X then Y") | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 49 | Boot hello / shutdown flow / resume hello | 3.0 | run live | 2026-12-06 | 2026-12-06: 2.0 to 3.0, Fixed the crash at Windows sign-out: the process now leaves cleanly at exit instead of into a dead event loop. Quit from the tray also works now. |
+| 50 | NLU fallback (BERT-Mini ONNX) | 3.0 | run live | 2026-12-06 | 2026-12-06: 2.5 to 3.0, Loaded the real model and parsed with it. |
+| 51 | Calendar read / add | 3.0 | run live | 2026-12-06 | 2026-12-06: 3.0 to 3.0, Asked your daily copy for today's calendar. |
+| 52 | Music control (Spotify / Apple Music) | 3.0 | run live | 2026-12-10 | 2026-12-10: 3.0 to 3.0, Focus keeper and no-focus raise for the Spotify transition, any-spelling title match for Hindi/Telugu, YouTube when the Spotify app is missing |
+| 53 | Timetable from an image + reminders | 3.0 | run live | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 54 | Notification brain: state machine and GitHub Actions / deploy watchers | 2.5 | seen in real use | 2026-12-06 | 2026-12-06: 1.5 to 2.5, Corrected my own mistake: successes were never logged, so "6 of 6 failed" was wrong. Failures now log their whole cause and a success is logged. |
 | 55 | Speaker verification / owner check | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 56 | Vision-grounded click | 2.5 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 57 | WhatsApp priority people (read-only) | 2.5 | run live | 2026-12-06 | 2026-12-06: 2.5 to 2.5, Asked your daily copy who your priority people are. |
@@ -86,6 +86,7 @@ Evidence now: 4 seen in real use, 39 run live, 29 tests only, 1 not testable her
 
 ## Change log, newest first
 
+- **2026-12-30** Larger tasks on the screen (several steps, several programs): 2.5 to 3.0 (tests only). Asks before End task and Force quit like a normal click; starts for 33 of 50 everyday tasks instead of 18, and for 29 of 32 fresh ones; off by default, not run live, no real AI model asked (change 310)
 - **2026-12-29** Click what you say (any button, box or list in a window): first rated 3.0 (tests only). New (change 307): reads the whole window, chooses from the sentence, presses the program's own way and looks for an effect Saw: 1,003 of 1,007 real clicks right on GitHub's Windows machine, not on the owner's laptop.
 - **2026-12-29** Click what you say (any button, box or list in a window): stayed 3.0 (tests only). Closing round of change 307 Saw: Closing round 1,003 of 1,007 real clicks right on GitHub's Windows machine; not on the owner's laptop.
 - **2026-12-29** Four cursors that work together: first rated 2.5 (tests only). New (change 307): up to four coloured cursors carry out one request in several programs; off by default Saw: All plans right on GitHub's Windows machine. Not yet seen on the owner's laptop.

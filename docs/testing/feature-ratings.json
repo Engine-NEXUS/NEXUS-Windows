@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-29",
+ "updated": "2026-12-30",
  "features": [
   {
    "feature": "Wake word \"NEXUS\" (openWakeWord, own model)",
@@ -1876,11 +1876,11 @@
   {
    "feature": "Larger tasks on the screen (several steps, several programs)",
    "area": "Desktop control",
-   "stars": 2.5,
+   "stars": 3,
    "evidence": "tests",
    "tests": 44,
    "note": "200 scripted tasks on GitHub's Windows machine and over 5 million simulated ones; no real AI model, microphone or mail program yet",
-   "lastTested": "2026-12-29",
+   "lastTested": "2026-12-30",
    "history": [
     {
      "date": "2026-12-28",
@@ -1896,6 +1896,13 @@
      "evidence": "tests",
      "what": "Works in real Windows programs, asks before risky steps, stops at the owner's hand and starts from a spoken sentence; off by default (change 308)",
      "saw": "200 scripted tasks on GitHub's Windows machine and over 5 million simulated ones; no real AI model, microphone or mail program yet"
+    },
+    {
+     "date": "2026-12-30",
+     "from": 2.5,
+     "to": 3,
+     "evidence": "tests",
+     "what": "Asks before End task and Force quit like a normal click; starts for 33 of 50 everyday tasks instead of 18, and for 29 of 32 fresh ones; off by default, not run live, no real AI model asked (change 310)"
     }
    ]
   }

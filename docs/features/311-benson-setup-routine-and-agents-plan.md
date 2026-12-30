@@ -25,7 +25,7 @@ clicking, safety and larger tasks.
 | Area | NEXUS now (307 and 308 joined) | Benson | What to take over | Goal |
 |---|---:|---:|---|---:|
 | Setup | 2 | 4 | Few pages, sign in instead of keys, download later in the background | 4 |
-| Larger tasks | 2.5 | 4 | First run with a real AI model; then "watch this window and tell me when it is done" | 4 |
+| Larger tasks | 3 | 4 | First run with a real AI model; then "watch this window and tell me when it is done" | 4 |
 | Wake by name | 3 | 3.5 | Its rules for "was that said to me?" | 4 |
 | Undo, repeat, remember | 3 | 3.5 | "Save that as a skill"; "every weekday at 9" | 4 |
 | Mail, calendar, memory | 3 | 2.5 | Nothing: own work, step 3 and 4 | 4 |

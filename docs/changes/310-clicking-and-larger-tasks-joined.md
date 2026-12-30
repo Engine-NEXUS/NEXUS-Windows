@@ -28,12 +28,15 @@ set and the "window" fault of the second.
 | 22 fresh sentences of everyday talk: start nothing | | 20 |
 
 - Whole Rust library in one run: 4,692 passed, 0 failed, 101 left out (they need a live machine or are measurements).
+- The build GitHub tests (`custom-protocol,admin-brain`): library 4,705 passed, 0 failed, run in two halves; the other test
+  programs 27 passed, 0 failed.
 - Screen: 1,491 passed. Ten project rules, the type check and the check for unused code: passed.
 - 15,000 simulated tasks: no rule broken, no false "done".
 
 ## Not done
 
-- **Not run live**, not in the owner's copy, and no real AI model was asked. Ratings are unchanged.
+- **Not run live**, not in the owner's copy, and no real AI model was asked. Larger tasks go from 2.5 to 3 stars, the most that tests alone
+  can give; every other rating is unchanged.
 - "Put the plates on the table and call your brother" and "search your pockets and check the car once more" still start a
   larger task. That comes from the rules of 308. Larger tasks are off by default.
 - The false "done" of the retest (seed `301220095818`) stays: the simulated page itself overwrites a box that has scrolled out
