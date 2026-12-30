@@ -172,10 +172,6 @@ impl Hands {
     pub fn step(&self, n: usize) -> &Step {
         &self.items[n].step
     }
-    #[cfg(test)]
-    pub fn state(&self, n: usize) -> &State {
-        &self.items[n].state
-    }
 
     /// Nothing left to do: all done, or stopped.
     pub fn finished(&self) -> bool {

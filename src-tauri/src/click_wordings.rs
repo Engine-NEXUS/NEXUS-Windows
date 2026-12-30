@@ -121,3 +121,20 @@ fn fifty_thousand_ways_to_ask_for_a_control() {
     println!("{cases} wordings, right {right:.2} of 100");
     assert!(right >= 99.0, "right {right:.2} of 100; for example {:#?}", &wrong[..wrong.len().min(12)]);
 }
+
+/// Missed on 30 December 2026, in the words of people.
+#[test]
+fn wordings_that_were_missed() {
+    let press = |said: &str| heard(said).map(|r| (act_name(&r.act), r.target));
+    assert_eq!(press("open the third link on this page"), Ok(("press", "the third link".into())));
+    assert_eq!(press("hit okay once"), Ok(("press", "ok".into())));
+    assert_eq!(press("scroll down till terms and conditions"), Ok(("show", "terms and conditions".into())));
+    for talk in ["tick marks on the wall were made by the painter", "press reporters were waiting outside"] {
+        assert!(crate::intent_parser::parse_deterministic(talk).is_none(), "{talk}: {:?}", heard(talk));
+    }
+    for other in ["scroll down until i say stop", "go until friday"] {
+        assert!(heard(other).is_err(), "{other}");
+    }
+    // a control may be described with "was"
+    assert!(heard("click the button that was red").is_ok());
+}

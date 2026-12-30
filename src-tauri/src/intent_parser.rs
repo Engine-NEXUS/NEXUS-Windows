@@ -8711,7 +8711,8 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
     // --- Press key / hotkey ---
     if let Some(rest) = text.strip_prefix("press ") {
         let keys_str = rest.trim();
-        if !keys_str.is_empty() {
+        // "press reporters were waiting outside" names no keys
+        if !keys_str.is_empty() && !crate::click_target::tells_a_story(&text) {
             let keys: Vec<&str> = keys_str.split_whitespace().collect();
             if keys.len() == 1 {
                 return Some(ParseResult {

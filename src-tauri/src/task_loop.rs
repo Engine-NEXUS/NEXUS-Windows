@@ -35,6 +35,7 @@ mod prompt;
 mod reply;
 mod risk;
 mod sentence;
+mod steps;
 #[cfg(test)]
 mod tests;
 mod unclear;
@@ -517,6 +518,12 @@ pub(crate) fn several_errands(request: &str) -> bool {
 pub(crate) fn errand_in_a_program(request: &str) -> bool {
     let f = Finish::read(request);
     (f.checkable() || unclear::gap(request).is_some()) && f.works_inside() && f.names_a_place()
+}
+
+/// Several steps, at least one of them inside a window and unknown to every command. Whether it worked may not show on
+/// the screen; then the run ends with "please check". `took`: see `steps::several`.
+pub(crate) fn several_steps(request: &str, took: bool, known: &dyn Fn(&str) -> bool) -> bool {
+    steps::several(request, took, known)
 }
 
 /// A window can be unreadable for a moment while it opens or closes.

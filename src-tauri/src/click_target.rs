@@ -1304,6 +1304,18 @@ fn drag(rest: &str) -> Option<(String, String)> {
     unsure
 }
 
+/// "Tick marks on the wall were made by the painter", "press reporters were waiting outside": begins like an order and
+/// is none. "The box that was empty" is one, and what is typed may say anything.
+pub(crate) fn tells_a_story(t: &str) -> bool {
+    let words: Vec<&str> = t.split_whitespace().collect();
+    if words.first().is_none_or(|w| ["type", "write", "put", "enter", "insert", "fill", "add", "set"].contains(w)) {
+        return false;
+    }
+    words.iter().enumerate().skip(2).any(|(i, w)| {
+        matches!(*w, "was" | "were") && !matches!(words[i - 1], "that" | "which" | "who" | "what" | "where" | "it" | "i" | "you" | "we" | "they" | "he" | "she" | "there")
+    })
+}
+
 /// What the sentence asks for, or nothing. `text` is the request without the words around it, in lower case.
 pub fn parse(text: &str) -> Option<Request> {
     static FILL_WITH: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:fill in|fill out|fill) (.+?) (?:with|as) (.+)$").expect("fill"));
@@ -1319,7 +1331,7 @@ pub fn parse(text: &str) -> Option<Request> {
         Lazy::new(|| Regex::new(r"^(?:choose|select|pick|set|take) (.+?) (?:from|out of) (?:the )?(.+? (?:list|drop ?down|drop ?down list|drop ?down menu|menu|combo ?box))$").expect("choose from"));
     static DROP_TO: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|change|switch) (?:the )?(.+? (?:list|drop ?down|drop ?down list|drop ?down menu|combo ?box)) to (.+)$").expect("drop"));
     static SCROLL: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"^(?:scroll|go|page|move) ?(?:down |up |all the way |across )*(?:to|until you (?:see|find|get to|reach)|till you (?:see|find|get to|reach)|until i (?:see|can see)|till i see) (.+)$").expect("scroll")
+        Regex::new(r"^(?:scroll|go|page|move) ?(?:down |up |all the way |across )*(?:to|until you (?:see|find|get to|reach)|till you (?:see|find|get to|reach)|until i (?:see|can see)|till i see|until|till) (.+)$").expect("scroll")
     });
     static TICK: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(tick|untick|uncheck|check|deselect|unselect|check off|mark|unmark) (.+)$").expect("tick"));
     static TURN: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:turn|switch|set|flip) (on|off) (.+)$|^(?:turn|switch|set|flip) (.+?) (on|off)$").expect("turn"));
@@ -1337,7 +1349,7 @@ pub fn parse(text: &str) -> Option<Request> {
 
     // the pointer's own click, a tab of the browser, "tick down my laptop"
     static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off)\b|^tick over$|\b(?:open|create|make) a new tab$").expect("others"));
-    if OTHERS.is_match(&t) {
+    if OTHERS.is_match(&t) || tells_a_story(&t) {
         return None;
     }
     if let Some(rest) = after(&["double click on ", "double click ", "double tap on ", "double tap ", "double press "]) {
@@ -1352,6 +1364,11 @@ pub fn parse(text: &str) -> Option<Request> {
     if t.starts_with("scroll") || t.contains(" until ") || t.contains(" till ") {
         if let Some(c) = SCROLL.captures(&t) {
             let to = article(&c[1]);
+            // "until I say stop", "go until Friday": no place on the page
+            let bare = !["until you", "until i ", "till you", "till i "].iter().any(|w| t.contains(w)) && (t.contains(" until ") || t.contains(" till "));
+            if bare && (!t.starts_with("scroll") || ["it ", "we ", "then", "now"].iter().any(|w| to.starts_with(w))) || to.starts_with("i ") || to.starts_with("you ") {
+                return None;
+            }
             // the page itself has its own command
             if matches!(to, "top" | "bottom" | "end" | "beginning" | "start" | "left" | "right" | "very top" | "very bottom" | "next page" | "middle") || to.starts_with("top of") || to.starts_with("bottom of") || to.starts_with("end of") {
                 return None;
@@ -1401,6 +1418,11 @@ pub fn parse(text: &str) -> Option<Request> {
     }
     for verb in ["press on ", "press ", "hit ", "push ", "select ", "choose ", "pick ", "open ", "activate ", "use "] {
         if let Some(rest) = t.strip_prefix(verb) {
+            let rest = [" on this page", " on the page", " on this screen", " on the screen", " once"].iter().find_map(|w| rest.strip_suffix(w)).unwrap_or(rest);
+            // "hit okay": a button every dialog has
+            if matches!(verb, "hit " | "push ") && matches!(rest, "ok" | "okay" | "cancel" | "submit" | "save" | "next" | "continue" | "done" | "apply") {
+                return ask(Act::Press, rest);
+            }
             // "press the enter key" and "press the gas" are for others
             static KEYS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:the )?(?:(?:left |right )?(?:enter|return|escape|esc|space|space ?bar|tab|shift|control|ctrl|alt|caps lock|backspace|insert|windows|win|arrow|up|down|(?:up|down|left|right) arrow|page up|page down|print screen|f\d+|function|volume|volume up|volume down|mute|media)(?: keys?)?|gas|brakes?|matter|issue|point|attack|advantage|charges)$").expect("keys"));
             if verb.starts_with("press") && KEYS.is_match(rest) {

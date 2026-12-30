@@ -112,6 +112,11 @@ pub(crate) fn named(name: &str) -> Option<Cost> {
     (kind != Cost::Agree || !WORDS.cookies.is_match(&name).unwrap_or(false)).then_some(kind)
 }
 
+/// `named`, and what ends a program or the session: everything `press` asks about.
+pub(crate) fn costs(name: &str) -> Option<Cost> {
+    named(name).or_else(|| ends(name).then_some(Cost::End))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Press {
     Go,

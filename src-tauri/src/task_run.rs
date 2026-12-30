@@ -158,15 +158,24 @@ pub(crate) fn heard(unmatched: Option<&Unmatched>, nobody_else: bool) -> Heard {
     }
 }
 
-/// Whether a sentence is a task for the screen: a request whose result can be checked, and that no command does as a
-/// whole. Pure.
+/// Whether a sentence is a task for the screen, and one no command does as a whole: its result can be checked, or it has
+/// several steps of which at least one is nobody's command. Pure.
 pub(crate) fn wants(sentence: &str, heard: Heard) -> bool {
+    use crate::task_loop::{errand_in_a_program, several_errands, several_steps, understands};
+    if crate::click_target::tells_a_story(&sentence.to_lowercase()) {
+        return false;
+    }
     match heard {
-        Heard::NoCommand => crate::task_loop::understands(sentence),
-        Heard::Command => crate::task_loop::several_errands(sentence),
-        Heard::Talk => crate::task_loop::errand_in_a_program(sentence),
+        Heard::NoCommand => understands(sentence) || several_steps(sentence, false, &has_a_command),
+        Heard::Command => several_errands(sentence) || several_steps(sentence, true, &has_a_command),
+        Heard::Talk => errand_in_a_program(sentence) || several_steps(sentence, false, &has_a_command),
         Heard::Other => false,
     }
+}
+
+/// One step of a sentence that a command of NEXUS does by itself, such as "set the volume to 40".
+fn has_a_command(step: &str) -> bool {
+    crate::intent_parser::parse_deterministic(step).is_some()
 }
 
 #[cfg(windows)]
@@ -225,7 +234,7 @@ mod on_windows {
     }
 
     pub(crate) fn costs(name: &str) -> Option<Risk> {
-        match crate::needs_yes::named(name)? {
+        match crate::needs_yes::costs(name)? {
             Cost::Pay => Some(Risk::Pay),
             Cost::Delete => Some(Risk::Delete),
             Cost::Send => Some(Risk::Send),

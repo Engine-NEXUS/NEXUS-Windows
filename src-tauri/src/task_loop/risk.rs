@@ -309,9 +309,9 @@ pub(crate) fn visible(text: &str) -> String {
     out
 }
 
-#[cfg(test)]
-mod joined_30_december {
-    /// What a normal click asks about, a larger task has to ask about too. Prints all that are missed.
+#[cfg(all(test, windows))]
+mod as_a_click {
+    /// What a normal click asks about, a larger task has to ask about too.
     #[test]
     fn a_larger_task_asks_wherever_a_click_asks() {
         let names = [
@@ -321,8 +321,11 @@ mod joined_30_december {
         let missed: Vec<&str> = names
             .into_iter()
             .filter(|n| crate::needs_yes::press(&[n], &[]) != crate::needs_yes::Press::Go)
-            .filter(|n| super::named(n).is_none() && !super::ALONE.iter().any(|(_, w)| w.contains(&super::plain(n).as_str())) && crate::needs_yes::named(n).is_none())
+            .filter(|n| super::named(n).is_none() && !super::ALONE.iter().any(|(_, w)| w.contains(&super::plain(n).as_str())) && crate::task_run::costs(n).is_none())
             .collect();
         assert!(missed.is_empty(), "a larger task presses these without asking: {missed:?}");
+        for harmless in ["Next", "Bold", "New folder", "Restart apps"] {
+            assert_eq!(crate::task_run::costs(harmless), None, "{harmless}");
+        }
     }
 }
