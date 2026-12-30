@@ -989,8 +989,8 @@
    "stars": 3,
    "evidence": "tests",
    "tests": 178,
-   "note": "178 automated tests pass. Not run live.",
-   "lastTested": "2026-12-06",
+   "note": "Test program with two real windows: gone after 3.5 s, back 0.5 s after it is opened again; not yet with a real agent app",
+   "lastTested": "2026-12-30",
    "history": [
     {
      "date": "2026-12-06",
@@ -999,6 +999,14 @@
      "evidence": "tests",
      "what": "First rating from tests plus what I saw in your real logs and the live run.",
      "saw": "178 automated tests pass. Not run live."
+    },
+    {
+     "date": "2026-12-30",
+     "from": 3,
+     "to": 3,
+     "evidence": "tests",
+     "what": "The icon of an agent goes when its app is closed, also when the app goes on without a window (change 312)",
+     "saw": "Test program with two real windows: gone after 3.5 s, back 0.5 s after it is opened again; not yet with a real agent app"
     }
    ]
   },

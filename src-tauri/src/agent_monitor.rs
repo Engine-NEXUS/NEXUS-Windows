@@ -285,11 +285,13 @@ pub struct Monitor {
     sessions: Vec<Session>,
     approvals: Vec<Approval>,
     next_id: u64,
+    /// Sessions of an app whose window is closed (`agent_gone`): they work on, but not on the bar.
+    hidden: std::collections::BTreeSet<String>,
 }
 
 impl Monitor {
     pub const fn new() -> Self {
-        Self { sessions: Vec::new(), approvals: Vec::new(), next_id: 1 }
+        Self { sessions: Vec::new(), approvals: Vec::new(), next_id: 1, hidden: std::collections::BTreeSet::new() }
     }
 
     fn index(&self, key: &str) -> Option<usize> {
@@ -508,6 +510,14 @@ impl Monitor {
 
     pub fn running(&self) -> usize {
         self.sessions.iter().filter(|s| s.state.running()).count()
+    }
+
+    /// `snapshot` without the agents whose window is closed. One that waits for an answer stays: nobody could give it.
+    pub fn on_the_bar(&self, now: u64) -> Snapshot {
+        let mut snap = self.snapshot(now);
+        snap.sessions.retain(|s| !self.hidden.contains(&s.key) || self.approvals.iter().any(|a| a.session_key == s.key));
+        snap.running = snap.sessions.iter().filter(|s| s.state.running()).count();
+        snap
     }
 
     #[cfg(test)]
@@ -850,6 +860,22 @@ pub(crate) fn drop_closed(agent: Agent, session_id: &str, now: u64) -> bool {
     others
 }
 
+/// Which sessions belong to an app that is closed (keys, `agent:session`).
+#[cfg(windows)]
+pub(crate) fn set_hidden(hidden: std::collections::BTreeSet<String>) {
+    let mut m = lock_monitor();
+    if m.hidden != hidden {
+        m.hidden = hidden;
+        drop(m);
+        mark_dirty();
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn any_running() -> bool {
+    lock_monitor().running() > 0
+}
+
 /// How long the loop sleeps (ms): fast while the island is up (the hover test) or a change waits out its guard time,
 /// the normal pace while something is running, and slow when idle. Hook and window events wake it sooner than any of these.
 pub(crate) fn tick_ms(island_visible: bool, change_waiting: bool, busy: bool) -> u64 {
@@ -921,11 +947,20 @@ fn pending_approvals() -> Vec<(u64, String)> {
     lock_monitor().approvals.iter().map(|a| (a.id, a.session_key.clone())).collect()
 }
 
+/// Everything that works, also behind a closed window: for questions, and for an order that must reach every agent.
 pub fn snapshot_now() -> Snapshot {
     let now = crate::agent_hooks::now_ms();
     let mut m = lock_monitor();
     m.prune(now);
     m.snapshot(now)
+}
+
+/// What the bar shows and the screen is held on for.
+pub fn bar_now() -> Snapshot {
+    let now = crate::agent_hooks::now_ms();
+    let mut m = lock_monitor();
+    m.prune(now);
+    m.on_the_bar(now)
 }
 
 /// The answer to "is Claude still running?", from the agent's own reports. Pure.
@@ -1274,7 +1309,7 @@ pub fn start(app: tauri::AppHandle) {
             let snap = if preview {
                 demo_snapshot(now)
             } else if cfg.enabled {
-                Snapshot { power: crate::power_timer::card(cfg.watch_power), ..snapshot_now() }
+                Snapshot { power: crate::power_timer::card(cfg.watch_power), ..bar_now() }
             } else {
                 Snapshot { running: 0, at_ms: now, sessions: vec![], approvals: vec![], power: None }
             };
@@ -1384,6 +1419,25 @@ mod tests {
 
     fn ev(agent: Agent, sid: &str, kind: Kind) -> Ev {
         Ev { agent, session_id: sid.into(), cwd: None, kind }
+    }
+
+    #[test]
+    fn an_agent_behind_a_closed_window_leaves_the_bar_and_still_counts_as_working() {
+        let mut m = Monitor::new();
+        m.apply(&ev(Agent::Claude, "s1", Kind::Prompt), T);
+        m.apply(&ev(Agent::Codex, "c1", Kind::Prompt), T);
+        m.hidden = ["claude:s1".to_string()].into();
+        let bar = m.on_the_bar(T + 1);
+        assert_eq!((bar.running, bar.sessions.len()), (1, 1));
+        assert_eq!(bar.sessions[0].key, "codex:c1");
+        assert!(spoken_state(Agent::Claude, &m.snapshot(T + 1), true, None).contains("still working"), "the truth when asked");
+        // it needs an answer: that has to be seen
+        let id = m.add_approval(Agent::Claude, "s1", None, "Bash".into(), "ls".into(), None, T + 2, Duration::from_secs(60)).unwrap();
+        assert_eq!(m.on_the_bar(T + 3).sessions.len(), 2);
+        m.remove_approval(id, T + 4);
+        assert_eq!(m.on_the_bar(T + 5).sessions.len(), 1);
+        m.hidden.clear();
+        assert_eq!(m.on_the_bar(T + 6).sessions.len(), 2, "opened again");
     }
 
     #[test]

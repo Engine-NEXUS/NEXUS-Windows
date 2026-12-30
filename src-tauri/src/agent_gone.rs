@@ -10,6 +10,12 @@
 //! found nothing is concluded, and the old time limits apply.
 //!
 //! Gone is not finished: nothing here announces a completion or lets a shutdown go ahead.
+//!
+//! A program can also go on without its window: the Claude app stays next to the clock when it is closed, and so does
+//! Antigravity with "run in background". To the owner it is closed, so its sessions leave the bar. They are only hidden:
+//! the work goes on, keeps the laptop awake and still reports its finish. After `STALE_MS` without a message they are
+//! let go for good. A program that never had a window (an agent in a terminal) is judged by its process alone.
+//! See docs/changes/312.
 
 use crate::agent_hooks::Agent;
 use std::sync::OnceLock;
@@ -58,6 +64,8 @@ mod rules {
     pub const CONFIRM_MS: u64 = 3_000;
     /// The agent must be gone this long (it may restart itself for an update).
     pub const GONE_MS: u64 = 2_000;
+    /// The app must have been without a window this long (it may open its window anew).
+    pub const NO_WINDOW_MS: u64 = 3_000;
     const MAX_HOPS: usize = 16;
 
     #[derive(Debug, Clone, PartialEq)]
@@ -114,11 +122,17 @@ mod rules {
         bound_ms: u64,
         agent_at: Option<usize>,
         gone_since: Option<u64>,
+        window_seen: bool,
+        no_window_since: Option<u64>,
     }
 
     impl<P: Alive> Watch<P> {
         pub fn new(candidates: Vec<P>, now: u64) -> Self {
-            Watch { candidates, bound_ms: now, agent_at: None, gone_since: None }
+            Watch { candidates, bound_ms: now, agent_at: None, gone_since: None, window_seen: false, no_window_since: None }
+        }
+
+        pub fn candidates(&self) -> &[P] {
+            &self.candidates
         }
 
         /// The nearest candidate; it is what a later message of the same session is compared with.
@@ -143,6 +157,20 @@ mod rules {
             }
             now.saturating_sub(*self.gone_since.get_or_insert(now)) >= GONE_MS
         }
+
+        /// True while the app of this session is closed but still running. `has` = the program has a window now, `had` =
+        /// it had one at some time. A session that starts in an app that is closed already is hidden from the start.
+        pub fn is_hidden(&mut self, now: u64, has: impl Fn(&P) -> bool, had: impl Fn(&P) -> bool) -> bool {
+            if self.candidates.iter().any(&has) {
+                (self.window_seen, self.no_window_since) = (true, None);
+                return false;
+            }
+            if !self.candidates.iter().any(|p| p.alive() && had(p)) {
+                return false;
+            }
+            let since = *self.no_window_since.get_or_insert(now);
+            !self.window_seen || now.saturating_sub(since) >= NO_WINDOW_MS
+        }
     }
 }
 
@@ -152,15 +180,21 @@ mod live {
     use super::rules::{candidates, Alive, Proc, Watch};
     use crate::agent_hooks::Agent;
     use crate::agent_monitor::Kind;
+    use std::collections::BTreeSet;
     use std::net::TcpStream;
     use std::sync::Mutex;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+    };
+
     const MAX_WATCHES: usize = 48;
+    const MAX_APPS: usize = 16;
 
     /// Holding the handle means the number can never point at another program.
     struct Process {
@@ -195,9 +229,13 @@ mod live {
         agent: Agent,
         session: String,
         watch: Watch<Process>,
+        heard_ms: u64,
+        hidden: bool,
     }
 
     static BOUND: Mutex<Vec<Bound>> = Mutex::new(Vec::new());
+    /// Programs of agents that had a window. The handle keeps the number theirs.
+    static APPS: Mutex<Vec<Process>> = Mutex::new(Vec::new());
 
     fn lock() -> std::sync::MutexGuard<'static, Vec<Bound>> {
         BOUND.lock().unwrap_or_else(|e| e.into_inner())
@@ -222,6 +260,49 @@ mod live {
             let _ = CloseHandle(snap);
         }
         out
+    }
+
+    /// The programs with a window of their own: open or minimised, on any desktop. No tool windows and nothing that belongs
+    /// to another window (the invisible console of a program in a terminal does). `None` when Windows gave no list.
+    pub(super) fn with_windows() -> Option<BTreeSet<u32>> {
+        unsafe extern "system" fn each(h: HWND, out: LPARAM) -> BOOL {
+            let out = &mut *(out.0 as *mut BTreeSet<u32>);
+            let mut pid = 0u32;
+            if IsWindowVisible(h).as_bool() && GetWindow(h, GW_OWNER).0 == 0 && GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0 {
+                GetWindowThreadProcessId(h, &mut pid);
+                out.insert(pid);
+            }
+            BOOL(1)
+        }
+        let mut out = BTreeSet::new();
+        // SAFETY: the callback only writes to the set passed along, which outlives the call.
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut BTreeSet<u32> as isize));
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
+    /// Which sessions belong to an app the owner has closed: the bar leaves them out.
+    fn look_at_windows(all: &mut [Bound], now: u64) {
+        let Some(open) = with_windows() else { return };
+        let mut apps = APPS.lock().unwrap_or_else(|e| e.into_inner());
+        apps.retain(|p| p.alive());
+        for pid in all.iter().flat_map(|b| b.watch.candidates()).map(|p| p.pid).filter(|pid| open.contains(pid)) {
+            if !apps.iter().any(|p| p.pid == pid) {
+                if apps.len() >= MAX_APPS {
+                    apps.remove(0);
+                }
+                apps.extend(Process::open(pid));
+            }
+        }
+        for b in all.iter_mut() {
+            let hidden = b.watch.is_hidden(now, |p| open.contains(&p.pid), |p| apps.iter().any(|a| a.pid == p.pid));
+            if hidden != b.hidden {
+                b.hidden = hidden;
+                tracing::info!("[AGENT] {}: its window is {}", b.agent.name(), if hidden { "closed, it leaves the bar" } else { "open again" });
+            }
+        }
+        crate::agent_monitor::set_hidden(all.iter().filter(|b| b.hidden).map(|b| format!("{}:{}", b.agent.name(), b.session)).collect());
     }
 
     #[link(name = "iphlpapi")]
@@ -260,9 +341,11 @@ mod live {
         }
         // the way back is looked up when a turn starts (the session may have been resumed in another window), and when
         // nothing is known yet; not again for every tool call
-        let known = lock()
-            .iter()
-            .any(|b| b.agent == ev.agent && b.session == ev.session_id && b.watch.nearest().is_some_and(|p| p.alive()));
+        let now = crate::agent_hooks::now_ms();
+        let known = lock().iter_mut().filter(|b| b.agent == ev.agent && b.session == ev.session_id).any(|b| {
+            b.heard_ms = now;
+            b.watch.nearest().is_some_and(|p| p.alive())
+        });
         if known && ev.kind != Kind::Prompt {
             return;
         }
@@ -273,6 +356,7 @@ mod live {
         if let Some(at) = at {
             let same = all[at].watch.nearest().is_some_and(|p| p.alive() && found.first() == Some(&p.pid));
             if same {
+                look_at_windows(&mut all, now);
                 return;
             }
             all.remove(at);
@@ -286,7 +370,8 @@ mod live {
         if all.len() >= MAX_WATCHES {
             all.remove(0);
         }
-        all.push(Bound { agent: ev.agent, session: ev.session_id, watch: Watch::new(open, crate::agent_hooks::now_ms()) });
+        all.push(Bound { agent: ev.agent, session: ev.session_id, watch: Watch::new(open, now), heard_ms: now, hidden: false });
+        look_at_windows(&mut all, now);
     }
 
     pub(super) fn forget(agent: Agent, session: &str) {
@@ -295,20 +380,28 @@ mod live {
 
     /// Called about once a second: sessions whose program is gone are closed. One wait of zero length per session.
     pub(crate) fn poll(now: u64) {
-        let gone: Vec<(Agent, String)> = {
+        let gone: Vec<(Agent, String, &str)> = {
             let mut all = lock();
+            // the window list is only asked for while an agent works or its app is closed
+            if !all.is_empty() && (crate::agent_monitor::any_running() || all.iter().any(|b| b.hidden)) {
+                look_at_windows(&mut all, now);
+            }
             let mut gone = Vec::new();
             all.retain_mut(|b| {
-                let over = b.watch.is_gone(now);
-                if over {
-                    gone.push((b.agent, std::mem::take(&mut b.session)));
-                }
-                !over
+                let how = if b.watch.is_gone(now) {
+                    "its program is gone"
+                } else if b.hidden && now.saturating_sub(b.heard_ms) >= crate::agent_monitor::STALE_MS {
+                    "its window is closed and nothing was heard from it"
+                } else {
+                    return true;
+                };
+                gone.push((b.agent, std::mem::take(&mut b.session), how));
+                false
             });
             gone
         };
-        for (agent, session) in gone {
-            super::session_closed(agent, &session, "its program is gone");
+        for (agent, session, how) in gone {
+            super::session_closed(agent, &session, how);
         }
     }
 
@@ -450,6 +543,30 @@ mod tests {
         assert!(!w.is_gone(10_000));
         assert!(w.is_gone(10_000 + GONE_MS));
         assert!(!Watch::<Fake>::new(vec![], 0).is_gone(u64::MAX), "nothing known, nothing concluded");
+    }
+
+    /// Closing the Claude app leaves it next to the clock, and the session in it goes on.
+    #[test]
+    fn an_app_without_its_window_is_closed_to_its_owner_until_it_is_opened_again() {
+        let (session, app) = (Fake::new(), Fake::new());
+        let mut w = Watch::new(vec![session, app.clone()], 0);
+        let is_app = |p: &Fake| Rc::ptr_eq(&p.0, &app.0);
+        assert!(!w.is_hidden(0, is_app, is_app));
+        assert!(!w.is_hidden(60_000, |_| false, is_app), "a window may be opened anew");
+        assert!(!w.is_hidden(60_000 + NO_WINDOW_MS - 1, |_| false, is_app));
+        assert!(w.is_hidden(60_000 + NO_WINDOW_MS, |_| false, is_app));
+        assert!(!w.is_gone(60_000 + NO_WINDOW_MS), "hidden, not gone: its work goes on");
+        assert!(!w.is_hidden(90_000, is_app, is_app), "opened again: back at once");
+        assert!(!w.is_hidden(90_100, |_| false, is_app), "and the time starts anew");
+        // a session that begins while the app is closed never shows, one in an open app always does
+        assert!(Watch::new(vec![app.clone()], 0).is_hidden(0, |_| false, is_app));
+        assert!(!Watch::new(vec![app.clone()], 0).is_hidden(0, is_app, |_| false));
+    }
+
+    #[test]
+    fn an_agent_in_a_terminal_has_no_window_and_is_never_hidden() {
+        let mut w = Watch::new(vec![Fake::new()], 0);
+        assert!((0..100).all(|i| !w.is_hidden(i * 60_000, |_| false, |_| false)));
     }
 
     #[test]

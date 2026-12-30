@@ -35,7 +35,7 @@ Evidence now: 4 seen in real use, 39 run live, 29 tests only, 1 not testable her
 | 23 | Resource footprint (RAM / CPU / battery) | 3.5 | seen in real use | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 24 | Agent watch sidecar (spawn + watch CLIs) | 3.5 | run live | 2026-12-08 | 2026-12-08: 3.5 to 3.5, Answer in the sidebar, run by voice on the daily copy (build 53cdca2e). |
 | 25 | CI gates: dead code, IPC, turn-end, hygiene | 3.5 | run live | 2026-12-06 | 2026-12-06: 3.0 to 3.5, Added the missing Features row for the pause-media setting, so every quality gate passes. |
-| 26 | Track all agents (announce each, summary) | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
+| 26 | Track all agents (announce each, summary) | 3.0 | tests only | 2026-12-30 | 2026-12-30: 3.0 to 3.0, The icon of an agent goes when its app is closed, also when the app goes on without a window (change 312) |
 | 27 | Screen analysis / narrated tour | 3.0 | tests only | 2026-12-06 | 2026-12-06: first rating, First rating from tests plus what I saw in your real logs and the live run. |
 | 28 | GitHub commands (PRs, merge, review) | 3.0 | run live | 2026-12-28 | 2026-12-28: 3.0 to 3.0, Live for the first time: list branches, releases and pull requests answered; approve and close asked and were cancelled by a spoken no |
 | 29 | Hand mode (camera pointer) | 3.0 | run live | 2026-12-11 | 2026-12-11: 3.0 to 3.0, Hand mode now tries real cameras first and moves to the next if one cannot be read (tested in the isolated copy; daily copy not yet updated). |
@@ -86,6 +86,7 @@ Evidence now: 4 seen in real use, 39 run live, 29 tests only, 1 not testable her
 
 ## Change log, newest first
 
+- **2026-12-30** Track all agents (announce each, summary): stayed 3.0 (tests only). The icon of an agent goes when its app is closed, also when the app goes on without a window (change 312) Saw: Test program with two real windows: gone after 3.5 s, back 0.5 s after it is opened again; not yet with a real agent app
 - **2026-12-30** Larger tasks on the screen (several steps, several programs): 2.5 to 3.0 (tests only). Asks before End task and Force quit like a normal click; starts for 33 of 50 everyday tasks instead of 18, and for 29 of 32 fresh ones; off by default, not run live, no real AI model asked (change 310)
 - **2026-12-29** Click what you say (any button, box or list in a window): first rated 3.0 (tests only). New (change 307): reads the whole window, chooses from the sentence, presses the program's own way and looks for an effect Saw: 1,003 of 1,007 real clicks right on GitHub's Windows machine, not on the owner's laptop.
 - **2026-12-29** Click what you say (any button, box or list in a window): stayed 3.0 (tests only). Closing round of change 307 Saw: Closing round 1,003 of 1,007 real clicks right on GitHub's Windows machine; not on the owner's laptop.

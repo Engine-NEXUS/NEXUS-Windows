@@ -1,6 +1,6 @@
 # NEXUS Documentation Index
 
-- **Start here when you take over (2026-12-30):** [handover](history/handover-2026-12-30.md) — clicking (307) and larger tasks (308) checked and retested, what is wrong, what to do next; [test results](testing/test-results-2026-12-30.md); [stars against the rivals](research/nexus-and-its-rivals-2026-12-30.md); [plan 311: agent tracker, setup, routine, mail accounts, Benson](features/311-benson-setup-routine-and-agents-plan.md).
+- **Start here when you take over (2026-12-30):** [handover](history/handover-2026-12-30.md) — clicking (307) and larger tasks (308) checked and retested, what is wrong, what to do next; [test results](testing/test-results-2026-12-30.md); [stars against the rivals](research/nexus-and-its-rivals-2026-12-30.md); [plan 311: agent tracker, setup, routine, mail accounts, Benson](features/311-benson-setup-routine-and-agents-plan.md); [plan 313: speech and clicking to 4.5 stars](features/313-speech-and-clicking-to-4-5-plan.md).
 - **Before that (2026-12-29):** [handover](history/handover-2026-12-29.md) — where NEXUS stands, what was done and tested by date, the rating, and what to do next.
 
 - **Tasks in the background (2026-12-25):** [research](research/background-tasks-2026-12-25/README.md), [plan 267](features/267-background-tasks-plan.md), [laptop check](changes/281-background-check.md) — the check is built; the rest is a plan.

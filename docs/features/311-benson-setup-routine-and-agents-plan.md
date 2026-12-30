@@ -1,6 +1,6 @@
 # 311: Plan: agent tracker, setup, routine, mail accounts, and the good parts of Benson
 
-Written 2026-12-30. **A plan: nothing in it is built.** Stars are estimates; 4 needs a live run on the laptop.
+Written 2026-12-30. **A plan. Built so far: the first row of step 1.** Speech and clicking go on in plan [313](313-speech-and-clicking-to-4-5-plan.md). Stars are estimates; 4 needs a live run on the laptop.
 
 ## The limit for all of it: memory
 
@@ -51,6 +51,8 @@ no closing of Antigravity. The first task is to watch one.
 | Codex | `codex cloud list --json`: official, marked experimental. Needs its command line program, which was not found on this laptop |
 | Claude | No official way to list cloud sessions was found. But each one pushes a branch `claude/…` to GitHub, and NEXUS already watches GitHub. So: last push and result, not every step |
 | Antigravity | No official way known; to be looked for |
+
+**Done on 30 December, first row** ([change 312](../changes/312-closed-app-leaves-the-bar.md)): built and tested with a real program and real windows, not yet with the owner's apps. Cloud work is open.
 
 Test: open and close each agent ten times, also minimised, with two windows, and with a crash. Good means: the icon is gone
 within 5 seconds, and never while the agent is visible.
