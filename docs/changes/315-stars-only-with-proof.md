@@ -77,8 +77,9 @@ On Linux, in the cloud, on the code of change 314 with the small repair below:
   unused-code list for Linux still names the two values, because it ignores such marks; the list that counts is the one for Windows.
 - The one failure in the library is old: "check for windows updates" needs a table that only Windows has.
 - **The two failures in `test_user_commands.rs` are not from 314.** "Analyse the pr of zync" is only understood when "zync" is in the list of the user's own projects, and this test never fills that
-  list. With a made-up list that has the name, all 8 pass. So the test reads the user's real list on a laptop that has one. GitHub never got that far, because a library test stopped the run first. Not
-  repaired here.
+  list. With a made-up list that has the name, all 8 pass. So the test reads the user's real list on a laptop that has one. GitHub's Linux
+  run stops before it; on Windows it was the only thing still red (library there: 4,714 passed, 0 failed). **Repaired:** the test brings its own made-up list and never reads the real one. The numbers in the
+  table are from before this repair; now all 8 tests of that file pass.
 
 ## Not tested
 
