@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-28",
+ "updated": "2026-12-29",
  "features": [
   {
    "feature": "Wake word \"NEXUS\" (openWakeWord, own model)",
@@ -1816,6 +1816,60 @@
      "evidence": "live",
      "what": "New (change 299): rings, circles, underlines and arrows on the control or text that was asked for; it never clicks",
      "saw": "Test copy, 32 questions in five programs: 30 right, the place of the mark was checked; middle 93 ms, slowest 1.5 s"
+    }
+   ]
+  },
+  {
+   "feature": "Click what you say (any button, box or list in a window)",
+   "area": "Desktop control",
+   "stars": 3,
+   "evidence": "tests",
+   "tests": 60,
+   "note": "Closing round 1,003 of 1,007 real clicks right on GitHub's Windows machine; not on the owner's laptop.",
+   "lastTested": "2026-12-29",
+   "history": [
+    {
+     "date": "2026-12-29",
+     "from": null,
+     "to": 3,
+     "evidence": "tests",
+     "what": "New (change 307): reads the whole window, chooses from the sentence, presses the program's own way and looks for an effect",
+     "saw": "1,003 of 1,007 real clicks right on GitHub's Windows machine, not on the owner's laptop."
+    },
+    {
+     "date": "2026-12-29",
+     "from": 3,
+     "to": 3,
+     "evidence": "tests",
+     "what": "Closing round of change 307",
+     "saw": "Closing round 1,003 of 1,007 real clicks right on GitHub's Windows machine; not on the owner's laptop."
+    }
+   ]
+  },
+  {
+   "feature": "Four cursors that work together",
+   "area": "Desktop control",
+   "stars": 2.5,
+   "evidence": "tests",
+   "tests": 20,
+   "note": "300 of 300 plans right on GitHub's Windows machine, slowest stop 20 ms; not faster than one cursor in quick programs. Not on the owner's laptop.",
+   "lastTested": "2026-12-29",
+   "history": [
+    {
+     "date": "2026-12-29",
+     "from": null,
+     "to": 2.5,
+     "evidence": "tests",
+     "what": "New (change 307): up to four coloured cursors carry out one request in several programs; off by default",
+     "saw": "All plans right on GitHub's Windows machine. Not yet seen on the owner's laptop."
+    },
+    {
+     "date": "2026-12-29",
+     "from": 2.5,
+     "to": 2.5,
+     "evidence": "tests",
+     "what": "Closing round of change 307",
+     "saw": "300 of 300 plans right on GitHub's Windows machine, slowest stop 20 ms; not faster than one cursor in quick programs. Not on the owner's laptop."
     }
    ]
   }

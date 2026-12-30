@@ -1832,6 +1832,12 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
             }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
+                return Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(serde_json::from_value(slots["parts"].clone()).unwrap_or_default()))).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
+                return Box::pin(run_click_target(app, slots.clone())).await;
+            }
             ParsedIntent::NluResult { intent, slots, .. } if intent == "system_click_element" || intent == "click_element" => {
                 let name = slots.get("name").and_then(|v| v.as_str())
                     .or_else(|| slots.get("element").and_then(|v| v.as_str()))
@@ -2361,6 +2367,12 @@ async fn process_transcript_inner<R: Runtime>(
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
                 return run_laptop(app, slots.clone()).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
+                return Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(serde_json::from_value(slots["parts"].clone()).unwrap_or_default()))).await;
+            }
+            ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
+                return Box::pin(run_click_target(app, slots.clone())).await;
             }
             ParsedIntent::NluResult { intent, slots, .. } if intent == "system_click_element" || intent == "click_element" => {
                 let name = slots.get("name").and_then(|v| v.as_str())
@@ -5343,6 +5355,7 @@ fn note_decision<R: Runtime>(app: &AppHandle<R>, what: &crate::needs_yes::Waitin
         crate::needs_yes::Waiting::Forget { .. } => "memory_forget",
         crate::needs_yes::Waiting::CancelAll { .. } => "cancel_all",
         crate::needs_yes::Waiting::Press { .. } => "press_button",
+        crate::needs_yes::Waiting::Plan => "several_cursors",
     };
     if let Ok(dir) = app.path().app_data_dir() {
         let now = chrono::Utc::now().timestamp();
@@ -5402,6 +5415,7 @@ async fn run_after_yes<R: Runtime>(app: AppHandle<R>, what: crate::needs_yes::Wa
         Waiting::Block { target, platform, days } => run_block_contact(app, target, platform, days).await,
         Waiting::Forget { key } => run_memory_forget(app, key).await,
         Waiting::CancelAll { cmd } => crate::voice_reminders::run(app, cmd).await,
+        Waiting::Plan => run_four_cursors(app, crate::hands_run::Said::Answer(true)).await,
         Waiting::Press { name, x, y, window } => {
             let (request_id, _) = install_new_request(Subsystem::LocalCommand);
             let _armed = crate::ghost_guard::Armed::new();
@@ -7241,8 +7255,13 @@ async fn run_offer_reply<R: Runtime>(
             clear_active_request(&request_id);
             return Box::pin(run_after_yes(app, what)).await;
         }
-        (Offer::Request { what }, _) => {
+        (Offer::Request { what }, answer) => {
             note_decision(&app, &what, "declined", "");
+            // a no to one step: the others that do not need it go on
+            if what == crate::needs_yes::Waiting::Plan && answer == Reply::No {
+                clear_active_request(&request_id);
+                return Box::pin(run_four_cursors(app, crate::hands_run::Said::Answer(false))).await;
+            }
             crate::needs_yes::left_alone(&what)
         }
         (Offer::CodingAgent { prompt }, Reply::Yes) => {
@@ -10906,6 +10925,61 @@ async fn run_screen_point<R: Runtime>(app: AppHandle<R>, slots: serde_json::Valu
     say_and_finish(&app, request_id, line)
 }
 
+/// Several clicks at once (`hands_run`), or the answer to the question of a plan that waits.
+async fn run_four_cursors<R: Runtime>(app: AppHandle<R>, said: crate::hands_run::Said) -> Result<ProcessResult, String> {
+    use crate::hands_run::Out;
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let (own, id) = (app.clone(), request_id.clone());
+    let out = tokio::task::spawn_blocking(move || {
+        let stopped = || was_cancelled(&id);
+        crate::hands_run::run(&own, said, &stopped)
+    })
+    .await
+    .unwrap_or_else(|_| Out::Say("I couldn't do that, sir.".into()));
+    match out {
+        Out::Say(line) => say_and_finish(&app, request_id, line),
+        Out::Confirm(question) => {
+            clear_active_request(&request_id);
+            ask_first(&app, crate::needs_yes::Waiting::Plan, question)
+        }
+    }
+}
+
+/// "Click the blue button next to search", "tick the second box" (`click_run`). What neither the program nor the text on
+/// the screen names goes the older way, which may ask a picture model.
+async fn run_click_target<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
+    use crate::click_run::Out;
+    let Ok(request) = serde_json::from_value::<crate::click_target::Request>(slots) else {
+        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+        return say_and_finish(&app, request_id, "I didn't get that, sir.".into());
+    };
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let asked = request.clone();
+    let out = {
+        // Esc twice stops it, for as long as this runs
+        let _armed = crate::ghost_guard::Armed::new();
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || crate::click_run::carry_out(&app, &asked)).await.unwrap_or_else(|_| Out::Say("I couldn't do that, sir.".into()))
+    };
+    match out {
+        Out::Say(line) => say_and_finish(&app, request_id, line),
+        Out::Confirm { what, question } => {
+            clear_active_request(&request_id);
+            ask_first(&app, what, question)
+        }
+        Out::Which { act, question, window, places } => {
+            let drawn = crate::screen_numbers::ask_which(&app, window, places, act).await;
+            let line = if drawn { question } else { format!("{question} Tell me more about it, for example what is next to it.") };
+            say_and_finish(&app, request_id, line)
+        }
+        Out::NotFound if request.act == crate::click_target::Act::Press && !was_cancelled(&request_id) => {
+            clear_active_request(&request_id);
+            run_click_element(app, request.target).await
+        }
+        Out::NotFound => say_and_finish(&app, request_id, format!("I don't see {} in this window, sir.", request.target)),
+    }
+}
+
 /// "Forget those steps", "what steps do you remember" (`remembered_steps`). Local, no network.
 async fn run_remembered_steps<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
@@ -10927,7 +11001,7 @@ fn change_of(intent: &ParsedIntent, risk: crate::action_kernel::Risk) -> crate::
         // Restarting an app or typing is an action, whatever risk it has; looking something up is not.
         ParsedIntent::OpenApp { .. } | ParsedIntent::CloseApp { .. } | ParsedIntent::GhostAction { .. } | ParsedIntent::StartDictation => Change::Other,
         ParsedIntent::NluResult { intent, .. }
-            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element"].contains(&intent.as_str()) =>
+            if [crate::desktop_keys::LABEL, "system_minimize_window", "system_maximize_window", "system_click_element", crate::click_target::LABEL, crate::hands_run::LABEL].contains(&intent.as_str()) =>
         {
             Change::Other
         }

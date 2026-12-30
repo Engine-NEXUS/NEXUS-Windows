@@ -901,6 +901,16 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     if let Some(cmd) = crate::screen_point::parse(&text) {
         return Some(local_label(crate::screen_point::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
+    // "Click save in Notepad and seven in Calculator": several at once, only with the setting for it.
+    if let Some(parts) = crate::hands_run::parse(&text) {
+        return Some(local_label(crate::hands_run::LABEL, serde_json::json!({ "parts": parts })));
+    }
+    // "Click the blue button next to search", "tick the second box": a control in the window in front.
+    // "Open sign in options" is a page of the Windows settings.
+    let page = text.strip_prefix("open ").is_some_and(|t| crate::windows_settings::page_for(t).is_some());
+    if let Some(cmd) = (!page).then(|| crate::click_target::parse(&crate::click_target::without_fillers(&text, crate::rephrase::bare))).flatten() {
+        return Some(local_label(crate::click_target::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
+    }
     if let Some(cmd) = crate::remembered_steps::parse(&text) {
         return Some(local_label(crate::remembered_steps::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
@@ -11582,6 +11592,9 @@ mod tests {
         ] {
             let result = parse_deterministic(phrase);
             assert!(result.is_some(), "{phrase} should parse");
+            if clicks_the(&result, want) {
+                continue;
+            }
             if let ParsedIntent::ScreenClick { ordinal } = result.unwrap().intent {
                 assert_eq!(ordinal, want, "{phrase}");
             } else {
@@ -12006,14 +12019,21 @@ mod tests {
         }
     }
 
+    /// The chooser counts "the 2nd button" among the buttons (`click_target`), with the number still in the words.
+    fn clicks_the(r: &Option<ParseResult>, nth: u32) -> bool {
+        let word = ["first", "second", "third", "fourth"].get(nth as usize - 1).copied().unwrap_or("none");
+        matches!(r.as_ref().map(|r| &r.intent), Some(ParsedIntent::NluResult { intent, slots, .. }) if intent == crate::click_target::LABEL
+            && slots["target"].as_str().is_some_and(|t| t.split(' ').any(|w| w == word || w.trim_end_matches(|c: char| c.is_ascii_alphabetic()) == nth.to_string())))
+    }
+
     #[test]
     fn test_click_element_by_name_is_deterministic() {
         for (phrase, expected_name) in [
             ("click submit", "submit"),
             ("click on submit", "submit"),
-            ("click the save button", "save"),
-            ("press the ok button", "ok"),
-            ("press the cancel button", "cancel"),
+            ("click the save button", "save button"),
+            ("press the ok button", "ok button"),
+            ("press the cancel button", "cancel button"),
         ] {
             let res = parse_deterministic(phrase);
             assert!(res.is_some(), "'{phrase}' should match");
@@ -12021,8 +12041,8 @@ mod tests {
             assert_eq!(r.source, "deterministic");
             match r.intent {
                 ParsedIntent::NluResult { intent, slots, .. } => {
-                    assert_eq!(intent, "system_click_element");
-                    assert_eq!(slots["name"], expected_name, "for phrase '{phrase}'");
+                    assert_eq!(intent, crate::click_target::LABEL);
+                    assert_eq!(slots["target"].as_str().map(|t| t.trim_start_matches("the ")), Some(expected_name), "for phrase '{phrase}'");
                 }
                 other => panic!("'{phrase}' expected system_click_element, got {other:?}"),
             }
@@ -12035,7 +12055,7 @@ mod tests {
     fn test_click_ordinal_not_shadowed_by_named_click() {
         let res = parse_deterministic("click the 3rd option");
         assert!(res.is_some());
-        assert!(matches!(res.unwrap().intent, ParsedIntent::ScreenClick { ordinal: 3 }));
+        assert!(clicks_the(&res, 3), "{res:?}");
     }
 
     #[test]
@@ -12955,6 +12975,9 @@ mod tests {
         ] {
             let res = parse_deterministic(phrase);
             assert!(res.is_some(), "Expected ScreenClick for '{}'", phrase);
+            if clicks_the(&res, expected) {
+                continue;
+            }
             if let ParsedIntent::ScreenClick { ordinal } = res.unwrap().intent {
                 assert_eq!(ordinal, expected, "Mismatch for '{}'", phrase);
             } else {

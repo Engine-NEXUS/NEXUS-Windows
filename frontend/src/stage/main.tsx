@@ -16,6 +16,7 @@ import { HandOverlay } from "./HandOverlay";
 import { NotifyExpand } from "./NotifyExpand";
 import { BackgroundTaskChip } from "./BackgroundTaskChip";
 import { ReminderRoll } from "./ReminderRoll";
+import { HandCursors } from "./HandCursors";
 import { NumberBadges } from "./NumberBadges";
 import { ScreenMarks } from "./ScreenMarks";
 import { CaptionLiveRegion } from "./CaptionLiveRegion";
@@ -380,6 +381,7 @@ function StageApp() {
       </div>
       <SpatialAnnotationLayer />
       <NumberBadges />
+      <HandCursors />
       <ScreenMarks />
       <AnalyseWave />
       <TourOverlay />

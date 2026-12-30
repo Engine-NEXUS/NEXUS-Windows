@@ -1,0 +1,82 @@
+/* The four cursors of a plan. Clicks go through; the presses never wait for the flight. */
+.hand-cursors {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9998;
+}
+
+/* the tip of the arrow is the place */
+.hand-cursor {
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  transform: translate(var(--x), var(--y));
+  transition: transform var(--fly) ease-out, opacity var(--fly) ease-in;
+  animation: hand-out var(--fly) ease-out;
+}
+.hand-cursor svg {
+  display: block;
+  fill: var(--hand);
+  stroke: var(--stage-text-white);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.hand-cursor b {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1.5px solid var(--stage-text-white);
+  background: var(--stage-surface);
+  color: var(--stage-text-white);
+  font: 700 11px/1 system-ui, sans-serif;
+}
+.hand-cursor--waits {
+  opacity: 0.65;
+}
+.hand-cursor--home {
+  opacity: 0;
+}
+
+.hand-ring {
+  position: absolute;
+  left: -16px;
+  top: -16px;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 3px solid var(--hand);
+  animation: hand-ring var(--ring) ease-out forwards;
+}
+
+@keyframes hand-out {
+  from {
+    transform: translate(var(--orb-x), var(--orb-y)) scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes hand-ring {
+  from {
+    transform: translate(var(--x), var(--y)) scale(0.4);
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--x), var(--y)) scale(1.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hand-cursor {
+    transition: none;
+    animation: none;
+  }
+}

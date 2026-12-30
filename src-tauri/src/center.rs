@@ -88,7 +88,7 @@ pub fn remote_allows(intent: &ParsedIntent) -> bool {
 pub fn supported_nlu_label(label: &str) -> bool {
     matches!(label,
         "youtube_search" | "youtube_journal" | "system_minimize_window"
-        | "system_maximize_window" | "system_click_element" | "click_element" | "system_desktop_key" | "system_laptop"
+        | "system_maximize_window" | crate::click_target::LABEL | crate::hands_run::LABEL | "system_click_element" | "click_element" | "system_desktop_key" | "system_laptop"
         | "system_window_action" | "system_screen_numbers" | "system_screen_point" | "system_remembered_steps"
         | "focus_app" | "browser_new_tab" | "type_text" | "cancel_action"
         | "screen_analysis" | "screen_annotation" | "reverse_engineer"
