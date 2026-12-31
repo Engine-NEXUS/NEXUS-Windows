@@ -28,8 +28,7 @@ Date: 2026-12-31. The owner: "Repair wrong commands". These are the faults that 
 | "Rename the folder to Holiday plans and move it to the desktop" | one very long name | the same |
 | "Show me how to add a printer" | an app called "me how to add a printer" | a normal question |
 
-"Open Spotify and then open Discord" was listed as a fault in 318. That was a mistake of the measurement: the program splits it before the parser sees it. Only the longer
-form with steps had no way to run "open Spotify"; it has one now.
+"Open Spotify and then open Discord" was refused as a whole, because "open Spotify" was not allowed as one of several steps. It is now: the sentence becomes a plan of two steps.
 
 ## When a spoken key is not pressed
 

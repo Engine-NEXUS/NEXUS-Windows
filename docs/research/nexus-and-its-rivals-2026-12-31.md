@@ -22,16 +22,15 @@ model, which may well do it right; no model was connected, so that part was **no
 
 | Sentences | | NEXUS | Benson | opensky |
 |---|---|---:|---:|---:|
-| 100 new everyday commands | right, by itself | **64** | 19 | 11 |
+| 100 new everyday commands | right, by itself | **63** | 19 | 11 |
 | | passed on | 21 | 80 | 88 |
-| | **wrong thing** | **15** | 1 | 1 |
+| | **wrong thing** | **16** | 1 | 1 |
 | 32 commands from opensky's own voice test | right, by itself | 27 | 13 | **32** |
 | | wrong thing | 3 | 0 | 0 |
 | 30 ordinary sentences | started something | 0 | 0 | 0 |
 
-**Corrected later the same day.** The test read only the command parser. "Open Spotify and then open Discord" had been counted as wrong, but the program splits it into two
-steps. "Press control s" and "press command shift p" had been counted as right, but outside Ghost mode the program answered that it cannot do that. The first two cancel
-out (64 stays 64); the third makes 28 into 27.
+**Corrected later the same day.** The test read only the command parser. "Press control s" and "press command shift p" had been counted as right, but outside Ghost mode the
+program answered that it cannot do that. So 64 became 63, and 28 became 27.
 
 **After the repair ([319](../changes/319-wrong-commands-repaired.md)):** of the same 100, NEXUS does 80 by itself, passes on 17, answers 3 with a question or "I can't do that
 yet", and does the wrong thing in none. Of opensky's 32: 30, 2 passed on, none wrong. **This is no blind result any more:** NEXUS was repaired with these sentences in view,
@@ -40,7 +39,7 @@ the rivals were not. The table above stays the fair comparison.
 **How to read it**
 
 - NEXUS does far more by itself, in particular clicking by name, sound and timers. The two others do so little by themselves on purpose: the AI model is their main way.
-- **NEXUS is wrong more often: 15 against 1.** The others leave a sentence they do not know to the model, and NEXUS sometimes guesses. This was the clearest thing to repair.
+- **NEXUS is wrong more often: 16 against 1.** The others leave a sentence they do not know to the model, and NEXUS sometimes guesses. This was the clearest thing to repair.
 - The 100 sentences were written for this test and fixed before any program saw them. They were written, and judged, by the same AI session that works on NEXUS. The 32 are opensky's own, so they favour opensky.
 - Benson hears "stop" in its voice part, before the part tested here; it is counted as right. "Show the desktop" is counted as right too: understood, but there is no desktop on the test machine.
 - All sentences and verdicts: [data](data/rivals-2026-12-31-sentences.tsv).

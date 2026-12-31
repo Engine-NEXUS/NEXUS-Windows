@@ -269,8 +269,8 @@ fn theme_line(dark: bool, after: Option<bool>) -> String {
 
 #[cfg(target_os = "windows")]
 fn theme(dark: bool) -> String {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
     let key = winreg::RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", KEY_READ | KEY_SET_VALUE);
@@ -281,6 +281,8 @@ fn theme(dark: bool) -> String {
             tracing::warn!("theme: {name}: {e}");
         }
     }
+    /// Every window; this version of the `windows` crate has no name for it.
+    const HWND_BROADCAST: HWND = HWND(0xffff);
     // open windows change when they are told
     let what: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
     // SAFETY: the text outlives the call, which waits at most a fifth of a second for a window that hangs.

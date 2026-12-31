@@ -44,7 +44,7 @@ The copy on the laptop was not touched: no computer was connected to this sessio
 
 ## Faults found in NEXUS, not repaired here
 
-**Repaired in [319](319-wrong-commands-repaired.md).** That note also corrects one line below: "Open Spotify and then open Discord" was no fault.
+**Repaired in [319](319-wrong-commands-repaired.md).**
 
 Each sentence was given to the command parser as text. What the running program then says was not seen.
 

@@ -250,8 +250,8 @@ pub(crate) fn slots(text: &str) -> Option<serde_json::Value> {
     if let Some(words) = parse_find(text) {
         return Some(serde_json::json!({ "id": if words.is_empty() { "find_in_page".to_string() } else { format!("{FIND}{words}") } }));
     }
-    // "go to the address bar" was an app of that name
-    if let Some((Action::AddressBar, _)) = parse_shortcut(text) {
+    // "go to the address bar" was an app of that name; "address bar" alone has its own command
+    if let Some((Action::AddressBar, _)) = parse_shortcut(text).filter(|_| clean(text).contains(" to ")) {
         return Some(serde_json::json!({ "id": Action::AddressBar.id() }));
     }
     parse(text).map(|id| serde_json::json!({ "id": id }))
