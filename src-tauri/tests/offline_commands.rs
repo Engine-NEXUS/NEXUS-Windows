@@ -1,7 +1,10 @@
 //! Tests for the new offline local commands (close_app, whatsapp_chat).
 //! Run with: cargo test --lib offline_commands
 
-use nexus_lib::intent_parser::{parse_deterministic, ParsedIntent};
+mod common;
+
+use common::parse_deterministic;
+use nexus_lib::intent_parser::ParsedIntent;
 
 #[test]
 fn test_close_app_chrome() {

@@ -2179,7 +2179,7 @@ fn parse_pr_analyse(text: &str) -> Option<ParseResult> {
 /// - "the pull request in <repo>" → latest PR in repo
 /// - "the pull request [of|by|from] <author> in <repo>" → latest PR by author in repo
 /// - "latest pull request in <repo>" → latest PR in repo
-/// - "the pr of <repo>" → latest PR in repo (when "of" is followed by a known repo)
+/// - "the pr of <repo>" → latest PR in repo (a known repo, or one word that can be a repo name)
 /// - "pr in <repo>" → latest PR in repo (no "the" / "latest")
 /// - "pr [of|by|from] <author> in <repo>" → latest PR by author in repo
 fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
@@ -2311,12 +2311,24 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
         }
     }
 
-    // Pattern 3: "of <repo>" (when "of" is followed by a known repo)
+    // Pattern 3: "of <repo>". The list may not be loaded yet, or the project is new: one word that can be a project name is
+    // taken as one, as after "in"; the command asks GitHub and says so when there is no such project. More words are not.
     if let Some(caps) = regex_captures(after_pr, r"^of\s+(.+)$") {
+        const NOT_A_NAME: &[&str] = &[
+            "this", "that", "these", "those", "it", "mine", "yours", "ours", "his", "hers", "theirs", "him", "her", "them", "me", "us",
+            "you", "today", "yesterday", "everyone", "everything", "someone", "all", "repo", "repository", "project", "codebase",
+        ];
         let repo_part = caps[1].trim();
-        let lower_repo = repo_part.to_lowercase();
+        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
+            return Some(make_result(Some(owner), repo, 1.0, "deterministic"));
+        }
+        let repo = clean_repo_name(repo_part);
+        let lower_repo = repo.to_lowercase();
         if crate::repo_names::is_known(&lower_repo) {
-            return Some(make_result(None, repo_part.to_string(), 0.9, "deterministic"));
+            return Some(make_result(None, repo, 0.9, "deterministic"));
+        }
+        if is_valid_repo_name(repo_part) && !NOT_A_NAME.contains(&lower_repo.as_str()) {
+            return Some(make_result(None, crate::repo_names::corrected(&lower_repo).unwrap_or(repo), 0.85, "deterministic"));
         }
     }
 
@@ -2647,6 +2659,12 @@ fn repo_sound_alias(canonical: &str) -> Option<&'static str> {
         "ledgerai" => Some("ledger-ai"),
         _ => None,
     }
+}
+
+/// For the test programs in `tests/`: only these project names exist, and the user's own list is never read. They link the
+/// library without `cfg(test)`, and the contributor copy's folder on Windows cannot be moved by an environment variable.
+pub fn use_made_up_projects(names: &[&str]) {
+    crate::github_repo_index::use_made_up(names);
 }
 
 /// Map a repo reference to its canonical form via the sound-alias table.
@@ -9512,6 +9530,24 @@ mod tests {
                 assert_eq!(state, "open");
             }
             other => panic!("expected ListPrs for plain PR query, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn the_pr_of_an_unknown_project_is_still_about_a_pull_request() {
+        let label = |t: &str| format!("{:?}", parse_deterministic(t).map(|r| r.intent));
+        for (said, repo) in [
+            ("analyse the pr of zync", "zync"), ("analyse the pr of the zync", "zync"), ("analyse the pr of servxx", "servx"),
+            ("analyse the pr of quuxolotl", "quuxolotl"), ("analyse pull request of quuxolotl", "quuxolotl"),
+            ("analyze the pr of quux-olotl", "quux-olotl"), ("analyse the pr of acme/quuxolotl", "acme/quuxolotl"),
+        ] {
+            let l = label(said);
+            assert!(l.contains("ListPrs") && l.contains(&format!("repo: \"{repo}\"")), "'{said}' -> {l}");
+        }
+        // a person with a project, a pointing word, and several words that fit no project are not a project name
+        assert!(label("analyse the pr of ravi in servx").contains("author: Some(\"ravi\")"));
+        for said in ["analyse the pr of mine", "analyse the pr of today", "analyse the pr of the company", "analyse the pr of my best friend", "analyse quuxolotl"] {
+            assert!(!label(said).contains("ListPrs"), "'{said}' -> {}", label(said));
         }
     }
 
