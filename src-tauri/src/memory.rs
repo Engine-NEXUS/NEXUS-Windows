@@ -187,7 +187,9 @@ pub fn parse_remember(transcript: &str) -> Option<(String, String)> {
         let orig_rest = t.get(3..).unwrap_or("");
         if let Some((k, v)) = split_is(orig_rest) {
             let key = normalize_key(k);
-            if is_personal_attribute(&key) && !clean_value(v).is_empty() {
+            // "my brother is searching for a job", "my friend is worried about ..." tell what goes on, not what is so
+            let passing = v.split_whitespace().next().is_some_and(|x| matches!(x, "worried" | "looking") || x.len() > 5 && x.ends_with("ing"));
+            if is_personal_attribute(&key) && !passing && !clean_value(v).is_empty() {
                 return Some((key, clean_value(v)));
             }
         }

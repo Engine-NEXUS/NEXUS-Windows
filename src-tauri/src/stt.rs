@@ -1258,7 +1258,7 @@ async fn wait_for_local(client: &reqwest::Client) -> Result<(), String> {
             said = true;
             tracing::info!("stt: waiting for local STT server to be ready...");
         }
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
 

@@ -216,6 +216,69 @@ pub(crate) fn closest_known(heard: &[String]) -> Option<String> {
     closest_known_in(heard, &names())
 }
 
+/// How far a heard name may be from a saved one, and how much further the next person must be (docs/changes/306). Tight on
+/// purpose: from 0.18 on "Geetha" became a saved "Jaya", as often as a name was put right.
+const SAVED_FAR: f32 = 0.12;
+const SAVED_CLEARER: f32 = 0.1;
+
+/// Indian names have more than one spelling in English letters: Karthik and Kartik, Pooja and Puja. Pure.
+fn one_spelling(name: &str) -> String {
+    let mut s = plain_spelling(name);
+    for (two, one) in [("th", "t"), ("dh", "d"), ("bh", "b"), ("gh", "g"), ("kh", "k"), ("w", "v")] {
+        s = s.replace(two, one);
+    }
+    let mut out = String::new();
+    for c in s.chars().filter(|c| c.is_alphanumeric()) {
+        if !out.ends_with(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The saved contact whose name sounds like the heard one ("Surish" → "Suresh"). `None` when a saved name has the
+/// heard words as they are, when nothing sounds alike, or when two people do. Pure.
+pub(crate) fn saved_name(heard: &str, saved: &[String]) -> Option<String> {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let said = words(heard);
+    // "my brother", "the family group", a number: not a name to look for
+    if said.is_empty() || said.len() > 3 || matches!(said[0].as_str(), "my" | "the" | "a") || heard.contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    if saved.iter().any(|n| words(n).iter().any(|w| said.contains(w))) || crate::live::commands::wa_open::name_candidates(heard, &[]).len() > 1 {
+        return None;
+    }
+    // The full name leads to one person, the first name to everybody who has it: the lookup behind this asks which.
+    let names: Vec<String> = saved.iter().flat_map(|n| [n.to_lowercase(), words(n).into_iter().next().unwrap_or_default()]).filter(|n| !n.is_empty()).collect();
+    let plain = one_spelling(heard);
+    if let Some(same) = names.iter().find(|n| one_spelling(n) == plain) {
+        return Some(same.clone());
+    }
+    crate::sound_match::PhoneticIndex::new(names.into_iter().map(|n| (n.clone(), n))).nearest_with(&said.join(" "), SAVED_FAR, SAVED_CLEARER).map(|h| h.label)
+}
+
+/// A command that names a contact, with the saved name in place of the one that was heard. Nothing is sent by this: a
+/// message is read back with the name first.
+pub(crate) fn with_saved_name(intent: &mut crate::intent_parser::ParsedIntent, saved: impl FnOnce() -> Vec<String>) {
+    use crate::intent_parser::ParsedIntent::{SendWhatsAppMessage, WhatsappChat, WhatsappRead};
+    if let SendWhatsAppMessage { contact, .. } | WhatsappChat { contact } | WhatsappRead { name: Some(contact) } = intent {
+        if let Some(name) = saved_name(contact, &saved()) {
+            tracing::info!("vocabulary: a saved contact sounds like the heard name");
+            *contact = name;
+        }
+    }
+}
+
+/// The owner's contacts: the imported book, and the people of the WhatsApp memory.
+pub(crate) fn contacts(dir: &std::path::Path) -> Vec<String> {
+    let mut out: Vec<String> = crate::contacts_book::load(dir).into_keys().collect();
+    out.extend(crate::memcore::with_store(dir, crate::memcore::people::load_all).unwrap_or_default().into_iter().map(|p| p.name));
+    out.retain(|n| n.chars().any(char::is_alphabetic));
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// A searchable spelling of a romanized name: words joined, long vowels shortened ("ke sariyaa" → "kesariya",
 /// "husn" → "husn"). Pure.
 pub(crate) fn plain_spelling(name: &str) -> String {
@@ -225,6 +288,21 @@ pub(crate) fn plain_spelling(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_heard_contact_becomes_the_saved_one_that_sounds_like_it() {
+        let saved: Vec<String> = ["Gurpreet Singh", "Neha", "Suresh Das", "Jaya", "Karthik Rao", "Karthik Iyer", "Manoj", "Mom", "Ravi", "Rahul"].iter().map(|s| s.to_string()).collect();
+        let name = |heard: &str| saved_name(heard, &saved);
+        assert_eq!(name("surish").as_deref(), Some("suresh"));
+        assert_eq!(name("jayaa").as_deref(), Some("jaya"));
+        assert_eq!(name("kartik").as_deref(), Some("karthik"), "two people have it: the lookup behind this asks which");
+        for as_it_is in ["neha", "geetha", "rohit", "Gurpreet Singh", "mummy", "my brother", "priya", "the family group", "98765"] {
+            assert_eq!(name(as_it_is), None, "{as_it_is}");
+        }
+        let mut chat = crate::intent_parser::ParsedIntent::WhatsappChat { contact: "surish".into() };
+        with_saved_name(&mut chat, || saved.clone());
+        assert!(matches!(chat, crate::intent_parser::ParsedIntent::WhatsappChat { contact } if contact == "suresh"));
+    }
+
     #[test]
     fn a_reheard_name_finds_the_known_name_that_sounds_like_it() {
         let known: Vec<String> = ["NEXUS", "Spotify", "Kesariya", "Husn", "Arijit Singh", "Tum Hi Ho"].iter().map(|s| s.to_string()).collect();

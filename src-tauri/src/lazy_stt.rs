@@ -1,13 +1,9 @@
-//! Lazy STT server manager Î“Ã‡Ã¶ starts the local faster-whisper STT server
-//! on-demand when the wake word fires, and kills it after idle to save
-//! ~340 MB of RAM at idle.
+//! Starts the speech engine on this computer (`server/stt_server.py`: Moonshine, or Parakeet Ultra when it is chosen, up to
+//! about 750 MB) and stops it again.
 //!
-//! The STT server (server/stt_server.py) uses Moonshine Streaming local
-//! takes ~340 MB of RAM. Instead of running it constantly, we:
-//!   1. Spawn it when the wake word is detected
-//!   2. Kill it after 60 seconds of no transcription requests
-//!
-//! This saves ~340 MB of RAM at idle (the vast majority of the time).
+//! While commands are read by it (no key, privacy mode, or the cloud refuses) it stays: starting it takes 2.7 to 5 s, and
+//! every command after a quiet minute paid for that (docs/changes/306). When it only helped out for a cloud engine it is
+//! stopped after 60 s without a request.
 
 use std::io::BufRead;
 use std::process::Child;
@@ -21,9 +17,11 @@ static STT_RUNNING: AtomicBool = AtomicBool::new(false);
 /// before spawning, so a second caller sees it and returns immediately.
 static STT_STARTING: AtomicBool = AtomicBool::new(false);
 static LAST_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
+/// The model that the running engine was started with.
+static STARTED_WITH: Mutex<String> = Mutex::new(String::new());
 
-const STT_IDLE_TIMEOUT: Duration = Duration::from_secs(60); // 60s idle timeout
-const STT_KEEP_ALIVE: bool = false; // Kill idle STT fallback after 60s to enforce strict <150MB RAM limit
+/// Only for an engine that commands do not use.
+const STT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const STT_PORT: u16 = 39217;
 
 /// Get the STT server script path.
@@ -96,13 +94,26 @@ pub(crate) fn is_stt_responsive() -> bool {
 /// here rather than inherited from the operator shell: English-only operation
 /// must not depend on ambient process configuration.
 pub(crate) fn stt_child_env() -> Vec<(String, String)> {
-    vec![
+    let folder = crate::stt_model::speech_models_dir().map(|d| ("NEXUS_SPEECH_MODELS".to_string(), d.to_string_lossy().to_string()));
+    let mut env = vec![
         ("MOONSHINE_MODEL".to_string(), read_moonshine_model()),
         ("MOONSHINE_LANG".to_string(), "en".to_string()),
         // The engine starts one thread per core by default, and they slow each other down: a short command took 1.9 s on
         // 16 cores and 0.4 s on one, with the same words (docs/changes/286).
         ("MOONSHINE_ORT_SINGLE_THREAD".to_string(), "1".to_string()),
-    ]
+    ];
+    env.extend(folder);
+    env
+}
+
+/// The model to start now: the chosen one, or Moonshine as long as Parakeet Ultra is not on the disk. Then the 390 MB never
+/// stand between the owner and a command.
+fn model_to_start() -> String {
+    let chosen = read_moonshine_model();
+    if chosen == ULTRA_MODEL && !crate::stt_model::can_start(ULTRA_MODEL) {
+        return DEFAULT_MOONSHINE_MODEL.to_string();
+    }
+    chosen
 }
 
 /// Where a build made in a checkout looks for its Python, in order: the path it was built with, then the `.venv` of the
@@ -305,9 +316,11 @@ pub(crate) fn start_stt() -> Result<(), String> {
         }
     };
 
+    let model = model_to_start();
     let child = crate::no_window::command(&python_cmd)
         .arg(&script)
         .envs(stt_child_env())
+        .env("MOONSHINE_MODEL", &model)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn();
@@ -341,6 +354,7 @@ pub(crate) fn start_stt() -> Result<(), String> {
                     .ok();
             }
             *STT_CHILD.lock().unwrap() = Some(c);
+            *STARTED_WITH.lock().unwrap_or_else(|e| e.into_inner()) = model;
             STT_RUNNING.store(true, Ordering::Relaxed);
             STT_STARTING.store(false, Ordering::SeqCst);
             *LAST_REQUEST.lock().unwrap() = Some(Instant::now());
@@ -372,61 +386,59 @@ pub fn mark_stt_request() {
     *LAST_REQUEST.lock().unwrap() = Some(Instant::now());
 }
 
-/// Idle-kill decision. During a Ghost Mode session the user pauses between
-/// commands for a while; killing the sidecar then makes the next command pay a
-/// 10–20 s model load. The sidecar only exists here for local-STT users, and it
-/// is reclaimed the first check after the session ends. While Groq refuses for its daily cap every wake check runs on
-/// this engine; killing it then made each "Nexus" pay a ~4.5 s cold start and time out (2026-12-17 00:46-00:51).
-fn idle_kill_due(idle: Duration, ghost_session_active: bool, cloud_limited: bool) -> bool {
-    !ghost_session_active && !cloud_limited && idle > STT_IDLE_TIMEOUT
+/// Stop it now? Never while commands are read by it: the next one would wait 2.7 to 5 s for the model. Nor during a Ghost
+/// session, whose pauses are long, nor while Groq refuses the wake check: every "Nexus" then runs on this engine, and
+/// each paid a cold start of about 4.5 s and timed out (2026-12-17 00:46-00:51). Pure.
+fn idle_kill_due(idle: Duration, for_commands: bool, ghost_session_active: bool, cloud_limited: bool) -> bool {
+    !for_commands && !ghost_session_active && !cloud_limited && idle > STT_IDLE_TIMEOUT
 }
 
-/// Check if the STT server has been idle for too long and kill it.
-/// Called periodically from a background thread.
-/// NOTE: STT is now kept alive permanently (STT_KEEP_ALIVE=true) because
-/// the idle cost is only ~128 MB and killing it adds 10-15s delay on the
-/// next command (cold model load). The monitor thread still runs for
-/// future use but is a no-op.
-pub fn check_stt_idle() {
-    if STT_KEEP_ALIVE {
-        return; // Never kill â€” keep STT always ready for zero delay
-    }
+/// Another model was chosen, or the chosen one is downloaded now: the running engine is the wrong one. Only between commands.
+fn restart_due(idle: Duration, started_with: &str, wanted: &str) -> bool {
+    idle > Duration::from_secs(8) && started_with != wanted
+}
 
+fn stop_child() -> bool {
+    let child = STT_CHILD.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(mut child) = child else { return false };
+    let _ = child.kill();
+    let _ = child.wait();
+    STT_RUNNING.store(false, Ordering::Relaxed);
+    true
+}
+
+/// Stop an engine that is no longer needed, or start the one that was chosen instead. Called every 10 s from a thread of its
+/// own.
+fn check_stt_idle<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if !STT_RUNNING.load(Ordering::Relaxed) {
         return;
     }
-
-    let should_kill = {
-        let last = LAST_REQUEST.lock().unwrap();
-        match *last {
-            Some(t) => idle_kill_due(
-                Instant::now().duration_since(t),
-                crate::ghost::session_active(),
-                crate::stt::cloud_stt_limited(),
-            ),
-            None => false,
+    let Some(idle) = LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed()) else { return };
+    let started_with = STARTED_WITH.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !started_with.is_empty() && !crate::ghost::session_active() && restart_due(idle, &started_with, &model_to_start()) {
+        if stop_child() && crate::stt::reads_locally(app) {
+            tracing::info!("lazy_stt: another speech model was chosen, starting it");
+            ensure_stt_running();
         }
-    };
-
-    if should_kill {
-        tracing::info!("lazy_stt: STT server idle for {}s Î“Ã‡Ã¶ killing to save RAM", STT_IDLE_TIMEOUT.as_secs());
-        let mut child_guard = STT_CHILD.lock().unwrap();
-        if let Some(mut child) = child_guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        STT_RUNNING.store(false, Ordering::Relaxed);
-        *LAST_REQUEST.lock().unwrap() = None;
+        return;
     }
+    // the settings are only read once it has been quiet long enough
+    if idle <= STT_IDLE_TIMEOUT
+        || !idle_kill_due(idle, crate::stt::reads_locally(app), crate::ghost::session_active(), crate::stt::cloud_stt_limited())
+    {
+        return;
+    }
+    tracing::info!("lazy_stt: commands use another engine and this one was idle for {} s, stopping it", idle.as_secs());
+    stop_child();
+    STT_RUNNING.store(false, Ordering::Relaxed);
+    *LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Start a background thread that periodically checks if STT should be killed.
-pub fn start_idle_monitor() {
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_secs(10));
-            check_stt_idle();
-        }
+/// The thread that calls [`check_stt_idle`].
+pub fn start_idle_monitor<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(10));
+        check_stt_idle(&app);
     });
 }
 
@@ -488,6 +500,9 @@ pub fn spawn_prewarm(app_data_dir: std::path::PathBuf, on_unusable: impl FnOnce(
 /// every installation has always run: until 2026-12-23 the server ignored the size in the setting and loaded medium.
 pub const DEFAULT_MOONSHINE_MODEL: &str = "medium_streaming";
 
+/// Parakeet Ultra: hears clearly better than Moonshine for the same memory (docs/changes/306). Chosen in the Command Hub.
+pub(crate) const ULTRA_MODEL: &str = "parakeet_ultra";
+
 /// The model that a setting means. The old default "small_streaming" is in most settings files although nobody chose it,
 /// and medium ran under that name; it stays medium, or an update would change the engine and download another model
 /// unasked. Small is chosen with the new value "small". Pure.
@@ -495,6 +510,7 @@ fn moonshine_arch(setting: &str) -> &'static str {
     match setting.trim() {
         "small" => "small_streaming",
         "tiny_streaming" => "tiny_streaming",
+        ULTRA_MODEL => ULTRA_MODEL,
         _ => DEFAULT_MOONSHINE_MODEL,
     }
 }
@@ -527,19 +543,13 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn test_idle_kill_waits_for_ghost_session_to_end() {
-        let long = STT_IDLE_TIMEOUT + Duration::from_secs(1);
-        assert!(idle_kill_due(long, false, false));
-        assert!(!idle_kill_due(long, true, false), "keep the sidecar warm during a ghost session");
-        assert!(!idle_kill_due(Duration::from_secs(5), false, false));
-        assert!(!idle_kill_due(STT_IDLE_TIMEOUT, false, false), "strictly greater than the timeout");
-    }
-
-    #[test]
-    fn the_local_engine_stays_warm_while_the_cloud_check_is_used_up() {
-        let long = STT_IDLE_TIMEOUT + Duration::from_secs(600);
-        assert!(!idle_kill_due(long, false, true), "every wake check needs it while Groq refuses");
-        assert!(idle_kill_due(long, false, false), "freed again once Groq answers");
+    fn the_engine_that_reads_the_commands_is_never_stopped_for_being_quiet() {
+        let (long, hours) = (STT_IDLE_TIMEOUT + Duration::from_secs(1), Duration::from_secs(5 * 3600));
+        assert!(!idle_kill_due(long, true, false, false) && !idle_kill_due(hours, true, false, false), "306: each command after a quiet minute waited for the model");
+        assert!(idle_kill_due(long, false, false, false), "a cloud engine reads the commands: its memory is given back");
+        assert!(!idle_kill_due(long, false, true, false), "not during a Ghost session");
+        assert!(!idle_kill_due(hours, false, false, true), "every wake check needs it while Groq refuses");
+        assert!(!idle_kill_due(STT_IDLE_TIMEOUT, false, false, false), "strictly longer than the limit");
     }
 
     #[test]
@@ -549,6 +559,15 @@ mod tests {
         assert_eq!(moonshine_arch("small"), "small_streaming");
         assert_eq!(moonshine_arch("tiny_streaming"), "tiny_streaming");
         assert_eq!(moonshine_arch("nonsense"), "medium_streaming");
+        assert_eq!(moonshine_arch("parakeet_ultra"), "parakeet_ultra");
+    }
+
+    #[test]
+    fn another_model_is_started_between_two_commands_and_only_then() {
+        let quiet = Duration::from_secs(10);
+        assert!(restart_due(quiet, DEFAULT_MOONSHINE_MODEL, ULTRA_MODEL), "Ultra was chosen, or its download is ready");
+        assert!(!restart_due(quiet, ULTRA_MODEL, ULTRA_MODEL));
+        assert!(!restart_due(Duration::from_secs(3), DEFAULT_MOONSHINE_MODEL, ULTRA_MODEL), "a command may still be going on");
     }
 
     /// 2026-12-24: the build folder moved, its Python path was the only one tried, and NEXUS heard nothing for two days.

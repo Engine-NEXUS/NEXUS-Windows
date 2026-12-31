@@ -462,6 +462,30 @@ pub(crate) fn exact_misheard(text: &str) -> Option<String> {
     whole(&usual, &bare(&usual)).or_else(|| by_rule(&usual)).or(Some(usual).filter(|u| heard::whole_order(u)))
 }
 
+/// "Remind remind me", "at elevenam": what an engine writes twice or glues together.
+pub(crate) fn stutters(text: &str) -> String {
+    heard::stutters(text)
+}
+
+/// The same by how it sounds ("dim the skin"): known sentences to try, in this order.
+pub(crate) fn by_sound(text: &str, open_name: bool) -> Vec<String> {
+    let t = short(&bare(text));
+    // "is there an alarm for ten am" asks and orders nothing
+    let asks = ["is there ", "are there ", "do i have ", "did i ", "was there ", "why "].iter().any(|q| norm(text).starts_with(q));
+    if t.is_empty() || t.split(' ').count() > 24 || asks || refused(text) {
+        return Vec::new();
+    }
+    let mut out = heard::by_sound(&t, open_name);
+    // "open microsoft tins please": the name without the word behind it
+    if open_name && t != norm(text) {
+        out.push(t.clone());
+    }
+    if let Some(usual) = heard::usual(&t) {
+        out.extend(heard::by_sound(&usual, open_name));
+    }
+    out
+}
+
 /// "Don't open chrome": the sentence asks for nothing to be done.
 pub(crate) fn refused(text: &str) -> bool {
     sent::refused(&bare(text))

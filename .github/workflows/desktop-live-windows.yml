@@ -107,10 +107,10 @@ jobs:
           path: ${{ runner.temp }}\windows
           retention-days: 14
 
-  # A thousand real clicks, from the spoken sentence to what the program says happened. Only when the last commit says
-  # [clicks].
+  # A thousand real clicks, from the spoken sentence to what the program says happened. Started by hand, or when the last
+  # commit says [clicks].
   clicks:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]'))
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -128,7 +128,7 @@ jobs:
   four:
     env:
       MESSAGE: ${{ github.event.head_commit.message }}
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]'))
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

@@ -1851,7 +1851,8 @@ pub struct NexusSettings {
     #[serde(default)]
     pub logo_dev_publishable_key: String,
     /// Moonshine STT model architecture.
-    /// "medium_streaming" (default), "small" or "tiny_streaming"; see `lazy_stt::moonshine_arch` for what they mean and
+    /// "medium_streaming" (default), "small", "tiny_streaming" or "parakeet_ultra" (not Moonshine; the name of the setting is
+    /// older); see `lazy_stt::moonshine_arch` for what they mean and
     /// why the old value "small_streaming" is medium.
     #[serde(default = "default_moonshine_model")]
     pub moonshine_model: String,

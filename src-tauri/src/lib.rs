@@ -88,6 +88,8 @@ mod action_chooser;
 #[cfg(test)]
 mod owner_sentences;
 #[cfg(test)]
+mod heard_commands;
+#[cfg(test)]
 mod wordings;
 mod hold_audio;
 mod text_target;
@@ -1219,9 +1221,8 @@ pub fn run() {
                 crate::github_repo_index::refresh_cache_if_stale().await;
             });
 
-            // Start STT idle monitor — kills the Python STT sidecar after 5 min
-            // of inactivity to reclaim ~340 MB RAM.
-            crate::lazy_stt::start_idle_monitor();
+            // Stops the speech engine on this computer when commands use another one.
+            crate::lazy_stt::start_idle_monitor(app.handle().clone());
 
             // Pre-warm local STT ~20s after boot (background, non-blocking) so
             // the first voice command answers with zero cold-start delay.

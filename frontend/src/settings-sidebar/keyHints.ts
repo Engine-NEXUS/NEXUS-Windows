@@ -46,7 +46,7 @@ const ENGINE_NAMES: Record<string, string> = {
   deepgram: "Deepgram (cloud)",
   groq: "Groq Whisper large (cloud, most accurate)",
   groq_turbo: "Groq Whisper turbo (cloud, less accurate)",
-  local: "Moonshine on this computer (least accurate)",
+  local: "the speech model on this computer (least accurate)",
 };
 
 /** "Last command: heard by ..." or an empty string before the first command. */
@@ -82,8 +82,8 @@ export function keyTestLine(t: KeyTest): { ok: boolean; text: string } {
 }
 
 /** Values of `moonshineModel`. The old "small_streaming" always loaded medium, so it is shown as medium. */
-export function moonshineChoice(value: string | undefined): "medium_streaming" | "small" | "tiny_streaming" {
-  return value === "small" || value === "tiny_streaming" ? value : "medium_streaming";
+export function moonshineChoice(value: string | undefined): "medium_streaming" | "small" | "tiny_streaming" | "parakeet_ultra" {
+  return value === "small" || value === "tiny_streaming" || value === "parakeet_ultra" ? value : "medium_streaming";
 }
 
 export const GROQ_KEY_URL = "https://console.groq.com/keys";

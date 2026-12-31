@@ -1,4 +1,4 @@
-// The local speech model (about 257 MB, fetched once): what the Command Hub says about it.
+// The local speech model (about 257 MB, Parakeet Ultra 391 MB, fetched once): what the Command Hub says about it.
 
 export type SpeechModelState = "ready" | "downloading" | "missing" | "unknown";
 
@@ -24,10 +24,10 @@ export function speechModelLine(s: SpeechModelStatus | null): string {
       return "Downloaded. Live captions can use it whenever the local speech server is running (no key, no quota, audio stays here).";
     case "downloading": {
       const pct = Math.min(99, Math.round((s.downloaded_mb / s.expected_mb) * 100));
-      return `Downloading in the background: ${s.downloaded_mb} of about ${s.expected_mb} MB (${pct}%). Speech and captions use the cloud meanwhile.`;
+      return `Downloading in the background: ${s.downloaded_mb} of about ${s.expected_mb} MB (${pct}%). Speech goes on with the engine there is meanwhile.`;
     }
     case "missing":
-      return `Not downloaded yet (about ${s.expected_mb} MB, once). Without it, the first local command waits for the whole download.`;
+      return `Not downloaded yet (about ${s.expected_mb} MB, once). Download it now, so that no command has to wait for it.`;
     default:
       return "This system keeps the model somewhere NEXUS cannot check.";
   }
