@@ -183,15 +183,12 @@ How to read the low numbers:
 
 ## Open faults
 
-- "Open desktop" fits GitHub Desktop and Docker Desktop, and the app list picks one of them at random, a different one after each
-  start. NEXUS asks first, but it should ask "which one?". This is in `app_registry.rs`, it was so before.
-- `local_pointer::tests::a_closed_port_is_noticed_at_once` fails in the Windows job on GitHub. It failed there before this change.
+**Update 2026-12-31:** the two failing tests, the random choice between two apps, and "open github desktop", "page up", "page down" and "read my
+messages from the family group" are repaired: [change 316](316-every-failing-test-repaired.md).
+
 - The name, the song or the number is often what is lost: 8 to 12 of 100 text commands do the right thing with a wrong one.
-- "Open github desktop", "page up", "page down" and "read my messages from the family group" are not understood even when
-  every word is right. This is the parser, not the hearing, and is left to the session that owns it.
 - Parakeet 110m writes "ten am" as "ten arm" (repaired) or "tanum" (not repaired). Parakeet Ultra and v3 sometimes write a short
   word like "stop" in another alphabet; `only_english.py` blocks the other alphabets, but a few words then come out wrong.
-- `wordings::every_wording_reaches_its_feature` fails on Linux ("check for windows updates" exists on Windows only). It failed before.
 
 ## Not tested
 
