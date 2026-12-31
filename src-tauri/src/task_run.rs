@@ -376,6 +376,8 @@ mod tests {
     /// The question, the answer and the places are shared by the whole program; one test walks through all of it.
     #[test]
     fn a_question_waits_for_its_answer_and_ends_in_every_case() {
+        // The question is the process-wide offer, which other tests set and clear in parallel.
+        let _g = offer::TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         let long = Duration::from_secs(20);
         // answered
         let answers = |text: &'static str| {
