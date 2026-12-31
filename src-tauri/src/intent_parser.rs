@@ -7494,7 +7494,7 @@ pub(crate) fn parse_coding_command(text: &str) -> Option<ParseResult> {
         r"^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+)?(?:nexus\s+)?(?:update\s+me|tell\s+me|alert\s+me|notify\s+me)\s+when\s+(?:the\s+response\s+is\s+received\s+and\s+)?(?:the\s+)?([a-z0-9_-]+)\s+(?:has\s+)?(?:stopped\s+running|finished|is\s+done)$",
     )
     // "tell me when the kettle is done" watched an agent called "kettle"
-    .filter(|caps| caps.get(1).is_some_and(|m| crate::coder::is_agent_name(m.as_str())))
+    .filter(|caps| caps.get(1).is_some_and(|m| crate::coder::is_agent_name(m.as_str()) || crate::agent_hooks::Agent::from_name(m.as_str()).is_some()))
     {
         let agent = caps.get(1).map(|m| m.as_str().trim().to_string());
         return Some(ParseResult {

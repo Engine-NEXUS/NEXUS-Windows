@@ -270,8 +270,7 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
         return Some(ParsedIntent::FileAction { verb: "list".into(), object: strip_articles(&object), folder, dest: None });
     }
     // a file by its name, wherever it is (`rephrase`)
-    // "without downloading it" is no part of a name
-    if let Some(name) = t.strip_prefix("find file ").filter(|n| !n.contains(" without ")) {
+    if let Some(name) = t.strip_prefix("find file ") {
         return Some(ParsedIntent::FileAction { verb: "find".into(), object: name.trim().to_string(), folder: None, dest: None });
     }
     if let Some(c) = RE_FIND.captures(&t) {
