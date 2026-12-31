@@ -85,6 +85,8 @@ rayon = "1.10"
 petgraph = "0.6"
 # Regex for intent parser patterns
 regex = "1"
+# look-ahead and look-behind, for the word lists of needs_yes (already in the tree via misaki-rs)
+fancy-regex = "0.13"
 # NFKC/NFD for risk_words: "Ｓｅｎｄ" and "Se​nd" read as Send (already in the tree via url/idna)
 unicode-normalization = "0.1"
 # Document Studio D0: read PDF / Word / Excel text in-process, no Python (doc_reader.rs; docx XML is scanned by hand).
@@ -224,6 +226,7 @@ windows = { version = "0.36", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_ProcessStatus",
+    "Win32_System_IO", # DeviceIoControl: the brightness of the laptop's own screen
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug", # MessageBeep: arm/disarm cue for hand mode

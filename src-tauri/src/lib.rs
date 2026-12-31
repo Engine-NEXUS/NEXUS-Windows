@@ -49,6 +49,9 @@ mod device_grounding;
 pub(crate) mod foreground_review;
 pub(crate) mod rea_browser;
 pub(crate) mod usage_counter;
+pub(crate) mod ai_prices;
+pub(crate) mod ai_usage;
+pub(crate) mod ai_usage_page;
 pub(crate) mod api_keys;
 pub(crate) mod brand_logo;
 pub(crate) mod github_profile;
@@ -77,10 +80,15 @@ mod spoken_names;
 mod agent_request;
 mod agent_task;
 mod unmatched;
+mod repo_names;
+mod rephrase;
+mod laptop;
 mod action_catalog;
 mod action_chooser;
 #[cfg(test)]
 mod owner_sentences;
+#[cfg(test)]
+mod wordings;
 mod hold_audio;
 mod text_target;
 // wakeword-oww (default): openWakeWord via tract-onnx (pure Rust, no C++ deps)
@@ -172,6 +180,8 @@ mod agent_watch;
 // The OWW engine uses the existing embedding_model.onnx for speaker embeddings.
 mod meeting_detect;
 mod mic_permissions;
+#[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake")))]
+mod mic_probe;
 mod mpris;
 pub(crate) mod media_player;
 mod architect;
@@ -184,6 +194,7 @@ pub mod github_cmd;
 pub(crate) mod github_data;
 pub(crate) mod live;
 pub(crate) mod router;
+pub(crate) mod thinker;
 pub(crate) mod mcp_client;
 mod coderabbit;
 pub(crate) mod auth_vault;
@@ -214,6 +225,10 @@ pub(crate) mod risk_words;
 pub(crate) mod local_pointer;
 pub(crate) mod ghost_lines;
 pub(crate) mod ghost_planner;
+pub mod task_loop;
+mod task_desktop;
+mod task_model;
+mod task_run;
 pub(crate) mod early_turn;
 pub(crate) mod screen_change;
 pub(crate) mod desktop_control;
@@ -249,6 +264,7 @@ mod power_thread;
 pub(crate) mod agent_autohook;
 pub(crate) mod agent_link;
 pub(crate) mod alert_prerender;
+pub(crate) mod agent_gone;
 pub(crate) mod agent_monitor;
 pub(crate) mod agent_island;
 pub(crate) mod agent_watching;
@@ -272,11 +288,30 @@ pub(crate) mod fares;
 pub(crate) mod directions;
 pub(crate) mod open_routing;
 pub(crate) mod reminder;
+pub(crate) mod alarm_ring;
 pub(crate) mod voice_reminders;
 pub(crate) mod quiet;
 pub(crate) mod place_card;
 pub(crate) mod power_close;
 pub(crate) mod window_tile;
+pub(crate) mod early_words;
+pub(crate) mod window_actions;
+pub(crate) mod screen_numbers;
+pub(crate) mod screen_point;
+pub(crate) mod control_tree;
+pub(crate) mod click_target;
+pub(crate) mod click_run;
+pub(crate) mod hands;
+pub(crate) mod hands_desk;
+pub(crate) mod hands_run;
+#[cfg(test)]
+mod click_fixed;
+#[cfg(test)]
+mod click_wordings;
+#[cfg(target_os = "windows")]
+pub(crate) mod desktop_hands;
+pub(crate) mod remembered_steps;
+pub(crate) mod needs_yes;
 pub(crate) mod latency;
 pub(crate) mod barge_stats;
 pub(crate) mod clause_stream;
@@ -986,6 +1021,7 @@ pub fn run() {
             // Boot-time housekeeping (Phase B–D modules).
             if let Ok(app_data) = app.path().app_data_dir() {
                 usage_counter::init(&app_data);
+                ai_usage::init(&app_data);
                 tts::init_disk_cache(&app_data); // persisted stock voice lines (instant acks, no re-render per boot)
                 diary::log_boot_rollup(&app_data);
                 // Last session's resume points, captured BEFORE the recorder
@@ -1126,6 +1162,7 @@ pub fn run() {
                 #[cfg(target_os = "windows")]
                 {
                     let h = app.handle().clone();
+                    crate::hands_run::init(dir.clone());
                     crate::ghost_guard::init(
                         dir,
                         Box::new(move || crate::hotkey::cancel_everything(&h, "esc-twice", crate::ghost::session_active())),
@@ -1176,6 +1213,12 @@ pub fn run() {
                 crate::router::probe_provider_health(&handle).await;
             });
 
+            // The owner's project names, so the first GitHub command knows them. No-op without a GitHub connection.
+            tauri::async_runtime::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+                crate::github_repo_index::refresh_cache_if_stale().await;
+            });
+
             // Start STT idle monitor — kills the Python STT sidecar after 5 min
             // of inactivity to reclaim ~340 MB RAM.
             crate::lazy_stt::start_idle_monitor();
@@ -1185,7 +1228,16 @@ pub fn run() {
             // No-op for Groq cloud users (saves RAM).
             if let Ok(dir) = app.path().app_data_dir() {
                 if memcore::flag(&dir, "sttPrewarm", true) {
-                    crate::lazy_stt::spawn_prewarm(dir);
+                    let handle = app.handle().clone();
+                    crate::lazy_stt::spawn_prewarm(dir, move |why| {
+                        tracing::error!("boot: NEXUS cannot hear commands right now, the local speech engine {why}");
+                        crate::orchestrator::speak_proactive_alert(
+                            &handle,
+                            crate::stt::failure_line(&handle, &why).to_string(),
+                            crate::google::types::AlertUrgency::High,
+                            "stt_unavailable".to_string(),
+                        );
+                    });
                 }
             }
 
@@ -1547,9 +1599,15 @@ pub fn run() {
             commands::start_stt_capture,
             directed::directed_gate,
             usage_counter::get_usage_stats,
+            ai_usage_page::ai_usage_summary,
+            ai_usage_page::ai_usage_clear,
             api_keys::api_keys_list,
             api_keys::api_key_set,
             api_keys::api_key_test,
+            thinker::thinker_list,
+            thinker::thinker_set,
+            thinker::thinker_models,
+            thinker::thinker_test,
             api_keys::api_key_delete,
             api_keys::api_keys_count,
             github_profile::github_profile,

@@ -14,7 +14,7 @@
 import { holdEndClosesOrb, wakeWhileListeningCancels } from "./holdOrb";
 import { stateAfterBargeResume } from "./bargeOrb";
 import { preloadSileroVad, preloadMicVad, stopVad } from "../audio/vad";
-import { abortCapture, processTranscript, resetMissStreak } from "../audio/recorder";
+import { abortCapture, noteCall, processTranscript, resetMissStreak } from "../audio/recorder";
 import { stopTts, isRustTtsPlaying } from "../audio/ttsPlayer";
 import { transcribeAudio } from "../audio/stt";
 import { useAssistant } from "../store/assistant";
@@ -251,7 +251,7 @@ async function setupOrbWakeListener() {
   try {
     const { listen } = await import("@tauri-apps/api/event");
     await listen<{ source?: string }>("orb:wake", (event) => {
-      resetMissStreak();
+      noteCall();
       (window as any).__NEXUS_WAKE_SOURCE = event.payload?.source ?? "orb:wake";
       (window as any).__NEXUS_WAKE__?.();
     });
@@ -438,6 +438,7 @@ export interface SttTranscriptTurn {
     confidence: number;
     source: string;
   };
+  stt_error?: string | null;
 }
 
 export type SttTranscriptPayload = string | SttTranscriptTurn;
@@ -459,6 +460,7 @@ async function setupSttTranscriptListener() {
               language: payload.language ?? "en",
               intentLabel: payload.intent_label,
               preParsed: payload.pre_parsed,
+              sttError: payload.stt_error ?? undefined,
               initiation: useAssistant.getState().ghostActive ? ("ghost" as const) : ("explicit" as const),
             };
       console.log(`[NEXUS] stt:transcript event received: "${transcript}" intent=${typeof payload === "object" ? payload.intent_label : "none"}`);

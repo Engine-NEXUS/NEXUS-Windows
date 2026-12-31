@@ -29,6 +29,25 @@ pub fn shared_client() -> &'static reqwest::Client {
     })
 }
 
+/// Run a request of `shared_client()` from an ordinary thread and wait for it, on the app's own runtime. The client keeps
+/// its connections open, and each one is driven by the runtime that opened it. With a private runtime per thread, a wake
+/// check got the connection of the command before it, whose runtime sleeps between commands: no answer until the time limit,
+/// and the call was refused (test copy 2026-12-27, both calls that followed a command).
+pub(crate) fn wait_for_request<F: std::future::Future>(work: F) -> F::Output {
+    tauri::async_runtime::block_on(work)
+}
+
+/// "Nexus, open Chrome" in one breath: the end of the name is in the recording, and the local engine writes it as the
+/// number of a list ("6. Open Chrome.", 5 of 24 on 2026-12-27). Nobody starts a command like that. Pure.
+pub(crate) fn without_list_number(text: &str) -> &str {
+    let t = text.trim_start();
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+    match t[digits..].strip_prefix(". ").map(str::trim_start) {
+        Some(rest) if (1..=2).contains(&digits) && rest.starts_with(char::is_alphabetic) => rest,
+        _ => text,
+    }
+}
+
 /// Non-blocking wake-time warmup for `shared_client()` (rate-limited by `router::WARM_MIN_GAP_MS`).
 /// Opens TLS to Groq on a background task while the user speaks so the first STT upload pays no handshake cost.
 pub fn prewarm<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -69,6 +88,7 @@ impl SttState {
 }
 
 const STT_URL: &str = "http://127.0.0.1:39217/transcribe";
+const LISTEN_URL: &str = "http://127.0.0.1:39217/listen";
 
 /// Turn-packet markers (approach A): which STT path ran + whether the
 /// hallucination filter rewrote the text. Written at every branch of
@@ -340,6 +360,13 @@ pub(crate) fn cloud_stt_limited() -> bool {
 pub(crate) fn command_model_refused<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     crate::cloud_refusals::refused(crate::cloud_refusals::GROQ, crate::stt_groq::GROQ_COMMAND_MODEL)
         && crate::commands::read_remember_refusals(app)
+}
+
+/// Start loading the local engine now when it is the one the next command will use (it needs about 5 s).
+pub(crate) fn warm_local_if_needed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if stt_uses_local_path(app) || commands_refused(app) {
+        std::thread::spawn(crate::lazy_stt::ensure_stt_running);
+    }
 }
 
 /// Neither Groq model can take a COMMAND right now.
@@ -637,6 +664,58 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
     Ok(filtered)
 }
 
+/// Does a command go to the engine on this computer first right now? (Privacy mode, no cloud key, or the cloud refuses.)
+pub(crate) fn reads_locally<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    let deepgram = !crate::commands::read_api_key(app, "deepgram").is_empty() && !deepgram_refused(app);
+    let groq = !crate::commands::read_groq_api_key(app).is_empty() && !commands_refused(app);
+    choose_route(crate::commands::read_local_stt_only(app), deepgram, groq).first() == Some(&SttEngine::Local)
+}
+
+/// `early_words`: this computer's reading of a recording that may still go on. It ends in silence like the finished one.
+pub(crate) async fn read_early(samples: &[i16]) -> Result<String, String> {
+    local_raw(&with_closing_silence(samples), shared_client()).await
+}
+
+/// `early_words`: the next piece of a command that is still being spoken, for this computer's engine. `at`: how many
+/// samples of this turn it has already. The answer to the `last` piece is the whole text.
+pub(crate) async fn listen(turn: u64, at: usize, piece: &[i16], last: bool) -> Result<String, String> {
+    crate::lazy_stt::start_stt().map_err(|why| format!("the local speech engine cannot start: {why}"))?;
+    crate::lazy_stt::mark_stt_request();
+    let client = shared_client();
+    if at == 0 {
+        wait_for_local(client).await?;
+    }
+    let body: Vec<u8> = piece.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let resp = client
+        .post(format!("{LISTEN_URL}?turn={turn}&at={at}&last={last}"))
+        .timeout(std::time::Duration::from_secs(4))
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("the speech engine answered {}", resp.status()));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json["text"].as_str().unwrap_or("").trim().to_string())
+}
+
+/// Is there anything to read in this recording?
+pub(crate) fn worth_reading(samples: &[i16]) -> bool {
+    matches!(check_audio_pre_gate(samples), AudioPreGate::Pass)
+}
+
+/// The words of `early_words` go the way of every other local command: same filter, same notes for Settings.
+pub(crate) fn accept_early<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &str) -> String {
+    mark_path(if crate::commands::read_local_stt_only(app) { 4 } else { 2 });
+    heard_by("local");
+    note_weaker_engine(app);
+    let filtered = filter_transcript_counted(text);
+    mark_filtered(text, &filtered);
+    tracing::info!("stt: local transcript, read early: '{}'", loggable(&filtered));
+    filtered
+}
+
 /// The words as the speech engine wrote them, from the configured route (Deepgram, then Groq, then the local engine),
 /// with the engine's name. Nothing is judged here: each caller applies its own filter.
 async fn raw_transcript<R: tauri::Runtime>(
@@ -726,12 +805,7 @@ async fn raw_transcript<R: tauri::Runtime>(
                 }
             }
             mark_path(7);
-            // Without this the user got silence: an empty transcript and a
-            // "didn't catch that" loop with no hint that no speech engine was
-            // running at all (no Python sidecar, no cloud key).
-            if let Some(app) = app {
-                note_stt_unavailable(app);
-            }
+            // The caller tells the user (`failure_line`): a command as its reply, typing in its own words.
             Err(e)
         }
     }
@@ -994,35 +1068,65 @@ fn note_weaker_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     crate::orchestrator::speak_proactive_alert(app, text.to_string(), crate::google::types::AlertUrgency::Medium, format!("stt_weaker_{kind}_{day}"));
 }
 
+/// Start of the errors that mean "say it again in a moment", not "something is broken".
+const STILL_STARTING: &str = "the local speech engine is still starting";
+const TOO_SLOW: &str = "speech-to-text took too long";
+
 /// What to tell the user when NO speech engine could transcribe. Pure.
+///   * the local engine is loading, or an engine was too slow: say it again;
 ///   * no Groq key: the free cloud key is the easy fix;
 ///   * key present but "Local STT only" on: the toggle is the fix;
+///   * Groq rejects the key: a new key is the fix, never "check your internet";
 ///   * key present and cloud mode: Groq AND local both failed → connectivity.
-pub fn stt_unavailable_guidance(has_groq_key: bool, local_only: bool) -> &'static str {
-    if !has_groq_key {
+pub fn stt_unavailable_guidance(error: &str, has_groq_key: bool, local_only: bool, key_rejected: bool) -> &'static str {
+    if error.starts_with(STILL_STARTING) {
+        "My speech engine is still starting, sir. Please say that again in a moment."
+    } else if error.starts_with(TOO_SLOW) {
+        "I could not make out your words in time, sir. Please say that again."
+    } else if !has_groq_key {
         "I can't turn your speech into text, sir — my local speech engine isn't running. Add a free Groq key in Command Hub, Accounts, or install Python with the Moonshine package for offline speech."
     } else if local_only {
         "I can't turn your speech into text, sir — speech is set to local only and the local engine isn't running. Turn off Local STT only in Command Hub to use Groq, or install Python with the Moonshine package."
+    } else if key_rejected {
+        "I can't turn your speech into text, sir. Groq no longer accepts your key, and my local speech engine isn't running. Please save a new key in Command Hub, under API Keys."
     } else {
         "I can't reach any speech engine right now, sir. Check your internet connection."
     }
 }
 
-static STT_GUIDE_SPOKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The spoken reply to a command that could not be turned into words. Every such command gets it: this used to be a
+/// background notice, once per run, and the notice policy dropped it as "rate limited", so NEXUS just went quiet.
+pub(crate) fn failure_line<R: tauri::Runtime>(app: &tauri::AppHandle<R>, error: &str) -> &'static str {
+    stt_unavailable_guidance(
+        error,
+        !crate::commands::read_groq_api_key(app).is_empty(),
+        crate::commands::read_local_stt_only(app),
+        crate::cloud_refusals::key_refused(crate::cloud_refusals::GROQ),
+    )
+}
 
-/// Speak the "no speech engine" guide ONCE per run (never nag every utterance).
-fn note_stt_unavailable<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if STT_GUIDE_SPOKEN.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
-    let has_key = !crate::commands::read_groq_api_key(app).is_empty();
-    let local_only = crate::commands::read_local_stt_only(app);
-    crate::orchestrator::speak_proactive_alert(
-        app,
-        stt_unavailable_guidance(has_key, local_only).to_string(),
-        crate::google::types::AlertUrgency::Medium,
-        "stt_unavailable".to_string(),
-    );
+/// Longest time one command may spend in speech-to-text, whatever engine is tried. The screen shows "thinking" meanwhile,
+/// so nothing behind it may wait without an end (2026-12-25: 101 s for an engine that could not start).
+pub(crate) fn command_time_limit(samples: usize) -> std::time::Duration {
+    std::time::Duration::from_secs(35) + std::time::Duration::from_millis(samples as u64 / 16)
+}
+
+/// [`transcribe_samples`] for a spoken command, with an end.
+pub(crate) async fn within_time_limit(
+    samples: usize,
+    work: impl std::future::Future<Output = Result<String, String>>,
+) -> Result<String, String> {
+    end_after(command_time_limit(samples), work).await
+}
+
+async fn end_after(
+    limit: std::time::Duration,
+    work: impl std::future::Future<Output = Result<String, String>>,
+) -> Result<String, String> {
+    tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
+        tracing::error!("stt: no engine answered within {} s, giving this command up", limit.as_secs());
+        Err(format!("{TOO_SLOW} ({} s)", limit.as_secs()))
+    })
 }
 
 /// Verbose variant for the wake-word verifier (v3 confidence gate).
@@ -1079,7 +1183,7 @@ pub async fn transcribe_samples_verbose<R: tauri::Runtime>(
     }
 
     // Fallback: local sidecar returns plain text (no segment metadata).
-    match transcribe_local(samples, client).await {
+    match transcribe_local(&with_closing_silence(samples), client).await {
         // already filtered by `transcribe_local`
         Ok(text) => Ok((text, Vec::new())),
         Err(e) => {
@@ -1087,6 +1191,20 @@ pub async fn transcribe_samples_verbose<R: tauri::Runtime>(
             Err(e)
         }
     }
+}
+
+/// Silence added after a wake call before the local engine reads it: 0.5 s.
+const CLOSING_SILENCE: usize = 8_000;
+
+/// The local engine drops or guesses the last word when the sound stops right at its end, and a wake call IS its last word:
+/// the wake model fires while it is still being spoken. Measured 2026-12-27 on 29 computer-voice calls cut where the wake
+/// model fired: the name was read in 1 as sent before, in 27 with this silence. Real silence costs waiting; this does not.
+/// Pure.
+fn with_closing_silence(samples: &[i16]) -> Vec<i16> {
+    let mut out = Vec::with_capacity(samples.len() + CLOSING_SILENCE);
+    out.extend_from_slice(samples);
+    out.resize(samples.len() + CLOSING_SILENCE, 0);
+    out
 }
 
 /// Pure: would a transcription use the local sidecar? (privacy mode, or no
@@ -1116,36 +1234,40 @@ pub async fn transcribe_local(samples: &[i16], client: &reqwest::Client) -> Resu
     Ok(filtered)
 }
 
-/// The local engine's words, unfiltered.
-async fn local_raw(samples: &[i16], client: &reqwest::Client) -> Result<String, String> {
-    // Ensure the STT server is running (lazy start)
-    crate::lazy_stt::ensure_stt_running();
-    crate::lazy_stt::mark_stt_request();
+/// How long a command waits for the local engine to load (about 5 s warm, 15 s right after a cold start).
+const LOCAL_READY_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-    let mut ready = false;
-    for attempt in 0..40 {
-        let health = client
-            .get("http://127.0.0.1:39217/health")
-            .timeout(std::time::Duration::from_secs(2))
-            .send()
-            .await;
-
-        if let Ok(resp) = health {
-            if resp.status().is_success() {
-                ready = true;
-                break;
-            }
+/// Wait until the local engine answers. Ends at once when it stopped, and after [`LOCAL_READY_WAIT`] in any case: 40 tries
+/// of up to 2.5 s each used to be called "20 s" and took 100.
+async fn wait_for_local(client: &reqwest::Client) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + LOCAL_READY_WAIT;
+    let mut said = false;
+    loop {
+        let health = client.get("http://127.0.0.1:39217/health").timeout(std::time::Duration::from_secs(2)).send().await;
+        if health.is_ok_and(|r| r.status().is_success()) {
+            return Ok(());
         }
-
-        if attempt == 0 {
+        if crate::lazy_stt::engine_is_down() {
+            return Err("the local speech engine stopped while starting".to_string());
+        }
+        if std::time::Instant::now() >= deadline {
+            crate::lazy_stt::forget_silent_external();
+            return Err(format!("{STILL_STARTING} ({} s)", LOCAL_READY_WAIT.as_secs()));
+        }
+        if !said {
+            said = true;
             tracing::info!("stt: waiting for local STT server to be ready...");
         }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     }
+}
 
-    if !ready {
-        return Err("STT server did not become ready in 20s".to_string());
-    }
+/// The local engine's words, unfiltered.
+async fn local_raw(samples: &[i16], client: &reqwest::Client) -> Result<String, String> {
+    // Ensure the STT server is running (lazy start). An engine that cannot start is an answer, not something to wait for.
+    crate::lazy_stt::start_stt().map_err(|why| format!("the local speech engine cannot start: {why}"))?;
+    crate::lazy_stt::mark_stt_request();
+    wait_for_local(client).await?;
 
     let wav_bytes = encode_wav_for_upload(samples, 16000)?;
     tracing::info!("stt: sending {} bytes WAV to {}", wav_bytes.len(), STT_URL);
@@ -1734,7 +1856,7 @@ mod tests {
 
     use super::apply_hallucination_filter;
     use super::{filter_transcript_counted, hallucination_stats};
-    use super::stt_unavailable_guidance;
+    use super::{command_time_limit, end_after, stt_unavailable_guidance, within_time_limit, STILL_STARTING, TOO_SLOW};
 
     /// B10: the local engine's output goes through the same filter as Groq's.
     #[test]
@@ -1749,6 +1871,18 @@ mod tests {
         let src = include_str!("stt.rs");
         let command_route = src.split("pub async fn transcribe_local(").nth(1).unwrap().split("async fn local_raw(").next().unwrap();
         assert!(command_route.contains("filter_transcript_counted(&text)"), "the command route filters local output");
+    }
+
+    /// The wake check's local reading must end in silence, or the engine loses the name (1 of 29 read).
+    #[test]
+    fn a_wake_call_ends_in_silence_for_the_local_engine() {
+        let out = super::with_closing_silence(&[7, -7, 7]);
+        assert_eq!((&out[..3], out.len()), (&[7i16, -7, 7][..], 3 + super::CLOSING_SILENCE));
+        assert!(out[3..].iter().all(|s| *s == 0));
+        assert!(super::CLOSING_SILENCE >= 16 * 400);
+        let src = include_str!("stt.rs").replace("\r\n", "\n");
+        let check = src.split("pub async fn transcribe_samples_verbose<").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(check.contains("transcribe_local(&with_closing_silence(samples), client)"), "the wake check uses it");
     }
 
     #[test]
@@ -1885,12 +2019,28 @@ mod tests {
 
     #[test]
     fn test_stt_unavailable_guidance_names_the_right_fix() {
-        assert!(stt_unavailable_guidance(false, true).contains("free Groq key"));
-        assert!(stt_unavailable_guidance(false, false).contains("free Groq key"));
-        assert!(stt_unavailable_guidance(true, true).contains("Local STT only"));
-        assert!(stt_unavailable_guidance(true, false).contains("internet"));
+        let line = |has_key, local_only, rejected| stt_unavailable_guidance("the local speech engine cannot start: x", has_key, local_only, rejected);
+        assert!(line(false, true, false).contains("free Groq key"));
+        assert!(line(false, false, false).contains("free Groq key"));
+        assert!(line(true, true, false).contains("Local STT only"));
+        assert!(line(true, false, false).contains("internet"));
         // Never blames the network when the real cause is a missing engine/key.
-        assert!(!stt_unavailable_guidance(false, true).contains("internet"));
+        assert!(!line(false, true, false).contains("internet"));
+        // The owner's laptop on 2026-12-25: a rejected key and no local engine.
+        assert!(line(true, false, true).contains("new key"));
+        assert!(!line(true, false, true).contains("internet"));
+        assert!(stt_unavailable_guidance(&format!("{STILL_STARTING} (20 s)"), true, false, true).contains("say that again"));
+        assert!(stt_unavailable_guidance(&format!("{TOO_SLOW} (38 s)"), true, false, false).contains("say that again"));
+    }
+
+    /// 2026-12-25 22:55: "thinking" for 101 s, until the owner pressed the key.
+    #[tokio::test]
+    async fn a_command_never_waits_without_an_end() {
+        let never = std::future::pending::<Result<String, String>>();
+        let err = end_after(std::time::Duration::from_millis(20), never).await.unwrap_err();
+        assert!(err.starts_with(TOO_SLOW));
+        assert!(command_time_limit(16_000 * 4) <= std::time::Duration::from_secs(40));
+        assert_eq!(within_time_limit(16_000, async { Ok("yes".to_string()) }).await.unwrap(), "yes");
     }
 
     #[test]
@@ -2635,6 +2785,51 @@ mod tests {
         ] {
             assert_eq!(apply_hallucination_filter(junk), "", "'{junk}' must filter");
         }
+    }
+
+    #[test]
+    fn a_list_number_before_a_command_is_the_end_of_the_name() {
+        for (heard, command) in [
+            ("6. Open Chrome.", "Open Chrome."), ("10. What time is it?", "What time is it?"), (" 6. shut down the laptop", "shut down the laptop"),
+            ("6 30", "6 30"), ("10.", "10."), ("2.5 times 4", "2.5 times 4"), ("7. 30", "7. 30"), ("100. Go", "100. Go"), ("Open Chrome.", "Open Chrome."), ("", ""),
+        ] {
+            assert_eq!(super::without_list_number(heard), command, "{heard}");
+        }
+    }
+
+    /// Test copy, 2026-12-27: every wake check after a spoken command waited in vain for the speech engine. The connection it
+    /// was given belonged to the thread of the command, which was asleep.
+    #[test]
+    fn a_connection_of_a_waiting_thread_still_answers() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/health", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in server.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let (mut stream, mut buf) = (stream, [0u8; 2048]);
+                    while stream.read(&mut buf).is_ok_and(|n| n > 0) {
+                        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                    }
+                });
+            }
+        });
+        let client = reqwest::Client::new();
+        let ask = move |client: &reqwest::Client| {
+            super::wait_for_request(async { client.get(&url).timeout(std::time::Duration::from_secs(2)).send().await.unwrap().text().await.unwrap() })
+        };
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let (c, a) = (client.clone(), ask.clone());
+        let (first, answered) = std::sync::mpsc::channel();
+        let command = std::thread::spawn(move || {
+            first.send(a(&c)).unwrap();
+            let _ = wait.recv(); // the thread of the commands, waiting for the next one
+        });
+        assert_eq!(answered.recv().unwrap(), "ok");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(std::thread::spawn(move || ask(&client)).join().expect("the wake check gets its answer"), "ok");
+        done.send(()).unwrap();
+        command.join().unwrap();
     }
 
     fn normalized(s: &str) -> String {

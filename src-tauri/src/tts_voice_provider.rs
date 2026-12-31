@@ -256,7 +256,13 @@ pub async fn synthesize_api(choice: &VoiceChoice, text: &str) -> Result<(Vec<f32
     for (k, v) in headers {
         req = req.header(k, v);
     }
-    let resp = req.send().await.map_err(|e| format!("request failed: {}", e.without_url()))?;
+    let service = match choice.provider {
+        VoiceProvider::Groq => "groq",
+        VoiceProvider::ElevenLabs => "elevenlabs",
+        _ => "openai",
+    };
+    let mut ai_use = crate::ai_usage::call(service, &choice.model, "voice");
+    let resp = ai_use.send(req).await.map_err(|e| format!("request failed: {}", e.without_url()))?;
     let status = resp.status().as_u16();
     let bytes = resp.bytes().await.map_err(|e| format!("reading audio failed: {}", e.without_url()))?;
     if !(200..300).contains(&status) {
@@ -264,6 +270,7 @@ pub async fn synthesize_api(choice: &VoiceChoice, text: &str) -> Result<(Vec<f32
     }
     let (samples, sr) = decode_body(choice.provider, &bytes)?;
     let total_ms = samples.len() as u64 * 1000 / (sr as u64).max(1);
+    ai_use.more_audio(total_ms);
     let words = crate::tts::estimate_words(text, total_ms);
     let envelope = crate::tts::compute_envelope(&samples, sr, crate::tts::ENVELOPE_FRAME_MS);
     Ok((

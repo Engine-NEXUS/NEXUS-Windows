@@ -53,6 +53,7 @@ fn keys() -> ProviderKeys {
         cerebras: read("cerebras", "cerebrasApiKey"),
         ask_refused: false,
         no_backup: false,
+        own: None,
     }
 }
 

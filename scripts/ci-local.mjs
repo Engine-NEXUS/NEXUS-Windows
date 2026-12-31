@@ -91,6 +91,7 @@ add("rust", "Cargo test (lib + integration)", "src-tauri", "cargo test --tests -
 // ── desktop-control-offline.yml: a small crate that compiles some app files on their own ─────────────────────────────────
 add("desktop", "Desktop control harness", ".", "cargo test --locked --manifest-path scripts/desktop-control-harness/Cargo.toml");
 add("desktop", "Desktop control trials", ".", "python -m unittest discover -s scripts -p test_desktop_control_trials.py");
+add("desktop", "Clicking on real programs, four cursors", ".", "node scripts/clicking-harness/check.mjs");
 add("desktop", "Desktop control contract", ".", "node --test scripts/desktop-control-contract.test.mjs");
 
 // ── agent-watch-offline.yml and contributor-setup.yml: GitHub runs these ONLY on a pull request, never on a push ────────

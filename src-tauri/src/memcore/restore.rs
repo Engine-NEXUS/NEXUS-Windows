@@ -51,7 +51,7 @@ impl Plan {
     }
 }
 
-fn item_for(a: &SessionApp, path_ok: &dyn Fn(&str) -> bool) -> Option<Item> {
+pub(crate) fn item_for(a: &SessionApp, path_ok: &dyn Fn(&str) -> bool) -> Option<Item> {
     if a.packaged {
         return Some(Item::Packaged { label: a.label.clone() });
     }
@@ -169,7 +169,7 @@ fn spawn_detached(cmd: &mut std::process::Command) -> Result<(), String> {
 }
 
 /// Launch one item. Blocking but quick (spawn only).
-fn launch(item: &Item) -> Result<(), String> {
+pub(crate) fn launch(item: &Item) -> Result<(), String> {
     match item {
         Item::Exe { path, args, .. } => spawn_detached(std::process::Command::new(path).args(args)),
         Item::Browser { path, .. } => {

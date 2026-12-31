@@ -65,32 +65,50 @@ const PLACEHOLDERS: &[&str] = &[
 fn is_what_i_say(object: &str) -> bool {
     let w: Vec<&str> = object.split_whitespace().collect();
     let rest = match w.as_slice() {
+        ["whatever", "comes", "out", "of", "my", "mouth"] => return true,
         ["what" | "whatever" | "everything" | "anything" | "as", rest @ ..] => rest,
         ["all", "that", rest @ ..] => rest,
+        ["the", "words", rest @ ..] | ["each" | "every", "word", rest @ ..] => rest,
+        ["all", rest @ ..] => rest,
+        ["while" | "when", rest @ ..] => rest,
+        // "my words", "my speech"
+        ["my", "words" | "speech" | "voice" | "dictation"] | ["my", "spoken", "words"] => return true,
         _ => return false,
     };
-    matches!(
-        rest,
-        ["i", "say" | "speak" | "dictate" | "said"]
-            | ["i'm", "saying" | "speaking" | "dictating"]
-            | ["i", "am", "saying" | "speaking" | "dictating"]
-            | ["i", "tell", "you"]
-            | ["that", "i", "say" | "speak"]
-    )
+    let rest = rest.strip_prefix(&["that"]).unwrap_or(rest);
+    let rest = match rest {
+        ["i'm" | "i'll", rest @ ..] | ["i", "am" | "will" | "just", rest @ ..] | ["i", rest @ ..] => rest,
+        _ => return false,
+    };
+    let after = match rest {
+        ["say" | "speak" | "talk" | "tell" | "dictate" | "said" | "saying" | "speaking" | "talking" | "telling" | "dictating", after @ ..] => after,
+        ["am", "saying" | "speaking" | "talking" | "telling" | "dictating", after @ ..] => after,
+        _ => return false,
+    };
+    after.iter().all(|w| matches!(*w, "to" | "you" | "now" | "next" | "aloud" | "out" | "loud" | "here" | "in" | "this" | "box"))
 }
 
 /// Names of the mode itself.
 const MODES: &[&str] = &[
     "typing", "typing mode", "voice typing", "voice typing mode", "dictation", "dictation mode", "voice dictation",
     "dictating", "ghostwriter", "ghostwriter mode", "ghost writer", "ghost writer mode", "ghostwriting", "ghost writing",
-    "the typing", "hands free typing",
+    "the typing", "hands free typing", "speech to text", "the dictation", "a dictation", "the dictation mode", "the ghostwriter", "ghostwriter mode", "the voice typing", "speech typing", "typing by voice",
+    "voice to text", "voice to text mode", "speech to text mode", "dictate mode", "typing with my voice",
 ];
 
 /// Openers that turn a mode on.
 const ON: &[&str] = &[
     "start", "begin", "open", "enable", "activate", "launch", "turn on", "switch on", "go", "enter", "use", "initialize",
-    "initialise", "start the", "open the", "enable the", "activate the", "turn on the", "switch on the", "use the", "start up",
+    "initialise", "start the", "open the", "enable the", "activate the", "turn on the", "switch on the", "use the", "start up", "put on", "bring up", "switch to", "switch to the", "switch into", "switch over to", "change to", "shift to", "move to", "go to", "go into", "get into", "jump to", "jump into", "kick off", "fire up", "resume", "restart", "continue", "initiate", "trigger",
+    "engage", "run", "put it in", "put it into", "put it on", "take me to", "get", "show", "do", "commence", "give me", "hop into", "kick in", "open up", "load", "get into", "i want", "i need", "need", "want", "time for", "can we do", "can we have", "can we start", "make", "like", "set up", "bring", "put me in", "change over to",
 ];
+
+/// "a letter", "my notes", "an email": something one dictates.
+fn is_a_text(object: &str) -> bool {
+    let w: Vec<&str> = object.split(' ').collect();
+    matches!(w.as_slice(), ["a" | "an" | "some" | "my" | "the" | "this" | "one", rest @ ..] if matches!(rest.strip_prefix(&["quick"]).or_else(|| rest.strip_prefix(&["new"])).or_else(|| rest.strip_prefix(&["short"])).unwrap_or(rest),
+        ["letter" | "note" | "notes" | "paragraph" | "essay" | "document" | "text" | "message" | "email" | "mail" | "story" | "report" | "reply" | "comment" | "sentence" | "line" | "lines" | "article" | "blog" | "post" | "summary"]))
+}
 
 fn strip_for_me(phrase: &str) -> Option<&str> {
     phrase.strip_suffix(" for me")
@@ -99,11 +117,44 @@ fn strip_for_me(phrase: &str) -> Option<&str> {
 /// Is this whole sentence a request to type what comes next? Pure.
 pub(crate) fn is_typing_request(text: &str) -> bool {
     let words = core_words(text);
-    if words.is_empty() || words.len() > 8 {
+    if words.is_empty() || words.len() > 13 {
         return false;
     }
     let phrase = words.join(" ");
-    said_plainly(&phrase) || heard_as_type_for_me(&words) || heard_as_ghostwriter(&words)
+    said_plainly(&phrase) || words.len() <= 8 && (heard_as_type_for_me(&words) || heard_as_ghostwriter(&words))
+}
+
+/// "Turn dictation on", "put dictation mode on", "dictation shuru karo": the mode in the middle.
+fn mode_goes_on(body: &str) -> bool {
+    let w: Vec<&str> = body.split(' ').collect();
+    let front = match w.as_slice() {
+        ["turn" | "put" | "switch" | "keep" | "get" | "have" | "set" | "make", rest @ ..] => rest,
+        _ => &w[..],
+    };
+    let opened = front.len() < w.len();
+    let mode = match front {
+        [mode @ .., "on" | "running" | "started" | "going"] if opened => mode,
+        [mode @ .., "shuru" | "start" | "chalu" | "on" | "activate", "karo" | "kardo" | "karna" | "kijiye"] => mode,
+        [mode @ .., "shuru" | "start" | "chalu" | "on", "kar", "do" | "dena"] => mode,
+        [mode @ .., "start" | "begin" | "chalu" | "shuru"] => mode,
+        _ => return false,
+    };
+    MODES.contains(&mode.join(" ").as_str())
+}
+
+/// "I will speak, you type", "listen and write it down", "turn my speech into text", "jo main bolu woh type karo".
+fn speaks_and_types(body: &str) -> bool {
+    use once_cell::sync::Lazy;
+    use regex::Regex;
+    static WAYS: Lazy<Regex> = Lazy::new(|| {
+        const SPEAK: &str = r"(?:speak|talk|say|tell|dictate|say it|say things|tell you|keep talking|do the talking)";
+        const TYPE: &str = r"(?:type|write|note|transcribe)(?: (?:it|this|that|for me|everything|what i say|all of it))*(?: (?:down|out))?(?: for me)?";
+        Regex::new(&format!(
+            r"^(?:(?:i|i'll|i will|i am going to|i'm going to|let me|i shall|when i) (?:will |just )?{SPEAK} (?:and |so |then )?(?:you |nexus )(?:just |can |will |should |please |keep )*{TYPE}|you (?:just )?{TYPE} (?:while|when|as|what|whatever) i {SPEAK}|{TYPE} (?:while|when|as) i (?:{SPEAK}|am speaking|am talking)|(?:just )?listen(?: to (?:me|what i say|my voice))?(?: carefully)? and (?:then )?{TYPE}|(?:convert|turn|change|translate|transform|make|put|get) (?:my|the) (?:speech|voice|words|talking|spoken words|dictation) (?:to|into|in|down as) (?:text|words|writing|typed text|written text|typing)|(?:voice|speech) to text(?: karo| please| on| mode)?|(?:i|i'm|i am) .{{0,40}}(?:type|typing).{{0,20}} you type(?: it)?(?: for me)?|(?:my )?hands are (?:full|busy|dirty|wet)(?: so)?(?: you)? type(?: it)? for me|(?:i do not|i don't) (?:want|feel like|like) (?:to type|typing)(?: so)?(?: you)? type(?: it)? for me|(?:nexus )?you (?:do|handle) the typing|(?:do|start) (?:some |the |my |a little |a bit of )?typing(?: work)? for me|(?:jo )?(?:main|mai|me|mein) (?:jo )?(?:bolu|bolun|bolunga|bol raha hoon|bolta hoon|bolti hoon|bolungi|kahu|kahun)(?: (?:woh|wo|vo|use|usko))?(?: (?:sab|sab kuch))? (?:type|likh|likho|likhna|note)(?: (?:karo|kardo|kar do|karna|do|lo|dena|karte jao))?|mere liye type (?:karo|kardo|kar do)|mere liye likho|(?:i am|i'm) (?:speaking|talking|going to (?:speak|talk))(?: now)? type(?: it)?(?: for me)?|(?:speak|tell|talk|say)(?: now)? (?:please )?(?:you )?type(?: it)?|(?:i will|i'll|let me) (?:speak|tell|talk)(?: now)? (?:please )?(?:you )?type(?: it)?|can i (?:speak|talk|tell) and you type|type for me i will (?:speak|talk|tell)|(?:convert|turn|change) (?:voice|speech) (?:in|into|to) text|(?:jo )?(?:bhi )?(?:main |mai )?(?:bol|kah)(?:u|un|unga)? (?:woh |wo )?(?:type|likh|likhte|type karte) (?:jao|karo)|(?:type karo|likho) jo (?:bhi )?(?:main |mai )?(?:bol|kah)(?:u|un|unga)?|type karte jao|mere liye type karna|jo bhi (?:main |mai )?bol(?:u|un|unga) (?:woh |wo )?(?:type karo|likho)|voice se type (?:karo|karna hai|kar do)|mere bolne (?:par|pe) (?:type|likho)(?: karo)?|(?:jaisa|jo) (?:main |mai |mein )?(?:bol|kah)(?:u|un|unga|ungi)? (?:waisa |wo |woh |vo |vaisa )?(?:type|likho|note)(?: karo| karna)?|convert what i (?:say|speak) (?:in|into|to) (?:text|writing|words)|(?:my )?hands are (?:full|busy)(?: so)? you type|(?:main|mai|mein) bol(?:u|un|ta|ti|unga|ungi)?(?: (?:hu|hun|hoon))? (?:tum|aap|nexus) (?:type|likho|likhna|likhiye)(?: (?:karo|karna|kijiye))?|jo (?:main|mai) bol raha (?:hun|hu|hoon) (?:woh |wo |vo )?(?:type|likho|note)(?: karo)?|(?:put|get|turn) what i (?:say|speak) (?:in|into|to) (?:text|writing|words)|speak and you {TYPE})$"
+        ))
+        .expect("speaks and types")
+    });
+    WAYS.is_match(body)
 }
 
 fn said_plainly(phrase: &str) -> bool {
@@ -122,31 +173,62 @@ fn said_plainly(phrase: &str) -> bool {
     if after_on || body == "start writing" || body == "begin writing" {
         return true;
     }
+    if mode_goes_on(body) || speaks_and_types(phrase) || speaks_and_types(body) {
+        return true;
+    }
     // "do the typing for me", "take dictation"
     if matches!(body, "do the typing" | "do my typing" | "do the typing part") && for_me.is_some() {
         return true;
     }
-    if matches!(body, "take dictation" | "take a dictation" | "take a letter" | "type line by line" | "type as i speak") {
+    if matches!(
+        body,
+        "be my typist" | "i'll speak and you type" | "i will speak and you type" | "i'll talk and you type" | "you type while i talk"
+            | "you type while i speak" | "take a note of what i say" | "take a note of what i say and type it" | "take notes of what i say"
+    ) {
+        return true;
+    }
+    if matches!(body, "take dictation" | "take a dictation" | "take down dictation" | "take this dictation" | "take my dictation" | "take this down" | "take it down" | "be my scribe" | "do my typing" | "be ready to type" | "get ready to type" | "i will tell you what to type" | "i'll tell you what to type" | "type along" | "type along with me" | "type after me" | "type along with my voice" | "type by hearing me" | "type by listening to me" | "type by hearing" | "write by voice" | "write by speaking" | "give dictation" | "i will give dictation" | "i'll give dictation" | "i am going to dictate" | "i'm going to dictate" | "can i give dictation"
+            | "dictate something to you" | "dictate to you" | "take down a letter" | "take down this" | "transcribe me" | "transcribe" | "do the writing" | "do writing" | "load dictation" | "get ready for dictation" | "get ready to take dictation" | "be ready for dictation" | "ready for dictation" | "time for some dictation" | "do some dictation" | "dictation laga do" | "dictation chahiye" | "voice typing kholo" | "use my voice to type" | "type by speaking"
+            | "be ready to type what i say" | "by typing what i say" | "i'll do the talking you do the typing" | "i will do the talking you do the typing" | "write down" | "record what i say as text" | "take down a dictation" | "i will dictate" | "i'll dictate" | "i want dictation" | "i need dictation" | "take notes as i speak" | "take notes while i speak" | "take notes while i talk" | "type with my voice" | "type by voice" | "type using my voice" | "write with my voice" | "take a letter" | "type line by line" | "type as i speak") {
         return true;
     }
     let mut parts = body.splitn(2, ' ');
     let mut verb = parts.next().unwrap_or("");
     let mut object = parts.next().unwrap_or("");
-    if matches!(verb, "start" | "begin" | "keep") {
+    if matches!(verb, "start" | "begin" | "keep" | "continue") {
         let mut again = object.splitn(2, ' ');
         verb = match again.next().unwrap_or("") {
             "typing" => "type",
+            "to" => {
+                object = again.next().unwrap_or("");
+                again = object.splitn(2, ' ');
+                match again.next().unwrap_or("") {
+                    v @ ("type" | "write" | "note") if again.clone().next().is_some() || v == "type" => v,
+                    _ => return false,
+                }
+            }
+            "noting" if again.clone().next().is_none() => return true,
             "writing" => "write",
             "dictating" => "dictate",
+            "taking" => "take",
+            "noting" => "note",
+            "jotting" => "jot",
+            "transcribing" if again.clone().next().is_none() => return true,
+            "transcribing" => "transcribe",
             _ => return false,
         };
         object = again.next().unwrap_or("");
     }
+    let written_down = |object: &str| is_what_i_say(["down ", "out ", "in ", "here ", "exactly ", "along ", "only "].iter().find_map(|p| object.strip_prefix(p)).map(|o| o.strip_prefix("exactly ").unwrap_or(o)).or_else(|| object.strip_suffix(" down")).unwrap_or(object).trim_start_matches("for me "));
     match verb {
-        "type" | "dictate" => object.is_empty() || PLACEHOLDERS.contains(&object) || is_what_i_say(object),
+        "type" => object.is_empty() || PLACEHOLDERS.contains(&object) || written_down(object) || for_me.is_some() && matches!(object, "a bit" | "a little"),
+        // "dictate a letter": there is nothing but dictation this can mean
+        "dictate" => object.is_empty() || PLACEHOLDERS.contains(&object) || is_what_i_say(object) || is_a_text(object),
+        "transcribe" | "capture" | "jot" | "scribe" => written_down(object) || for_me.is_some() && matches!(object, "this" | "it" | "me"),
+        "take" | "get" | "put" if object.starts_with("down ") || object.ends_with(" down") => written_down(object),
         // "write something" may ask for an idea: writing counts only as "for me", "this down" or "what I say"
         "write" | "note" => {
-            is_what_i_say(object.strip_prefix("down ").unwrap_or(object))
+            written_down(object)
                 || matches!(object, "this down" | "it down")
                 || for_me.is_some() && (object.is_empty() || matches!(object, "it" | "this" | "that"))
         }

@@ -70,6 +70,15 @@ pub(crate) fn loopback_only(url: &str) -> Result<String, String> {
     Ok(format!("http://{host_port}"))
 }
 
+/// Is anything listening there? Windows needs about 2 s to refuse a connection to a closed port on this computer (4 s for
+/// "localhost", which has two addresses), and Ollama is often not running.
+pub(crate) fn listening(base: &str) -> bool {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let host_port = base.trim_start_matches("http://");
+    let host_port = if host_port.rsplit(']').next().is_some_and(|p| p.contains(':')) { host_port.to_string() } else { format!("{host_port}:80") };
+    host_port.to_socket_addrs().is_ok_and(|mut all| all.any(|a| TcpStream::connect_timeout(&a, std::time::Duration::from_millis(250)).is_ok()))
+}
+
 /// The upstream prompt, word for word.
 pub(crate) fn prompt(label: &str) -> String {
     format!(
@@ -138,6 +147,9 @@ pub(crate) fn locate(config: &Config, label: &str, bgra: &[u8], w: u32, h: u32) 
     if bgra.len() != (w as usize) * (h as usize) * 4 || w == 0 || h == 0 {
         return Err("No picture to look at.".into());
     }
+    if !listening(&base) {
+        return Err(format!("The local pointer is not answering at {base}. Is Ollama running?"));
+    }
     let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("No picture to look at.")?;
     let b64 = crate::screen_quick::encode_jpeg_base64(&img, LONG_SIDE, 85).ok_or("Could not encode the picture.")?;
@@ -184,6 +196,20 @@ mod tests {
         let c = Config::from_settings(&json!({ "localPointer": true, "localPointerModel": " qwen3-vl:4b " }));
         assert!(c.enabled);
         assert_eq!(c.model, "qwen3-vl:4b");
+    }
+
+    #[test]
+    fn a_closed_port_is_noticed_at_once() {
+        let open = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+        let port = open.local_addr().expect("address").port();
+        assert!(listening(&format!("http://127.0.0.1:{port}")));
+        assert!(listening(&format!("http://localhost:{port}")));
+        drop(open);
+        let t = std::time::Instant::now();
+        assert!(!listening(&format!("http://localhost:{port}")));
+        assert!(t.elapsed().as_millis() < 1500, "{:?}", t.elapsed());
+        // no port means 80; some computers have a web server there
+        assert_eq!(listening("http://[::1]"), listening("http://[::1]:80"));
     }
 
     #[test]

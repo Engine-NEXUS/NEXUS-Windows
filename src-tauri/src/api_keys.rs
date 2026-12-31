@@ -42,7 +42,16 @@ pub const KEY_SERVICES: &[(&str, &str, &str)] = &[
     ("deepgram", "Deepgram", "deepgramApiKey"),
     // Voices that can replace Edge (change 204, setting `voiceProvider`).
     ("elevenlabs", "ElevenLabs (voice)", "elevenLabsApiKey"),
-    ("openai", "OpenAI (voice)", "openaiApiKey"),
+    ("openai", "OpenAI", "openaiApiKey"),
+    // Services that can do the thinking (change 303, `thinker.rs`).
+    ("anthropic", "Claude (Anthropic)", "anthropicApiKey"),
+    ("xai", "Grok (xAI)", "xaiApiKey"),
+    ("meta", "Muse Spark (Meta)", "metaApiKey"),
+    ("deepseek", "DeepSeek", "deepseekApiKey"),
+    ("zai", "GLM (Z.ai)", "zaiApiKey"),
+    ("mistral", "Mistral", "mistralApiKey"),
+    ("openrouter", "OpenRouter", "openrouterApiKey"),
+    ("custom", "Another service", "customAiApiKey"),
     ("google_maps", "Google Maps & Routes", "routesApiKey"),
     ("google_places", "Google Places", "placesApiKey"),
     ("logo_dev", "Logo.dev", "logoDevPublishableKey"),
@@ -353,13 +362,17 @@ fn judge_key(status: u16, body: &str) -> KeyCheck {
     match status {
         200..=299 => KeyCheck::Valid,
         401 => KeyCheck::Rejected,
-        400 if body.contains("API_KEY_INVALID") => KeyCheck::Rejected,
+        400 if crate::cloud_refusals::wrong_key(body) => KeyCheck::Rejected,
         _ => KeyCheck::Unclear,
     }
 }
 
 async fn check_key_at(url: &str, header: &str, value: String) -> KeyCheck {
-    let sent = crate::stt::shared_client().get(url).header(header, value).timeout(std::time::Duration::from_secs(6)).send().await;
+    let mut ask = crate::stt::shared_client().get(url).header(header, value).timeout(std::time::Duration::from_secs(6));
+    if header == "x-api-key" {
+        ask = ask.header("anthropic-version", crate::thinker::CLAUDE_VERSION);
+    }
+    let sent = ask.send().await;
     match sent {
         Ok(resp) => {
             let status = resp.status().as_u16();
@@ -376,13 +389,21 @@ async fn check_key(service: &str, key: &str) -> KeyCheck {
     }
 }
 
+/// [`check_key`], also for the services that only think: those are asked at the address set for them.
+async fn check_any_key<R: Runtime>(app: &AppHandle<R>, service: &str, key: &str) -> KeyCheck {
+    match crate::thinker::key_request(app, service) {
+        Some((url, header, lead)) => check_key_at(&url, header, format!("{lead}{key}")).await,
+        None => check_key(service, key).await,
+    }
+}
+
 /// Ask the service about the SAVED key and remember the answer, so that Settings and the speech route know at once.
 pub(crate) async fn check_saved_key<R: Runtime>(app: &AppHandle<R>, service: &str) -> KeyCheck {
     let key = crate::commands::read_api_key(app, service);
     if key.is_empty() {
         return KeyCheck::NoKey;
     }
-    let found = check_key(service, &key).await;
+    let found = check_any_key(app, service, &key).await;
     // the key was changed while we asked: the answer is about the old one
     if crate::commands::read_api_key(app, service) == key {
         match found {
@@ -417,7 +438,7 @@ pub async fn api_key_set<R: Runtime>(app: AppHandle<R>, service: String, key: St
         return Err(format!("unknown service: {service}"));
     }
     let clean = validate_key(&key)?;
-    let found = check_key(&service, &clean).await;
+    let found = check_any_key(&app, &service, &clean).await;
     if found == KeyCheck::Rejected {
         let label = KEY_SERVICES.iter().find(|(s, _, _)| *s == service).map_or("The service", |(_, l, _)| *l);
         return Err(format!("{label} rejected this key, so it was not saved. Copy it again, or create a new one."));

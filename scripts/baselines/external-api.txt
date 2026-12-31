@@ -12,3 +12,4 @@ github_cmd      # tests/test_user_commands.rs (pins the GitHubCommand the parser
 voice_eval      # examples/wake_eval.rs, examples/stt_eval.rs
 site_eval       # dev_tools/site_capture.rs (captures real-site fixtures for the stack-scanner accuracy test)
 hand_eval       # dev_tools/hand_replay.rs (replays a hand_trace.jsonl through the real Hand Mode engine)
+task_loop       # tests/larger_tasks (the simulated desktop drives the loop through its public traits); a voice turn reaches it through task_run

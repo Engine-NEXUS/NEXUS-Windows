@@ -571,6 +571,9 @@ pub async fn run_session(
                     None => break Some(EndReason::Dropped),
                     Some(Inbound::Closed(code, reason)) => break Some(classify_close(code, &reason)),
                     Some(Inbound::Text(t)) => {
+                        if t.contains("\"usageMetadata\"") {
+                            crate::ai_usage::call("gemini", &p.model, "live call").counted(&t);
+                        }
                         let mut go_away = false;
                         for ev in parse_server_message(&t) {
                             match &ev {
@@ -1449,6 +1452,24 @@ mod tests {
         assert_eq!(evt_rx.recv().await.unwrap(), LiveEvent::Closed);
         h.await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn the_counts_of_a_live_call_are_recorded() {
+        let _recording = crate::ai_usage::tests::recording();
+        let (t, mut f) = fake();
+        let (out_tx, out_rx) = unbounded_channel();
+        let (evt_tx, _evt_rx) = unbounded_channel();
+        let h = tokio::spawn(run_session(scripted(vec![Ok(t)], Arc::default()), fast_params(), out_rx, evt_tx));
+        f.sent.recv().await.unwrap();
+        f.say.send(Inbound::Text(r#"{"setupComplete":{}}"#.into())).unwrap();
+        f.say.send(Inbound::Text(r#"{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":800,"responseTokenCount":60}}"#.into())).unwrap();
+        while crate::ai_usage::tests::recorded().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        out_tx.send(Outgoing::Close).unwrap();
+        h.await.unwrap();
+        assert_eq!(crate::ai_usage::tests::recorded(), ["gemini m live call: 800 in, 60 out, 0 ms, Answered"]);
     }
 
     #[tokio::test]

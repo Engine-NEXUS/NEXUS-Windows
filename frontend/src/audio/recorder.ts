@@ -16,6 +16,7 @@ import {
   processViaOrchestrator,
   cancelOrchestrator,
   clearClarificationRequest,
+  clearOfferWindow,
   type TurnProvenance,
 } from "../net/orchestrator";
 import { GHOST_INVOKE_BUDGET_MS, shouldGhostRoute } from "../net/ghostHotMic";
@@ -222,7 +223,7 @@ function isLongRunningQuery(transcript: string): boolean {
  *   "analyze PR 5 in service" → "analyse PR 5 in servx"
  *   "unless pr5 in cervix" → "analyse PR 5 in servx"
  */
-function correctSttTranscript(transcript: string): string {
+export function correctSttTranscript(transcript: string): string {
   let t = transcript;
   const logFixes: string[] = [];
 
@@ -236,8 +237,8 @@ function correctSttTranscript(transcript: string): string {
   if (/^(?:the\s+)?(?:goes to mode|goes to mold|go to mode|post mode|post modern|postmodern|coast mode|gold mode|toast mode|host mode|dose mode|close mode|ghost mood|ghost node|ghost mod)[.?!]?$/i.test(t.trim())) {
     t = "ghost mode";
     logFixes.push("soundalike→ghost mode");
-  } else if (/^(?:activate|start|open|enable|turn on)\s+(?:goes to mode|goes to mold|ghost)\b/i.test(t)) {
-    t = t.replace(/^(?:activate|start|open|enable|turn on)\s+(?:goes to mode|goes to mold|ghost)\b/i, "start ghost mode");
+  } else if (/^(?:activate|start|open|enable|turn on)\s+(?:goes to mode|goes to mold|ghost(?! mode))\b/i.test(t)) {
+    t = t.replace(/^(?:activate|start|open|enable|turn on)\s+(?:goes to mode|goes to mold|ghost(?! mode))\b/i, "start ghost mode");
     logFixes.push("start goes to mode→start ghost mode");
   }
 
@@ -633,6 +634,28 @@ export function hideOrbIfIdle(): void {
  */
 let missStreak = 0;
 
+/** After a call NEXUS waits this long for the command (Rust: CALL_WAIT_CHUNKS), then says it heard nothing. */
+export const CALL_WAIT_MS = 4_000;
+
+/** When NEXUS was called (wake word, key or tray) and has not heard a word since. */
+let calledAt: number | null = null;
+
+/** NEXUS was just called: an earlier silent miss no longer counts and the wait for the command starts. */
+export function noteCall(now = Date.now()): void {
+  missStreak = 0;
+  calledAt = now;
+}
+
+/**
+ * An empty recording after a call: how much longer to listen, or 0 = say "I didn't hear you" now. A cough ends a recording
+ * within a second, and the user may still be thinking. Null: this was not the turn of a call. Pure.
+ */
+export function silentCallWait(called: number | null, now: number): number | null {
+  if (called === null) return null;
+  const left = called + CALL_WAIT_MS - now;
+  return left > 1_000 ? left : 0;
+}
+
 export function nextMissAction(misses: number): "relisten" | "nag" {
   return misses <= 1 ? "relisten" : "nag";
 }
@@ -659,6 +682,7 @@ export function followUpTurnAction(opts: {
  */
 export function resetMissStreak(): void {
   missStreak = 0;
+  calledAt = null;
 }
 
 /** Test hook: read/reset the streak without touching turn flow. */
@@ -696,6 +720,39 @@ export interface SttTurnMetadata {
     confidence: number;
     source: string;
   };
+  /** No speech engine could turn the audio into words: the line to say. The transcript is empty then. */
+  sttError?: string;
+}
+
+/**
+ * NEXUS heard a command but no speech engine gave words. Say why and end the turn: treated as silence it listened again
+ * without a word, or stayed on "thinking".
+ */
+async function sayWhyNotHeard(line: string): Promise<void> {
+  missStreak = 0;
+  const { markFollowUpClosed } = await import("../net/followUp");
+  markFollowUpClosed();
+  const store = useAssistant.getState();
+  if (store.ghostActive) {
+    // Listening again would repeat this line at every sound in the room; the wake word or the key opens the mic.
+    const { markGhostParked } = await import("../net/ghostHotMic");
+    markGhostParked();
+  }
+  store.setAwaitingInput(false);
+  store.setVisible(true);
+  store.setState("speaking");
+  store.addAssistantMessage(line);
+  // A wake or a key press during the line starts a new turn, which always passes through "listening": leave that one alone.
+  let newTurn = false;
+  const unwatch = useAssistant.subscribe((s) => {
+    if (s.state === "listening") newTurn = true;
+  });
+  await speak(line).catch(() => {});
+  unwatch();
+  if (newTurn) return;
+  hideOrbIfIdle();
+  // turn-end:keep-raw no words for this command: said why, nothing follows
+  useAssistant.getState().reset();
 }
 
 export function isAdministratorControlText(text: string): boolean {
@@ -731,6 +788,12 @@ export async function processTranscript(
     }
     return;
   }
+  if (transcript || turn?.sttError) clearOfferWindow();
+  if (!transcript && turn?.sttError) {
+    await sayWhyNotHeard(turn.sttError);
+    return;
+  }
+  if (transcript) calledAt = null;
   if (!transcript) {
     const { isFollowUpOpen, markFollowUpClosed, followUpTimeLeft, shouldRearmFollowUp } = await import("../net/followUp");
     if (isFollowUpOpen()) {
@@ -779,8 +842,20 @@ export async function processTranscript(
     // 1st consecutive miss → silent auto-relisten (no nag, no hide — the
     // turn restarts as if re-woken). 2nd consecutive miss → ONE spoken
     // line, then the legacy hide+reset. Streak resets on any heard speech.
+    // A call that nobody followed with a command is the exception: one wait, one answer. The second round made the orb
+    // vanish and come back before it spoke, 17.5 s after the call (owner, 2026-12-27).
+    const callWait = ghostOn ? null : silentCallWait(calledAt, Date.now());
+    if (callWait) {
+      console.log(`[NEXUS] empty turn after a call: still listening (${Math.round(callWait)} ms left)`);
+      // turn-end:keep-raw reset FIRST so the relisten below is not read as a second-press cancel
+      useAssistant.getState().reset();
+      const { triggerFollowupListen } = await import("../stage/orbRuntime");
+      triggerFollowupListen(false, callWait);
+      return;
+    }
+    calledAt = null;
     missStreak += 1;
-    if (nextMissAction(missStreak) === "relisten") {
+    if (callWait === null && nextMissAction(missStreak) === "relisten") {
       console.log("[NEXUS] empty turn: silent auto-relisten (miss 1/2)");
       // reset() FIRST (state idle unlocks startListening's second-press
       // guard — without this the relisten below reads as a cancel), then
@@ -792,7 +867,7 @@ export async function processTranscript(
       return;
     }
     missStreak = 0;
-    console.log("[NEXUS] empty turn: nagging once (miss 2/2)");
+    console.log(`[NEXUS] empty turn: saying so (${callWait === 0 ? "nothing after the call" : "miss 2/2"})`);
     // turn-end:keep-raw (nag turn — closed by the speak promise below)
     useAssistant.getState().setVisible(true);
     useAssistant.getState().setState("speaking");

@@ -74,7 +74,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="score this .onnx instead of the shipped nexus.onnx (e.g. nexus.candidate.onnx)")
     ap.add_argument("--threshold", type=float)
-    ap.add_argument("--dsp", choices=["legacy", "aligned"])
+    ap.add_argument("--dsp", choices=["legacy", "aligned", "quiet"])
     ap.add_argument("--stage2", action="store_true", help="also run the Groq speech check (needs GROQ_API_KEY)")
     ap.add_argument("--out", help="markdown report path")
     ap.add_argument("--json", help="metrics json (use later as --baseline)")

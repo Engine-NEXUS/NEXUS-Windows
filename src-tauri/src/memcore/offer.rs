@@ -46,12 +46,19 @@ pub enum Offer {
     /// "Move these 3 PDFs to the trash, 14 MB? Say yes." The held plan lives in
     /// `action_kernel::pending`; this marker only opens the answer window.
     FileConfirm,
+    /// "Shall I close 5 windows, sir?" A yes closes exactly these, if they are still the same windows.
+    CloseWindows { windows: Vec<crate::window_actions::Named> },
+    /// "Block rahul on Instagram for 3 days, sir?" (`needs_yes`). A yes carries out exactly this.
+    Request { what: crate::needs_yes::Waiting },
     /// "I couldn't find 'mummy chat' exactly - did you mean Google Chat?"
     /// A guess from the app registry: nothing launches until the user says yes.
     OpenApp { display_name: String, spoken: String },
     /// "I heard 'x' - Notepad or Notion? Say one or two." Two apps sound equally close to what was heard; the answer
     /// picks one (and teaches the match). Nothing launches until the user picks.
     OpenAppPick { choices: Vec<String>, spoken: String },
+    /// "3 projects fit nexus, sir: nexus-win, nexus-papers and nexus-agent. Which one?" The answer picks one, and the command
+    /// goes on with it. Nothing runs before.
+    ProjectPick { then: ProjectThen, choices: Vec<String> },
     /// "Add a Stop hook to Claude Code's settings so I know when it stops?" (`agent` = agent_hooks::Agent::name).
     /// Nothing is written until the user says yes.
     HookSetup { agent: String },
@@ -77,6 +84,25 @@ pub enum Offer {
     AllowPlanOnce { generation: u64, kind: String },
     /// "Shall I type for you, sir?" after "do that for me" in front of a text box.
     StartTyping,
+    /// A larger task (`task_run`) waits: "Shall I press Send in Mail?" (`yes_no`), or "Which Anna?".
+    LargerTask { question: String, yes_no: bool },
+}
+
+/// What waits for the project. `question` is asked again after an unclear answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectThen {
+    /// A GitHub command (serialised), without its project.
+    Command { question: String, command: serde_json::Value },
+    /// A sentence with "{}" where the project belongs.
+    Sentence { question: String, sentence: String },
+}
+
+impl ProjectThen {
+    pub fn question(&self) -> &str {
+        match self {
+            ProjectThen::Command { question, .. } | ProjectThen::Sentence { question, .. } => question,
+        }
+    }
 }
 
 impl Offer {
@@ -88,13 +114,17 @@ impl Offer {
             | Offer::AllowPlanOnce { .. }
             | Offer::ClearTimetable
             | Offer::FileConfirm
+            | Offer::CloseWindows { .. }
+            | Offer::Request { .. }
             | Offer::HookSetup { .. }
             | Offer::PlanFollowUp
+            | Offer::LargerTask { .. }
             | Offer::ReopenSession => REPLY_WINDOW_HIGH,
             Offer::AddEvent { .. }
             | Offer::AddSlots { .. }
             | Offer::CodeRabbitReview { .. }
             | Offer::RememberConflict { .. }
+            | Offer::ProjectPick { .. }
             | Offer::StartTyping
             | Offer::AgentTask { .. }
             | Offer::AgentCopied { .. }

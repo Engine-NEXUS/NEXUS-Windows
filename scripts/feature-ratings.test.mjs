@@ -19,6 +19,13 @@ test('a re-rating logs its date, the star change and how it improved', () => {
   assert.match(md, /Last updated 2026-12-06/);
 });
 
+test('a review without a new run keeps the day of the old run', () => {
+  const d = applyRating(doc(), 'alpha text', { stars: '2.5', what: 'review', date: '2026-12-30', tested: '2026-12-01' });
+  assert.equal(d.features[1].lastTested, '2026-12-01');
+  assert.equal(d.features[1].history.at(-1).date, '2026-12-30');
+  assert.throws(() => applyRating(doc(), 'alpha text', { what: 'x', date: '2026-12-30', tested: '2026-12-31' }), /not after/);
+});
+
 test('tests alone can never earn more than the cap, so a good rating has to be run live', () => {
   assert.throws(() => applyRating(doc(), 'alpha voice', { stars: '4', evidence: 'tests', what: 'x', date: '2026-12-06' }), /run it live/);
   applyRating(doc(), 'alpha voice', { stars: String(TESTS_ONLY_CAP), evidence: 'tests', what: 'x', date: '2026-12-06' });

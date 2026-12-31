@@ -29,9 +29,6 @@ impl CenterId {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConfirmationPolicy { None, ExistingGate }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompoundPolicy { Allowed, StandaloneOnly }
 
 /// One policy and routing snapshot for a parsed action. Legacy centers use
@@ -41,7 +38,7 @@ pub struct ActionSpec {
     pub center: CenterId,
     pub route: crate::orchestrator::Subsystem,
     pub risk: crate::action_kernel::Risk,
-    pub confirmation: ConfirmationPolicy,
+    pub(crate) confirmation: crate::needs_yes::Need,
     pub compound: CompoundPolicy,
 }
 
@@ -61,12 +58,7 @@ pub fn action_spec(intent: &ParsedIntent) -> ActionSpec {
         // review before it can be composed with another action.
         _ => CompoundPolicy::StandaloneOnly,
     };
-    let confirmation = match intent {
-        ParsedIntent::GitHubCommand { .. } | ParsedIntent::OrderFood { .. }
-        | ParsedIntent::SendWhatsAppMessage { .. } | ParsedIntent::FileAction { .. }
-        | ParsedIntent::PowerAction { .. } | ParsedIntent::TimedPower { .. } => ConfirmationPolicy::ExistingGate,
-        _ => ConfirmationPolicy::None,
-    };
+    let confirmation = crate::needs_yes::request(intent);
     ActionSpec {
         center: center_id_for(intent), route,
         risk: crate::action_kernel::risk_of_intent(intent), confirmation, compound,
@@ -96,7 +88,8 @@ pub fn remote_allows(intent: &ParsedIntent) -> bool {
 pub fn supported_nlu_label(label: &str) -> bool {
     matches!(label,
         "youtube_search" | "youtube_journal" | "system_minimize_window"
-        | "system_maximize_window" | "system_click_element" | "click_element" | "system_desktop_key"
+        | "system_maximize_window" | crate::click_target::LABEL | crate::hands_run::LABEL | "system_click_element" | "click_element" | "system_desktop_key" | "system_laptop"
+        | "system_window_action" | "system_screen_numbers" | "system_screen_point" | "system_remembered_steps"
         | "focus_app" | "browser_new_tab" | "type_text" | "cancel_action"
         | "screen_analysis" | "screen_annotation" | "reverse_engineer"
         // "send it" after typing or a draft NEXUS wrote (plan 216): sends only what NEXUS typed in the last two
@@ -283,7 +276,8 @@ pub fn command_evidence(
                 CommandEvidence::Strong
             } else if matches!(
                 crate::github_repo_index::peek(repo),
-                Some(crate::github_repo_index::Resolution::One(_))
+                // Several projects fit: the turn itself asks which one and names them.
+                Some(crate::github_repo_index::Resolution::One(_) | crate::github_repo_index::Resolution::Many(_))
             ) {
                 CommandEvidence::Strong
             } else if repo.trim().is_empty() || !owner_repo_token(transcript) {
@@ -915,7 +909,7 @@ mod tests {
         });
         assert_eq!(message.center, CenterId::Message);
         assert_eq!(message.route, crate::orchestrator::Subsystem::Mcp);
-        assert_eq!(message.confirmation, ConfirmationPolicy::ExistingGate);
+        assert_eq!(message.confirmation, crate::needs_yes::Need::OwnGate);
 
         let review = action_spec(&ParsedIntent::ReviewForeground);
         assert_eq!(review.center, CenterId::Architect);
@@ -1318,6 +1312,20 @@ mod director_tests {
             ),
             ActionDisposition::Allow
         );
+    }
+
+    #[test]
+    fn a_name_that_fits_several_own_projects_is_no_guess() {
+        let entry = |name: &str| crate::github_repo_index::RepoEntry {
+            full_name: format!("acme/{name}"),
+            owner: "acme".into(),
+            name: name.into(),
+            owner_type: "User".into(),
+            open_issues: 1,
+        };
+        crate::github_repo_index::seed_cache_for_test(vec![entry("zorblax-app"), entry("zorblax-docs")]);
+        let intent = ParsedIntent::AnalyseRepo { owner: None, repo: "zorblax".to_string() };
+        assert_eq!(command_evidence(&intent, "analyse zorblax", "deterministic"), CommandEvidence::Strong);
     }
 
     #[test]

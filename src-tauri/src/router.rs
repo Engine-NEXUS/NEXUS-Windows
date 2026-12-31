@@ -61,6 +61,8 @@ pub enum Provider {
     /// Cerebras — fastest inference when keyed, but free is now a
     /// card-gated 30-day trial (demoted to last resort, key-only).
     Cerebras,
+    /// The service the user chose for thinking, by its id in `thinker::SERVICES`.
+    Own(&'static str),
     /// Worker fallback — uses Workers AI neurons (~500ms, ~100 neurons).
     #[allow(dead_code)]
     Worker,
@@ -73,6 +75,7 @@ impl Provider {
             Provider::Groq => "Groq",
             Provider::Gemini => "Gemini",
             Provider::Cerebras => "Cerebras",
+            Provider::Own(id) => crate::thinker::service(id).map_or("Own service", |s| s.label),
             Provider::Worker => "Worker",
         }
     }
@@ -83,7 +86,16 @@ impl Provider {
             Provider::Groq => crate::cloud_refusals::GROQ,
             Provider::Gemini => crate::cloud_refusals::GEMINI,
             Provider::Cerebras => crate::cloud_refusals::CEREBRAS,
+            Provider::Own(id) => id,
             Provider::Worker => "worker",
+        }
+    }
+
+    /// The name of the service in `ai_prices`.
+    fn price_id(&self) -> &'static str {
+        match self {
+            Provider::Own("anthropic") => "claude",
+            p => p.service(),
         }
     }
 }
@@ -105,8 +117,7 @@ const CEREBRAS_MODEL: &str = "gpt-oss-120b";
 
 /// API endpoints for each provider.
 const GROQ_URL: &str = "https://api.groq.com/openai/v1/chat/completions";
-const GEMINI_URL: &str =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent";
+const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const CEREBRAS_URL: &str = "https://api.cerebras.ai/v1/chat/completions";
 
 // ─── Response Types ────────────────────────────────────────────────────
@@ -134,6 +145,15 @@ pub struct ProviderKeys {
     pub ask_refused: bool,
     /// `answerBackup` is off: never ask a second service while the first is still thinking.
     pub no_backup: bool,
+    /// The service chosen in Settings; asked before all others (`thinker.rs`).
+    pub own: Option<crate::thinker::Own>,
+}
+
+impl ProviderKeys {
+    /// No service can be asked at all.
+    pub fn none(&self) -> bool {
+        self.own.is_none() && self.groq.is_empty() && self.gemini.is_empty() && self.cerebras.is_empty()
+    }
 }
 
 // ─── System Prompt ─────────────────────────────────────────────────────
@@ -154,6 +174,8 @@ const SYSTEM_PROMPT: &str = concat!(
     "You can only talk: you cannot open or close apps, save or change anything, send messages, run programs ",
     "or coding agents, or control this computer. Never say or imply that you did, are doing or will do such a thing. ",
     "If asked to, say you could not do that as heard, and suggest saying it again as a direct command. ",
+    "You have no live information: for weather, scores, news, prices or anything that changes, say you cannot check it now ",
+    "and suggest saying 'search for' it; never make up a value. ",
     "You cannot see apps or coding agents (Claude, Codex, Cursor and others): never say one has finished, failed or is running. ",
     "Only when the user asks about typing their own words into a box: NEXUS can do that, so never say it cannot; tell them ",
     "to put the cursor in the box, hold the call key and just talk. Never mention typing otherwise."
@@ -220,7 +242,33 @@ fn all_lanes(keys: &ProviderKeys) -> Vec<(Provider, &'static str)> {
             _ => lanes.push((provider, CEREBRAS_MODEL)),
         }
     }
+    if let Some(own) = &keys.own {
+        let first = own_lane(own);
+        lanes.retain(|l| *l != first);
+        // the other models of the chosen service come next (a stable sort keeps the rest in order)
+        lanes.sort_by_key(|l| l.0 != first.0);
+        lanes.insert(0, first);
+    }
     lanes
+}
+
+/// The chosen thinker as a lane. Groq, Gemini and Cerebras are asked the way they always were.
+fn own_lane(own: &crate::thinker::Own) -> Lane {
+    let provider = provider_order().into_iter().find(|p| p.service() == own.service.id);
+    (provider.unwrap_or(Provider::Own(own.service.id)), own.model)
+}
+
+/// Ask only this service (the test button in Settings).
+pub(crate) async fn ask_one(own: &crate::thinker::Own, system: &str, question: &str) -> Result<RouterResponse, String> {
+    let mut keys = ProviderKeys { own: Some(own.clone()), ..Default::default() };
+    let (provider, model) = own_lane(own);
+    match provider {
+        Provider::Groq => keys.groq = own.key().into(),
+        Provider::Gemini => keys.gemini = own.key().into(),
+        Provider::Cerebras => keys.cerebras = own.key().into(),
+        _ => {}
+    }
+    call_provider(provider, model, system, 50, question, &keys, shared_client(), true).await
 }
 
 /// [`all_lanes`] without those that are refusing right now (`cloud_refusals`).
@@ -241,7 +289,8 @@ fn key_of(provider: Provider, keys: &ProviderKeys) -> &str {
         Provider::Groq => &keys.groq,
         Provider::Gemini => &keys.gemini,
         Provider::Cerebras => &keys.cerebras,
-        Provider::Worker => "",
+        // `thinker.rs` adds that key itself
+        Provider::Own(_) | Provider::Worker => "",
     }
 }
 
@@ -257,7 +306,7 @@ async fn cascade(
 ) -> Option<RouterResponse> {
     let answer = first_answer(lanes(keys), hedge_after(keys).filter(|_| spoken), |(provider, model)| async move {
         tracing::info!("9router: trying {} {} for: {:?}...", provider.name(), model, truncate(label, 60));
-        call_provider(provider, model, system, max_tokens, prompt, key_of(provider, keys), client, spoken)
+        call_provider(provider, model, system, max_tokens, prompt, keys, client, spoken)
             .await
             .map_err(|e| tracing::warn!("9router: {} {} failed: {}", provider.name(), model, e))
             .ok()
@@ -281,6 +330,14 @@ const HEDGE_AFTER: Duration = Duration::from_millis(1200);
 
 fn hedge_after(keys: &ProviderKeys) -> Option<Duration> {
     (!keys.no_backup).then_some(HEDGE_AFTER)
+}
+
+/// The user chose this service, so it gets longer before a free one is asked too. Not measured: a guess until there are
+/// turns with a real key to look at.
+const OWN_HEDGE_AFTER: Duration = Duration::from_millis(2500);
+
+fn patience(lane: Lane, hedge: Duration) -> Duration {
+    if matches!(lane.0, Provider::Own(_)) { hedge.max(OWN_HEDGE_AFTER) } else { hedge }
 }
 
 /// If no service has begun to answer a question by now, the caller goes on to the Worker.
@@ -316,7 +373,7 @@ where
     running.push(begin(latest.0));
     loop {
         let may_hedge = hedge.is_some() && running.len() == 1 && !waiting.is_empty();
-        let slow_at = latest.1 + hedge.unwrap_or_default();
+        let slow_at = latest.1 + patience(latest.0, hedge.unwrap_or_default());
         tokio::select! {
             done = running.next() => match done {
                 Some((_, Some(answer))) => return Some(answer),
@@ -452,7 +509,7 @@ async fn stream_first(
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let mut work = Box::pin(async move {
             let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode };
-            let end = stream_provider(provider, model, system, max_tokens, prompt, key_of(provider, keys), client, stop, &mut run).await;
+            let end = stream_provider(provider, model, system, max_tokens, prompt, keys, client, stop, &mut run).await;
             (end, run.raw)
         });
         let mut ended = None;
@@ -563,11 +620,27 @@ async fn stream_provider(
     system: &str,
     max_tokens: u32,
     prompt: &str,
-    api_key: &str,
+    keys: &ProviderKeys,
     client: &reqwest::Client,
     stop: &std::sync::atomic::AtomicBool,
     run: &mut StreamRun<'_>,
 ) -> StreamEnd {
+    if let (Provider::Own(_), Some(own)) = (provider, &keys.own) {
+        let wire = if own.service.format == crate::thinker::Format::Claude { Wire::Claude } else { Wire::OpenAi };
+        let purpose = if run.raw_mode { "desktop" } else { "answer" };
+        let mut ai_use = crate::ai_usage::call(provider.price_id(), model, purpose).text(system.len() + prompt.len());
+        return match crate::thinker::send(own, system, max_tokens, prompt, true, true, client, FIRST_CLAUSE_TIMEOUT).await {
+            Ok(resp) => {
+                ai_use.status(resp.status().as_u16());
+                consume_stream(resp, wire, stop, run, &mut ai_use).await
+            }
+            Err(e) => {
+                ai_use.thinker_error(&e);
+                StreamEnd::Failed(e)
+            }
+        };
+    }
+    let api_key = key_of(provider, keys);
     let request = match provider {
         Provider::Gemini => client
             .post(format!(
@@ -591,7 +664,9 @@ async fn stream_provider(
         }
     };
     crate::usage_counter::bump("llm");
-    let resp = match tokio::time::timeout(FIRST_CLAUSE_TIMEOUT, request.send()).await {
+    let purpose = if run.raw_mode { "desktop" } else { "answer" };
+    let mut ai_use = crate::ai_usage::call(provider.service(), model, purpose).text(system.len() + prompt.len());
+    let resp = match tokio::time::timeout(FIRST_CLAUSE_TIMEOUT, ai_use.send(request)).await {
         Err(_) => return StreamEnd::Failed("no response in time".into()),
         Ok(Err(e)) => return StreamEnd::Failed(format!("request failed: {e}")),
         Ok(Ok(r)) => r,
@@ -601,16 +676,25 @@ async fn stream_provider(
     }
     crate::cloud_refusals::note_answer(provider.service(), model);
     crate::cloud_refusals::log_remaining(provider.service(), model, resp.headers());
-    consume_stream(resp, provider == Provider::Gemini, stop, run).await
+    consume_stream(resp, if provider == Provider::Gemini { Wire::Gemini } else { Wire::OpenAi }, stop, run, &mut ai_use).await
+}
+
+/// How a service writes its stream.
+#[derive(Clone, Copy, PartialEq)]
+enum Wire {
+    OpenAi,
+    Gemini,
+    Claude,
 }
 
 /// Read an SSE answer body and send every complete clause. Split out from the request so tests can drive it
 /// with a local server.
 async fn consume_stream(
     mut resp: reqwest::Response,
-    gemini: bool,
+    wire: Wire,
     stop: &std::sync::atomic::AtomicBool,
     run: &mut StreamRun<'_>,
+    ai_use: &mut crate::ai_usage::Call,
 ) -> StreamEnd {
     use crate::clause_stream::{gemini_delta, openai_delta, ClauseSplitter, SseBuffer};
     if !resp.status().is_success() {
@@ -626,6 +710,7 @@ async fn consume_stream(
     let mut splitter = ClauseSplitter::new();
     // Bytes of a UTF-8 character split across two body chunks wait here.
     let mut carry: Vec<u8> = Vec::new();
+    let mut thoughts = crate::thinker::Thoughts::default();
     loop {
         if stop.load(std::sync::atomic::Ordering::SeqCst) {
             return StreamEnd::Stopped;
@@ -649,8 +734,16 @@ async fn consume_stream(
         let text: String = String::from_utf8_lossy(&carry[..valid]).into_owned();
         carry.drain(..valid);
         for payload in sse.push(&text) {
-            let piece = if gemini { gemini_delta(&payload) } else { openai_delta(&payload) };
-            let Some(piece) = piece else { continue };
+            if let Some(trouble) = crate::thinker::stream_trouble(&payload) {
+                return StreamEnd::Failed(trouble);
+            }
+            let piece = match wire {
+                Wire::Gemini => gemini_delta(&payload),
+                Wire::OpenAi => openai_delta(&payload),
+                Wire::Claude => crate::thinker::claude_delta(&payload),
+            };
+            ai_use.piece(&payload, piece.as_deref());
+            let Some(piece) = piece.map(|p| thoughts.pass(&p)).filter(|p| !p.is_empty()) else { continue };
             run.raw.push_str(&piece);
             if run.raw_mode {
                 if !piece.is_empty() && !run.send(piece) {
@@ -665,8 +758,16 @@ async fn consume_stream(
             }
         }
     }
+    // only a whole answer of less than seven letters can still be held here
+    let rest = thoughts.rest();
+    run.raw.push_str(&rest);
     if run.raw_mode {
-        return StreamEnd::Done;
+        return if rest.is_empty() || run.send(rest) { StreamEnd::Done } else { StreamEnd::Stopped };
+    }
+    for clause in splitter.push(&rest) {
+        if !run.send(clause) {
+            return StreamEnd::Stopped;
+        }
     }
     if let Some(last) = splitter.finish() {
         if !run.send(last) {
@@ -712,11 +813,12 @@ async fn call_provider(
     system: &str,
     max_tokens: u32,
     prompt: &str,
-    api_key: &str,
+    keys: &ProviderKeys,
     client: &reqwest::Client,
     spoken: bool,
 ) -> Result<RouterResponse, String> {
     let start = std::time::Instant::now();
+    let api_key = key_of(provider, keys);
 
     let (text, model) = match provider {
         Provider::Groq => {
@@ -725,7 +827,24 @@ async fn call_provider(
         Provider::Cerebras => {
             call_openai_compatible(provider, CEREBRAS_URL, model, system, max_tokens, prompt, api_key, client, spoken).await?
         }
-        Provider::Gemini => call_gemini(system, max_tokens, prompt, api_key, client, spoken).await?,
+        Provider::Own(_) => {
+            let own = keys.own.as_ref().ok_or("no service is chosen")?;
+            let mut ai_use = batch_use(provider, model, system, prompt, spoken);
+            let ask = async {
+                let sent = crate::thinker::send(own, system, max_tokens, prompt, spoken, false, client, provider_timeout(spoken)).await;
+                match &sent {
+                    Ok(r) => ai_use.status(r.status().as_u16()),
+                    Err(e) => ai_use.thinker_error(e),
+                }
+                let resp = sent?;
+                let json = resp.json().await.map_err(|e| format!("response parse error: {}", e.without_url()))?;
+                ai_use.reply(&json);
+                crate::thinker::answer_in(own.service.format, &json)
+            };
+            let text = tokio::time::timeout(provider_timeout(spoken), ask).await.map_err(|_| "no response in time".to_string())??;
+            (text, model.to_string())
+        }
+        Provider::Gemini => call_gemini(model, system, max_tokens, prompt, api_key, client, spoken).await?,
         Provider::Worker => {
             // Worker is not called directly by 9Router — it's the fallback
             // handled by the caller. This branch should never execute.
@@ -784,6 +903,12 @@ pub fn chat_body(url: &str, model: &str, system: &str, max_tokens: u32, prompt: 
     body
 }
 
+/// The AI-use record of a batch call.
+fn batch_use(provider: Provider, model: &str, system: &str, prompt: &str, spoken: bool) -> crate::ai_usage::Call {
+    let purpose = if spoken { "answer" } else { "background" };
+    crate::ai_usage::call(provider.price_id(), model, purpose).text(system.len() + prompt.len())
+}
+
 /// Call an OpenAI-compatible chat completions endpoint (Groq, Cerebras).
 /// Both use the same request/response format.
 async fn call_openai_compatible(
@@ -800,13 +925,15 @@ async fn call_openai_compatible(
     let body = chat_body(url, model, system, max_tokens, prompt, spoken);
 
     crate::usage_counter::bump("llm");
-    let resp = client
+    let mut ai_use = batch_use(provider, model, system, prompt, spoken);
+    let request = client
         .post(endpoint(url))
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Content-Type", "application/json")
         .json(&body)
-        .timeout(provider_timeout(spoken))
-        .send()
+        .timeout(provider_timeout(spoken));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("request failed: {}", e))?;
 
@@ -820,6 +947,7 @@ async fn call_openai_compatible(
         .json()
         .await
         .map_err(|e| format!("response parse error: {}", e))?;
+    ai_use.reply(&json);
 
     let text = json["choices"][0]["message"]["content"]
         .as_str()
@@ -837,6 +965,7 @@ async fn call_openai_compatible(
 /// Call Google Gemini's generateContent endpoint. Gemini uses a different
 /// request format than OpenAI-compatible APIs.
 async fn call_gemini(
+    model: &str,
     system: &str,
     max_tokens: u32,
     prompt: &str,
@@ -844,7 +973,7 @@ async fn call_gemini(
     client: &reqwest::Client,
     spoken: bool,
 ) -> Result<(String, String), String> {
-    let url = format!("{}?key={}", GEMINI_URL, api_key);
+    let url = format!("{GEMINI_URL}/{model}:generateContent?key={api_key}");
 
     let body = serde_json::json!({
         "contents": [
@@ -860,24 +989,27 @@ async fn call_gemini(
     });
 
     crate::usage_counter::bump("llm");
-    let resp = client
+    let mut ai_use = batch_use(Provider::Gemini, GEMINI_MODEL, system, prompt, spoken);
+    let request = client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&body)
-        .timeout(provider_timeout(spoken))
-        .send()
+        .timeout(provider_timeout(spoken));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("request failed: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(refused_reply(Provider::Gemini, GEMINI_MODEL, resp).await);
+        return Err(refused_reply(Provider::Gemini, model, resp).await);
     }
-    crate::cloud_refusals::note_answer(Provider::Gemini.service(), GEMINI_MODEL);
+    crate::cloud_refusals::note_answer(Provider::Gemini.service(), model);
 
     let json: serde_json::Value = resp
         .json()
         .await
         .map_err(|e| format!("response parse error: {}", e))?;
+    ai_use.reply(&json);
 
     let text = json["candidates"][0]["content"]["parts"][0]["text"]
         .as_str()
@@ -889,7 +1021,7 @@ async fn call_gemini(
         return Err("empty response".into());
     }
 
-    Ok((text, GEMINI_MODEL.to_string()))
+    Ok((text, model.to_string()))
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -1039,7 +1171,12 @@ pub async fn warm_connections<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     };
     // the screen answer streams from Gemini on the vision client's own pool: open that connection too
     let vision = crate::vision::warm_vision_connection(&keys.gemini);
-    tokio::join!(groq, gemini, vision);
+    let own = async {
+        if let Some(own) = &keys.own {
+            crate::thinker::warm(own, client).await;
+        }
+    };
+    tokio::join!(groq, gemini, vision, own);
     tracing::debug!("9router: connections warmed in {}ms", started.elapsed().as_millis());
 }
 
@@ -1082,6 +1219,7 @@ pub async fn probe_provider_health<R: tauri::Runtime>(app: &tauri::AppHandle<R>)
             .await
         {
             Ok(resp) if resp.status().is_success() => {
+                crate::cloud_refusals::note_key_works(crate::cloud_refusals::GROQ);
                 let body = resp.text().await.unwrap_or_default();
                 let missing = missing_models(&body, GROQ_MODELS);
                 if missing.is_empty() {
@@ -1093,7 +1231,13 @@ pub async fn probe_provider_health<R: tauri::Runtime>(app: &tauri::AppHandle<R>)
                     );
                 }
             }
-            Ok(resp) => tracing::warn!("9router health: groq menu HTTP {}", resp.status()),
+            Ok(resp) => {
+                tracing::warn!("9router health: groq menu HTTP {}", resp.status());
+                if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+                    // Known 20 s before the local engine is warmed up, so the first command does not have to find out.
+                    crate::cloud_refusals::note_reply(crate::cloud_refusals::GROQ, "start-up check", 401, None, "");
+                }
+            }
             Err(e) => tracing::warn!("9router health: groq unreachable: {}", e),
         }
     }
@@ -1169,6 +1313,7 @@ pub fn read_provider_keys<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Provi
         cerebras: read_key("cerebras", "cerebrasApiKey", "cerebras_api_key"),
         ask_refused: !crate::commands::read_remember_refusals(app),
         no_backup: !crate::commands::read_answer_backup(app),
+        own: crate::thinker::chosen(app),
     }
 }
 
@@ -1487,7 +1632,7 @@ mod tests {
         let resp = reqwest::Client::new().get(url).send().await.unwrap();
         let (end, sent, raw) = {
             let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode: false };
-            let end = consume_stream(resp, false, stop, &mut run).await;
+            let end = consume_stream(resp, Wire::OpenAi, stop, &mut run, &mut crate::ai_usage::call("groq", "test", "answer")).await;
             (end, run.sent, run.raw)
         };
         drop(tx);
@@ -1601,6 +1746,222 @@ mod tests {
         *TEST_GROQ_URL.lock().unwrap() = None;
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::cloud_refusals::clear("groq");
+    }
+
+    /// A service on this computer: `reply` gets the request (head and body) and gives status and body.
+    async fn own_service(reply: fn(&str) -> (u16, String)) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let (mut req, mut buf) = (String::new(), [0u8; 8192]);
+                    loop {
+                        match sock.read(&mut buf).await {
+                            Ok(n) if n > 0 => req.push_str(&String::from_utf8_lossy(&buf[..n])),
+                            _ => return, // only looked whether somebody is there
+                        }
+                        let Some((head, body)) = req.split_once("\r\n\r\n") else { continue };
+                        let len = head.to_lowercase().split("content-length: ").nth(1).and_then(|l| l.split("\r\n").next()?.parse::<usize>().ok()).unwrap_or(0);
+                        if body.len() >= len {
+                            break;
+                        }
+                    }
+                    log.lock().unwrap().push(req.clone());
+                    let (status, body) = reply(&req);
+                    let _ = sock.write_all(format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        (base, asked)
+    }
+
+    fn with_own(id: &str, base: &str, model: &str) -> ProviderKeys {
+        crate::cloud_refusals::clear(id);
+        ProviderKeys { own: Some(crate::thinker::test_own(id, base, model)), ..Default::default() }
+    }
+
+    fn bare_client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
+    #[tokio::test]
+    async fn claude_answers_in_its_own_format_spoken_and_whole() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        let (base, asked) = own_service(|req| {
+            if req.contains("\"stream\":true") {
+                let mut s = String::new();
+                for d in [
+                    serde_json::json!({ "type": "message_start", "message": { "content": [] } }),
+                    serde_json::json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "signature_delta", "signature": "x" } }),
+                    serde_json::json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "The capital is Paris. It lies" } }),
+                    serde_json::json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": " on the Seine." } }),
+                    serde_json::json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" } }),
+                ] {
+                    s += &format!("event: {}\ndata: {d}\n\n", d["type"].as_str().unwrap());
+                }
+                (200, s)
+            } else {
+                (200, serde_json::json!({ "stop_reason": "end_turn", "content": [{ "type": "thinking", "thinking": "" }, { "type": "text", "text": "Paris." }] }).to_string())
+            }
+        })
+        .await;
+        let keys = with_own("anthropic", &base, "claude-haiku-5-5");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let quiet = std::sync::atomic::AtomicBool::new(false);
+        let said = stream_question("capital of France?", None, &keys, &bare_client(), tx, &quiet).await.expect("streamed");
+        assert_eq!((said.text.as_str(), said.provider, said.truncated), ("The capital is Paris. It lies on the Seine.", Provider::Own("anthropic"), false));
+        assert_eq!(rx.recv().await.as_deref(), Some("The capital is Paris."));
+        let whole = route_with_system("sys", "capital of France?", 100, &keys, &bare_client()).await.expect("whole");
+        assert_eq!((whole.text.as_str(), whole.provider.name()), ("Paris.", "Claude (Anthropic)"));
+        for req in asked.lock().unwrap().iter() {
+            let head = req.to_lowercase();
+            assert!(req.starts_with("POST /v1/messages ") && head.contains("x-api-key: test-key") && head.contains("anthropic-version: 2026-10-21"), "{req}");
+            assert!(!head.contains("authorization:") && !head.contains("temperature"), "{req}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_service_that_does_not_know_a_field_is_asked_once_more_and_then_always_plainly() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        let (base, asked) = own_service(|req| match req.contains("max_tokens") {
+            true => (400, r#"{"error":{"message":"Unknown parameter: max_tokens"}}"#.into()),
+            false => (200, r#"{"choices":[{"message":{"content":"<think>hm</think>Paris."}}]}"#.into()),
+        })
+        .await;
+        let keys = with_own("custom", &base, "picky-model");
+        for (n, why) in [(2, "finds out"), (3, "remembers")] {
+            let a = route_question("capital of France?", None, &keys, &bare_client()).await.expect("answers");
+            assert_eq!(a.text, "Paris.");
+            assert_eq!(asked.lock().unwrap().len(), n, "{why}");
+        }
+        assert!(asked.lock().unwrap()[0].starts_with("POST /v1/chat/completions "));
+    }
+
+    #[tokio::test]
+    async fn without_credit_the_free_service_answers_and_the_other_is_left_alone() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        let (base, asked) = own_service(|_| (400, r#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the API."}}"#.into())).await;
+        let (free, free_asked) = own_service(|_| (200, r#"{"choices":[{"message":{"content":"Paris."}}]}"#.into())).await;
+        *TEST_GROQ_URL.lock().unwrap() = Some(format!("{free}/chat"));
+        crate::cloud_refusals::clear("groq");
+        let mut keys = with_own("anthropic", &base, "claude-haiku-5-5");
+        let e = ask_one(keys.own.as_ref().unwrap(), "s", "q").await.unwrap_err();
+        assert_eq!(e, "the account has no credit left");
+        crate::cloud_refusals::clear("anthropic");
+        keys.groq = "gsk_test".into();
+        for _ in 0..2 {
+            let a = route_question("capital of France?", None, &keys, &bare_client()).await.expect("answers");
+            assert_eq!((a.text.as_str(), a.provider), ("Paris.", Provider::Groq));
+        }
+        assert_eq!((asked.lock().unwrap().len(), free_asked.lock().unwrap().len()), (2, 2), "the test, one question; then it is left alone");
+        *TEST_GROQ_URL.lock().unwrap() = None;
+        crate::cloud_refusals::clear("anthropic");
+    }
+
+    #[tokio::test]
+    async fn a_program_that_is_not_running_costs_no_time() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        let keys = with_own("ollama", "http://127.0.0.1:9/v1", "qwen3");
+        let t = std::time::Instant::now();
+        assert!(route_question("hello?", None, &keys, &bare_client()).await.is_none());
+        assert!(t.elapsed() < Duration::from_millis(1200), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn the_chosen_service_is_asked_first_and_the_free_ones_stay_behind_it() {
+        let mut keys = ProviderKeys { groq: "k".into(), gemini: "k".into(), own: Some(crate::thinker::test_own("zai", "https://x.y", "glm-5.4")), ..Default::default() };
+        let who = |k: &ProviderKeys| all_lanes(k).into_iter().map(|(p, m)| format!("{}/{m}", p.service())).collect::<Vec<_>>();
+        assert_eq!(who(&keys), ["zai/glm-5.4", "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b", "gemini/gemini-flash-lite-latest"]);
+        // one of the three NEXUS always knew: its own request, its other models next
+        keys.own = Some(crate::thinker::test_own("gemini", "https://x.y", "gemini-3.8-flash"));
+        assert_eq!(who(&keys), ["gemini/gemini-3.8-flash", "gemini/gemini-flash-lite-latest", "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b"]);
+        keys.own = Some(crate::thinker::test_own("groq", "https://x.y", "openai/gpt-oss-20b"));
+        assert_eq!(who(&keys), ["groq/openai/gpt-oss-20b", "groq/openai/gpt-oss-120b", "gemini/gemini-flash-lite-latest"]);
+        assert!(!keys.none() && ProviderKeys::default().none());
+        assert!(!ProviderKeys { own: keys.own.clone(), ..Default::default() }.none());
+    }
+
+    #[test]
+    fn a_chosen_service_gets_longer_before_a_free_one_is_asked_too() {
+        assert_eq!(patience((Provider::Groq, "m"), HEDGE_AFTER), HEDGE_AFTER);
+        assert_eq!(patience((Provider::Own("anthropic"), "m"), HEDGE_AFTER), OWN_HEDGE_AFTER);
+    }
+
+    #[tokio::test]
+    async fn the_chosen_thinker_is_recorded_too() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        let _recording = crate::ai_usage::tests::recording();
+        let (base, _asked) = own_service(|req| {
+            if req.contains("\"stream\":true") {
+                let s = [
+                    serde_json::json!({ "type": "message_start", "message": { "content": [], "usage": { "input_tokens": 90, "output_tokens": 1 } } }),
+                    serde_json::json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "The capital is Paris." } }),
+                    serde_json::json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" }, "usage": { "output_tokens": 7 } }),
+                ];
+                (200, s.iter().map(|d| format!("event: {}\ndata: {d}\n\n", d["type"].as_str().unwrap())).collect())
+            } else {
+                (200, serde_json::json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": "Paris." }], "usage": { "input_tokens": 90, "output_tokens": 7 } }).to_string())
+            }
+        })
+        .await;
+        let keys = with_own("anthropic", &base, "claude-haiku-5-5");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let quiet = std::sync::atomic::AtomicBool::new(false);
+        stream_question("capital of France?", None, &keys, &bare_client(), tx, &quiet).await.expect("streamed");
+        route_question("capital of France?", None, &keys, &bare_client()).await.expect("whole");
+        let one = "claude claude-haiku-5-5 answer: 90 in, 7 out, 0 ms, Answered";
+        assert_eq!(crate::ai_usage::tests::recorded(), [one, one]);
+
+        // A refusal, a program that is not running, and an answer that was too slow are three different things.
+        let how = |error: &str| {
+            crate::ai_usage::call("claude", "claude-haiku-5-5", "answer").thinker_error(error);
+            crate::ai_usage::tests::recorded().iter().filter_map(|l| l.rsplit(' ').next()).map(String::from).collect::<Vec<_>>()
+        };
+        let (refusing, _asked) = own_service(|_| (401, "{}".into())).await;
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        for (base, want) in [(refusing, "Refused"), (format!("http://{closed}/v1"), "Failed")] {
+            let keys = with_own("anthropic", &base, "claude-haiku-5-5");
+            let own = keys.own.as_ref().unwrap();
+            let error = crate::thinker::send(own, "s", 10, "p", true, false, &bare_client(), std::time::Duration::from_secs(5)).await.unwrap_err();
+            assert!(how(&error).iter().any(|o| o == want), "{error}");
+        }
+        assert!(how("no response in time").iter().any(|o| o == "Stopped"));
+    }
+
+    #[tokio::test]
+    async fn every_request_is_recorded_with_what_it_used() {
+        let _marks = crate::cloud_refusals::TEST_GUARD.lock();
+        crate::cloud_refusals::clear("groq");
+        let _recording = crate::ai_usage::tests::recording();
+        let (base, _requests, stop) = crate::memcore::test_http::start_mock_server(|req| {
+            if req.contains("gpt-oss-120b") {
+                return (429, vec![], r#"{"error":{"message":"Rate limit reached. Please try again in 10m0s."}}"#.to_string());
+            }
+            let usage = r#""usage":{"prompt_tokens":90,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":64}}"#;
+            if req.contains("\"stream\":true") {
+                let last = format!("data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"x_groq\":{{{usage}}}}}\n\ndata: [DONE]\n\n");
+                return (200, vec![("Content-Type", "text/event-stream".to_string())], delta("Paris is the capital. ") + &last);
+            }
+            (200, vec![("Content-Type", "application/json".to_string())], format!(r#"{{"choices":[{{"message":{{"content":"Paris."}}}}],{usage}}}"#))
+        });
+        *TEST_GROQ_URL.lock().unwrap() = Some(format!("{base}/chat"));
+        let keys = ProviderKeys { groq: "gsk_test".into(), ..Default::default() };
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let first = route_question("capital of France?", None, &keys, &client).await;
+        let quiet = std::sync::atomic::AtomicBool::new(false);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let second = stream_question("again?", None, &keys, &client, tx, &quiet).await;
+        *TEST_GROQ_URL.lock().unwrap() = None;
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::cloud_refusals::clear("groq");
+        assert!(first.is_some() && second.is_some());
+        let answered = "groq openai/gpt-oss-20b answer: 90 in, 7 out, 0 ms, Answered";
+        assert_eq!(crate::ai_usage::tests::recorded(), ["groq openai/gpt-oss-120b answer: 0 in, 0 out, 0 ms, Refused", answered, answered]);
     }
 
     const A: Lane = (Provider::Groq, "a");
@@ -1763,7 +2124,7 @@ press new_tab
         let stop = std::sync::atomic::AtomicBool::new(false);
         let (end, raw) = {
             let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode: true };
-            let end = consume_stream(resp, false, &stop, &mut run).await;
+            let end = consume_stream(resp, Wire::OpenAi, &stop, &mut run, &mut crate::ai_usage::call("groq", "test", "answer")).await;
             (end, run.raw)
         };
         drop(tx);
@@ -1789,7 +2150,7 @@ press new_tab
         let resp = reqwest::Client::new().get(&url).send().await.unwrap();
         let stop = std::sync::atomic::AtomicBool::new(false);
         let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx, raw_mode: false };
-        let end = consume_stream(resp, false, &stop, &mut run).await;
+        let end = consume_stream(resp, Wire::OpenAi, &stop, &mut run, &mut crate::ai_usage::call("groq", "test", "answer")).await;
         assert!(matches!(end, StreamEnd::Stopped));
         assert_eq!(run.sent.len(), 1, "nothing after the first refused clause");
     }

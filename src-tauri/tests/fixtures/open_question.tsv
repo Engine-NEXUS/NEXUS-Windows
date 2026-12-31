@@ -1,0 +1,96 @@
+# A yes/no question is open ("Want me to pick up where you left off?") and this is heard (docs/changes/297).
+# request = something the owner wants: it must be handled at once, never answered with "was that a yes or a no?"
+# unclear = most likely a misheard or half-heard answer: ask once more
+# Written before the rule was changed.
+request	remember my shelf number is 7
+request	remember that my locker code is 4412
+request	remember i parked on level three
+request	forget my shelf number
+request	note that the meeting moved to friday
+request	save this link for later reading
+request	my wifi password is on the blue card remember that
+request	who is einstein
+request	what is inflation
+request	why is that
+request	how are you
+request	where is goa
+request	when is diwali
+request	define entropy
+request	explain recursion
+request	translate good morning to french
+request	convert 5 miles to kilometers
+request	recommend a good book on rust
+request	suggest three names for my cat
+request	draft a mail to my professor about the delay
+request	generate a password for me
+request	book a table for two tonight
+request	order a pizza for tonight
+request	buy milk on the way home
+request	plan my week for me
+request	teach me something about black holes
+request	solve this equation for me
+request	count from one to ten
+request	fix the login bug in my project
+request	review my latest changes please
+request	update me on the football match
+request	change the voice to a deeper one
+request	put the kettle reminder at six
+request	pick a random number for me
+request	i want to learn rust
+request	i need a recipe for dal
+request	i'd like to hear a joke
+request	i would like a summary of the news
+request	let's talk about physics
+request	should i take an umbrella
+request	has the build finished yet
+request	have i got any mail
+request	was there a call from mom
+request	am i free tomorrow evening
+request	any news about the launch
+request	tell mom i am late
+request	hey tell me a joke
+request	ok tell me about mars
+request	actually what is the time in tokyo
+request	first tell me who called
+request	so what is the plan today
+request	forget it tell me a story
+request	brainstorm ideas for my project
+request	proofread this paragraph for me
+request	schedule a meeting with rahul on monday
+request	track my package for me
+request	mute the zoom call
+request	bring me up to date
+request	go through my mails
+request	keep an eye on the build
+request	compare python and rust for me
+request	calculate 15 percent of 240
+unclear	dirt.
+unclear	good.
+unclear	mm
+unclear	uh huh
+unclear	yest
+unclear	guess
+unclear	chess please
+unclear	yeah i guess
+unclear	node
+unclear	nose.
+unclear	it's very nice to know that it's not a person
+unclear	thank you for watching this video
+unclear	thanks for watching everyone see you
+unclear	the weather has been nice this week
+unclear	we were talking about something else entirely
+unclear	he said he would come at nine
+unclear	that was a very long day
+unclear	and then she went home again
+unclear	i think i left it there
+unclear	it was a pleasure meeting everyone
+unclear	you know what i mean right
+unclear	this is the end of the news
+unclear	yesterday we went to the beach
+unclear	her brother works at the bank
+request	what is the capital of france
+request	tell me about rust please
+request	explain the difference between these options
+request	describe what you just did please
+request	hook up antigravity
+request	what is the weather like today

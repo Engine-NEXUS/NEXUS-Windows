@@ -126,6 +126,10 @@ fn split_folder(s: &str) -> (String, Option<String>) {
 /// "text documents" ARE files: the word "text" used to make "delete the text files in ..." unknown
 /// (live log 2026-11-11 20:53:32).
 fn not_about_files(words: &[&str]) -> bool {
+    // "the offer letter file", "the exam timetable file" say what they are
+    if words.len() > 1 && matches!(words.last(), Some(&"file" | &"document" | &"pdf" | &"folder")) {
+        return false;
+    }
     words.iter().enumerate().any(|(i, w)| {
         NOT_FILES.contains(w)
             && !(*w == "text" && matches!(words.get(i + 1), Some(&"file" | &"files" | &"document" | &"documents")))
@@ -194,7 +198,7 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
     if let Some(c) = RE_RENAME.captures(&t) {
         let obj = c[1].to_string();
         let words: Vec<&str> = obj.split_whitespace().collect();
-        if words.iter().any(|w| NOT_FILES.contains(w) || matches!(*w, "laptop" | "pc" | "computer" | "group" | "ghost" | "mode")) {
+        if not_about_files(&words) || words.iter().any(|w| matches!(*w, "laptop" | "pc" | "computer" | "group" | "ghost" | "mode")) {
             return None;
         }
         let (object, folder) = split_folder(&obj);
@@ -207,7 +211,7 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
     if let Some(c) = RE_MOVE.captures(&t) {
         let (verb, obj, dest) = (c[1].to_string(), c[2].to_string(), c[3].to_string());
         let words: Vec<&str> = obj.split_whitespace().collect();
-        if words.iter().any(|w| NOT_FILES.contains(w)) {
+        if not_about_files(&words) {
             return None;
         }
         let dest_t = strip_articles(&dest);
@@ -239,7 +243,16 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
             }
             return None;
         }
+        // "list prs in docs": things of a GitHub project, never files
+        let github = ["pr", "prs", "pull", "branches", "releases", "workflows", "workflow", "collaborators"];
+        if object.split_whitespace().any(|w| github.contains(&w)) {
+            return None;
+        }
         return Some(ParsedIntent::FileAction { verb: "list".into(), object: strip_articles(&object), folder, dest: None });
+    }
+    // a file by its name, wherever it is (`rephrase`)
+    if let Some(name) = t.strip_prefix("find file ") {
+        return Some(ParsedIntent::FileAction { verb: "find".into(), object: name.trim().to_string(), folder: None, dest: None });
     }
     if let Some(c) = RE_FIND.captures(&t) {
         let (object, folder) = split_folder(&c[1]);
@@ -337,6 +350,19 @@ pub fn handle(ctx: &Ctx, verb: &str, object: &str, folder: Option<&str>, dest: O
             };
             let req = Request { tool, sources: vec![], dest_dir: Some(parent), new_name: Some(object.to_string()) };
             return finish(ctx, req);
+        }
+        Tool::Find if folder.is_none() => {
+            let q = resolve::parse_object(object);
+            for place in ["downloads", "desktop", "documents"] {
+                let Ok(f) = default_folder(ctx, Some(place), place) else { continue };
+                if matches!(resolve::resolve(&f, &q), Resolved::Found(_) | Resolved::Ambiguous(_)) {
+                    return match files::list_card(ctx, &f, &q) {
+                        Ok((spoken, md)) => Reply::Card { spoken: format!("It's in {place}, sir. {spoken}"), title: "Files".into(), markdown: md },
+                        Err(r) => say(r.spoken),
+                    };
+                }
+            }
+            return say(format!("I looked in Downloads, Desktop and Documents, sir, and found no {object}."));
         }
         Tool::List | Tool::Find => {
             let f = match default_folder(ctx, folder, "downloads") {

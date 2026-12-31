@@ -200,7 +200,7 @@ pub fn set_shown(snap: &Snapshot) {
 
 #[tauri::command]
 pub fn agent_island_snapshot() -> Snapshot {
-    SHOWN.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| crate::agent_monitor::snapshot_now())
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(crate::agent_monitor::bar_now)
 }
 
 /// How far down the wake orb's capsule reaches from the top of the screen, logical px (0 = no orb at the top). The stage

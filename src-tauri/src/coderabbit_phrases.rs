@@ -41,7 +41,9 @@ pub fn is_ai_review_request(t: &str) -> bool {
     }
     let w = words(t);
     let has = |x: &str| w.contains(&x);
-    AI_WORDS.iter().any(|x| has(x)) && ANALYSE_WORDS.iter().any(|x| has(x)) && TARGET_WORDS.iter().any(|x| has(x))
+    // the code of a whole project is work for the coding agent, not a look at the pull request on the screen
+    let project = ["project", "repo", "repository", "codebase", "folder"].iter().any(|x| has(x));
+    !project && AI_WORDS.iter().any(|x| has(x)) && ANALYSE_WORDS.iter().any(|x| has(x)) && TARGET_WORDS.iter().any(|x| has(x))
 }
 
 #[cfg(test)]

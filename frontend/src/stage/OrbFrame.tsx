@@ -9,6 +9,7 @@ import { isGhostParked } from "../net/ghostHotMic";
 import { initSpeechStage, setSpeechOrbReady } from "../audio/speechStage";
 import { DODGE_START, stepDodge, type DodgeBox, type DodgeState } from "./orbDodge";
 import { setOrbFollow } from "./orbFollow";
+import { orbFade, PEBBLE_EXIT_MS, pebbleExitStretch } from "./stageLeave";
 import { isRustTtsPlaying } from "../audio/ttsPlayer";
 
 function isTauri(): boolean {
@@ -208,16 +209,14 @@ export function PebbleScoopFrame({
       isInitialMount.current = false;
 
       // Retract thread back flush to screen bezel
-      const duration = 300;
       const start = performance.now();
 
       const step = (now: number) => {
         const elapsed = now - start;
-        const tau = Math.min(1.0, elapsed / duration);
-        const stretch = 1.0 - tau;
-        updateGeometry(Math.max(0.01, stretch), 1.0 - tau);
+        const stretch = pebbleExitStretch(elapsed);
+        updateGeometry(Math.max(0.01, stretch), stretch);
 
-        if (tau < 1.0) {
+        if (elapsed < PEBBLE_EXIT_MS) {
           rafRef.current = requestAnimationFrame(step);
         } else {
           rafRef.current = null;
@@ -725,7 +724,7 @@ export function OrbFrame() {
       el.style.transform = `translate3d(${dodgeRef.current}px, 0, 0)`;
       el.style.opacity = shown ? "1" : "0";
       el.style.pointerEvents = shown ? "auto" : "none";
-      el.style.transition = "opacity 0.3s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.transition = `${orbFade(shown)}, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)`;
       return;
     }
 

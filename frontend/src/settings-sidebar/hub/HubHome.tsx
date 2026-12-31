@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { initialOf, type HubAccount, type UsageStats } from "./hubModel";
 
-export type HubPage = "home" | "keys" | "features" | "memory" | "actions" | "alerts" | "device-links" | "activity" | "audio" | "display" | "connections" | "advanced" | "appearance";
+export type HubPage = "home" | "keys" | "ai-cost" | "features" | "memory" | "actions" | "alerts" | "device-links" | "activity" | "audio" | "display" | "connections" | "advanced" | "appearance";
 
 interface AccountsApi {
   accounts: HubAccount[];
@@ -228,6 +228,7 @@ export function HubHome({ acc, insights: _insights, themeMode, onTheme: _onTheme
       {/* ── Settings Navigation ── */}
       <Row icon={ICONS.advanced} title="Features" sub="Switch every feature on or off" onClick={() => onOpen("features")} />
       <Row icon={ICONS.key} title="API Keys & Models" sub="Groq, Gemini & Providers" onClick={() => onOpen("keys")} />
+      <Row icon={ICONS.chart} title="AI Use & Cost" sub="Requests, tokens and dollars per day" onClick={() => onOpen("ai-cost")} />
       <Row icon={ICONS.vault} title="Memory Core" sub="Vault & Cloud Recall" onClick={() => onOpen("memory")} />
       <Row icon={ICONS.shield} title="Actions & Permissions" sub="Safety & Boundaries" onClick={() => onOpen("actions")} />
       <Row icon={ICONS.bell} title="Alerts & History" sub="Notification Center & Controls" onClick={() => onOpen("alerts")} />

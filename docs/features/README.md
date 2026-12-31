@@ -7,6 +7,18 @@ Plans, specifications and records for every feature, from the original `prem224k
 > Files that predate this index but were missing from it are listed in **Additional documents** at the bottom.
 
 ---
+## Speed of simple commands (2026-12-27)
+
+- [269 — Simple commands in under one second](269-simple-commands-under-one-second-plan.md) — the laptop speech engine runs on too many threads (1,964 ms instead of 425 ms); six steps, measured first. Status: step 1 is built (change 286); the rest is a plan.
+- [270 — A wake word that answers](270-wake-word-that-answers-plan.md) — why "Nexus" is missed (70 noticed, 2 woke), seven steps, LiveKit WakeWord 2 as the candidate. Status: a plan.
+- [271 — Every area to 4 stars](271-every-area-to-four-stars-plan.md) — what is missing in each area, where the code comes from, and the live test that earns the star.
+- [305 — Three cloud sessions](305-three-cloud-sessions-plan.md) — speech to text, clicking and larger tasks towards 4.5 stars: what to copy, how much to test, and the numbers that count.
+- [309 — Four cursors that work together](309-four-cursors-plan.md) — what Windows, Mac and Linux allow, measured times, what exists already, and how NEXUS builds it. Status: a plan.
+
+## Ghost mode speed (2026-12-27)
+
+- [268 — Ghost mode without the waiting](268-ghost-mode-without-waiting-plan.md) — what bungeejump does better, what NEXUS measures on this laptop, and how its control engine is copied and connected. [Rated table](268b-nexus-and-bungeejump-compared.md). [Four more projects](268c-nexus-and-the-other-open-projects.md). Status: a plan.
+
 ## Background tasks (2026-12-25)
 
 - [267 — Tasks in the background](267-background-tasks-plan.md) — a ladder from "nothing seen" to "in front, after asking"; Spotify, WhatsApp, other apps, websites. Status: the laptop check (phase 0) is built; the rest is a plan.

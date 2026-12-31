@@ -21,6 +21,14 @@ pub struct UiElement {
     pub h: i32,
 }
 
+/// The controls of a window, by what a person sees: usable, greyed out, or out of view (scrolled away or folded in).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct InWindow {
+    pub usable: Vec<UiElement>,
+    pub grey: Vec<UiElement>,
+    pub hidden: Vec<UiElement>,
+}
+
 /// Sort elements in reading order: top-to-bottom, then left-to-right.
 /// Pure function — unit-tested below.
 pub fn sort_reading_order(mut els: Vec<UiElement>) -> Vec<UiElement> {
@@ -112,7 +120,7 @@ mod win {
 
     /// Outcome of the fast lookup (the dispatcher decides what each case means).
     enum Fast {
-        Done(Vec<UiElement>),
+        Done(super::InWindow),
         /// Budget exhausted - the app is slow/hung or the tree is huge. Do NOT retry with the
         /// legacy path (it is slower still); the caller falls through to its next tier.
         TimedOut,
@@ -146,15 +154,21 @@ mod win {
     /// versus 18-79 ms and full recall with this query (docs/research/ghost-mode/11-...).
     /// Set `NEXUS_UIA_LEGACY=1` to force the old behaviour (kill switch).
     pub fn list_actionables() -> Vec<UiElement> {
+        list_window().usable
+    }
+
+    /// The same query, with the greyed-out and out-of-view controls beside the usable ones.
+    pub fn list_window() -> super::InWindow {
+        let usable = |usable| super::InWindow { usable, ..Default::default() };
         if std::env::var("NEXUS_UIA_LEGACY").map(|v| v == "1").unwrap_or(false) {
-            return list_actionables_legacy();
+            return usable(list_actionables_legacy());
         }
         let t0 = std::time::Instant::now();
-        match fast_with_budget(super::FAST_LOOKUP_BUDGET_MS) {
+        match fast_with_budget(super::FAST_LOOKUP_BUDGET_MS, None) {
             Fast::Done(v) => {
                 tracing::info!(
                     "[UIA] list_actionables: {} controls in {}ms (window-rooted, cached)",
-                    v.len(),
+                    v.usable.len(),
                     t0.elapsed().as_millis()
                 );
                 v
@@ -164,23 +178,36 @@ mod win {
                     "[UIA] list_actionables: exceeded {}ms budget - returning empty (caller falls through)",
                     super::FAST_LOOKUP_BUDGET_MS
                 );
-                Vec::new()
+                super::InWindow::default()
             }
             Fast::Unavailable(why) => {
                 tracing::warn!("[UIA] fast lookup unavailable ({why}) - using legacy focused-element query");
-                list_actionables_legacy()
+                usable(list_actionables_legacy())
             }
+        }
+    }
+
+    /// The buttons of the taskbar: Start, the open apps, the network and sound icons, the clock.
+    pub fn list_taskbar() -> Vec<UiElement> {
+        let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+        let bar = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(windows::core::PCWSTR(class.as_ptr()), None) }.0;
+        if bar == 0 {
+            return Vec::new();
+        }
+        match fast_with_budget(1200, Some(bar)) {
+            Fast::Done(v) => v.usable,
+            _ => Vec::new(),
         }
     }
 
     /// Run the cached query on a worker thread so a blocked UIA call cannot hold the caller past
     /// the budget (the thread finishes on its own; one stuck call leaks one thread at worst).
-    fn fast_with_budget(budget_ms: u64) -> Fast {
-        let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<UiElement>, String>>();
+    fn fast_with_budget(budget_ms: u64, window: Option<isize>) -> Fast {
+        let (tx, rx) = std::sync::mpsc::channel::<Result<super::InWindow, String>>();
         let spawned = std::thread::Builder::new()
             .name("uia-fast-lookup".into())
             .spawn(move || {
-                let _ = tx.send(fast_query());
+                let _ = tx.send(fast_query(window));
             });
         if let Err(e) = spawned {
             return Fast::Unavailable(format!("thread spawn failed: {e}"));
@@ -195,17 +222,17 @@ mod win {
         }
     }
 
-    fn fast_query() -> Result<Vec<UiElement>, String> {
+    fn fast_query(window: Option<isize>) -> Result<super::InWindow, String> {
         use uiautomation::types::{Handle, TreeScope, UIProperty};
         use uiautomation::variants::Variant;
         let err = |e: uiautomation::errors::Error| e.to_string();
 
         let automation = crate::desktop_native::ui_automation().map_err(err)?;
-        let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-        if hwnd.0 == 0 {
+        let hwnd = window.unwrap_or_else(|| unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0);
+        if hwnd == 0 {
             return Err("no foreground window".into());
         }
-        let window = automation.element_from_handle(Handle::from(hwnd.0)).map_err(err)?;
+        let window = automation.element_from_handle(Handle::from(hwnd)).map_err(err)?;
 
         // Server-side filter: only the clickable control types cross the process boundary
         // (a Chromium page has thousands of Text/Group nodes we never use).
@@ -236,7 +263,7 @@ mod win {
             .find_all_build_cache(TreeScope::Descendants, &cond, &cache)
             .map_err(err)?;
 
-        let mut out = Vec::with_capacity(found.len());
+        let mut out = super::InWindow { usable: Vec::with_capacity(found.len()), ..Default::default() };
         for el in &found {
             // Cached reads only - no further cross-process calls. Any failing element is skipped.
             let Ok(ct) = el.get_cached_control_type() else { continue };
@@ -245,12 +272,19 @@ mod win {
             let offscreen = el.is_cached_offscreen().unwrap_or(true);
             let Ok(r) = el.get_cached_bounding_rectangle() else { continue };
             let (x, y, w, h) = (r.get_left(), r.get_top(), r.get_width(), r.get_height());
-            if !super::accept_actionable(enabled, offscreen, &name, w, h) {
+            let list = if super::accept_actionable(enabled, offscreen, &name, w, h) {
+                &mut out.usable
+            } else if super::accept_actionable(true, offscreen, &name, w, h) {
+                &mut out.grey
+            } else if offscreen && !name.trim().is_empty() {
+                &mut out.hidden
+            } else {
                 continue;
-            }
-            out.push(UiElement { name, kind: format!("{ct:?}"), x, y, w, h });
+            };
+            list.push(UiElement { name, kind: format!("{ct:?}"), x, y, w, h });
         }
-        Ok(super::sort_reading_order(out))
+        out.usable = super::sort_reading_order(out.usable);
+        Ok(out)
     }
 
     /// The original focused-element-rooted lookup (10 sequential queries). Kept as the explicit
@@ -333,10 +367,33 @@ mod win {
 }
 
 #[cfg(target_os = "windows")]
-pub use win::{click_element, foreground_window_element, list_actionables, list_actionables_legacy};
+pub use win::{click_element, foreground_window_element, list_actionables, list_actionables_legacy, list_taskbar, list_window};
 
 #[cfg(not(target_os = "windows"))]
 pub use unix_extra::{list_actionables, primary_monitor_size};
+
+#[cfg(not(target_os = "windows"))]
+pub fn list_window() -> InWindow {
+    InWindow { usable: list_actionables(), ..Default::default() }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn list_taskbar() -> Vec<UiElement> {
+    Vec::new()
+}
+
+/// Pixels of a screen rectangle (BGRA, physical pixels).
+pub(crate) fn capture_bgra(x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
+    #[cfg(target_os = "windows")]
+    {
+        crate::sidebar_backdrop::capture_region_bgra_public(x, y, w, h)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (x, y, w, h);
+        None
+    }
+}
 
 #[cfg(target_os = "windows")]
 mod win_extra {

@@ -13,7 +13,10 @@ import {
   followUpTurnAction,
   hideOrbIfIdle,
   isAdministratorControlText,
+  correctSttTranscript,
   nextMissAction,
+  noteCall,
+  silentCallWait,
   processTranscript,
   resetMissStreak,
 } from "./recorder";
@@ -107,6 +110,82 @@ describe("processTranscript provenance gating", () => {
       else (window as any).__TAURI_INTERNALS__ = previous;
       invokeMock.mockReset().mockResolvedValue(undefined);
     }
+  });
+});
+
+describe("a command that no speech engine could turn into words (2026-12-25)", () => {
+  const line = "I can't turn your speech into text, sir.";
+
+  it("says why, ends the turn and does not listen again", async () => {
+    vi.useRealTimers();
+    invokeMock.mockReset().mockResolvedValue(undefined);
+    useAssistant.setState({ ghostActive: false, visible: true, state: "thinking", transcript: [], awaitingInput: true });
+    __testSetMissStreak(0);
+    await processTranscript("", { ownership: "unenrolled", sttError: line });
+    expect(useAssistant.getState().transcript.map((m) => m.text)).toContain(line);
+    expect(useAssistant.getState().state).toBe("idle");
+    expect(useAssistant.getState().visible).toBe(false);
+    expect(useAssistant.getState().awaitingInput).toBe(false);
+    expect(invokeMock.mock.calls.some(([c]) => c === "start_stt_capture")).toBe(false);
+  });
+});
+
+describe("ghost mode by voice", () => {
+  it("keeps a sentence that is already right (it became 'start ghost mode mode' and was refused, 2026-12-27)", () => {
+    for (const said of ["turn on ghost mode", "start ghost mode", "enable ghost mode.", "open ghost mode"]) expect(correctSttTranscript(said)).toBe(said);
+  });
+  it("still repairs a misheard one", () => {
+    expect(correctSttTranscript("start goes to mode")).toBe("start ghost mode");
+    expect(correctSttTranscript("turn on ghost")).toBe("start ghost mode");
+  });
+});
+
+describe("a call that nobody follows with a command (owner, 2026-12-27)", () => {
+  const started = () => invokeMock.mock.calls.filter(([c]) => c === "start_stt_capture");
+  const said = () => useAssistant.getState().transcript.map((m) => m.text);
+  beforeEach(() => {
+    vi.useRealTimers();
+    invokeMock.mockReset().mockResolvedValue(undefined);
+    useAssistant.setState({ ghostActive: false, visible: true, state: "listening", transcript: [], awaitingInput: false });
+    resetMissStreak();
+  });
+
+  it("answers at the first silence: no second recording, and the orb never leaves the screen before the line", async () => {
+    let hidden = false;
+    const unwatch = useAssistant.subscribe((s) => {
+      if (!s.visible && !s.transcript.length) hidden = true;
+    });
+    noteCall(Date.now() - 4_000);
+    await processTranscript("", { ownership: "unenrolled" });
+    unwatch();
+    expect(said()).toContain("I didn't hear you, sir.");
+    expect(started()).toHaveLength(0);
+    expect(hidden).toBe(false);
+  });
+
+  it("waits out the rest of the four seconds when a cough ends the recording early", () => {
+    expect(silentCallWait(10_000, 11_200)).toBe(2_800);
+    expect(silentCallWait(10_000, 13_700)).toBe(0);
+    expect(silentCallWait(10_000, 60_000)).toBe(0);
+    expect(silentCallWait(null, 60_000)).toBeNull();
+  });
+
+  it("does not say it after a cough, and says it once when the rest stays silent too", async () => {
+    noteCall(Date.now() - 1_000);
+    await processTranscript("", { ownership: "unenrolled" });
+    expect(said()).toEqual([]);
+    expect(useAssistant.getState().visible).toBe(true);
+    noteCall(Date.now() - 4_100);
+    await processTranscript("", { ownership: "unenrolled" });
+    expect(said()).toEqual(["I didn't hear you, sir."]);
+  });
+
+  it("belongs to that call only: a later silent recording listens again as before", async () => {
+    noteCall(Date.now() - 4_000);
+    await processTranscript("", { ownership: "unenrolled" });
+    useAssistant.setState({ state: "listening", transcript: [] });
+    await processTranscript("", { ownership: "unenrolled" });
+    expect(said()).toEqual([]);
   });
 });
 

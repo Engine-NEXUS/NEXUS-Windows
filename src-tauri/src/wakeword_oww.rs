@@ -855,9 +855,9 @@ pub(crate) mod engine {
     }
 
     impl WakeEngine {
-        /// Select the front-end chain (`wakeDspProfile`): "legacy" (default, the
-        /// previous runtime behaviour) or "aligned" (exactly what the trainer
-        /// feeds the classifier). Rebuilds the high-pass filter for the new cutoff.
+        /// Select the front-end chain: "legacy" (the previous runtime behaviour),
+        /// "aligned" (exactly what the trainer feeds the classifier) or "quiet"
+        /// (the same with a finer gate; see `wake_dsp::profile_in_use`). Rebuilds the high-pass filter for the new cutoff.
         pub fn set_dsp(&mut self, label: &str) {
             let profile = crate::wake_dsp::DspProfile::from_label(label);
             let params = crate::wake_dsp::DspParams::resolve(profile, &self.acoustic_profile);
@@ -1568,13 +1568,15 @@ pub(crate) mod engine {
                 super::LAST_NONSILENT_FOR_RECOVERY.store(n, Ordering::Relaxed);
                 super::HEARD_REAL_AUDIO.store(true, Ordering::Relaxed);
             }
-            // Bit-exact-zero streak: quiet rooms produce nonzero floor noise,
-            // so exact 0.0 means driver-level silence (dropout/mute), not quiet.
-            // This is the Meet-parity discriminator (content vs terminal).
+            // Digital silence: a dead or muted driver, or the noise filter of Windows while nobody speaks near the laptop.
+            // The recovery thread finds out which (mic_probe.rs).
+            if !super::is_digital_silence(rms) {
+                super::MIC_SOUND_CBS.fetch_add(1, Ordering::Relaxed);
+            }
             if super::is_digital_silence(rms) {
-                super::EXACT_ZERO_CBS.fetch_add(1, Ordering::Relaxed);
+                let _ = super::ZEROS_SINCE_MS.compare_exchange(0, super::monotonic_ms(), Ordering::Relaxed, Ordering::Relaxed);
             } else {
-                super::EXACT_ZERO_CBS.store(0, Ordering::Relaxed);
+                super::ZEROS_SINCE_MS.store(0, Ordering::Relaxed);
             }
 
         // Mic heartbeat (INFO, ~every 2s): proves the mic is alive even when
@@ -1597,21 +1599,12 @@ pub(crate) mod engine {
             let total = SAMPLE_COUNT.load(Ordering::Relaxed);
             let last_nonsilent = LAST_NONSILENT_CB.load(Ordering::Relaxed);
             let max_rms = MAX_RMS_SEEN.load(Ordering::Relaxed) as f32 / 1e6;
-            let silence_secs = (n - last_nonsilent) as f64 * 0.03; // approx seconds of silence
+            let silence_secs = (n - last_nonsilent) as f64 * 0.01; // about 100 callbacks a second
             tracing::debug!(
                 "audio: {} callbacks, ~{:.1}s processed, RMS={:.6}, max_RMS_seen={:.6}, silent_for~{:.0}s",
                 n, total as f64 / 16000.0, rms, max_rms, silence_secs
             );
 
-            // Warn if mic has been silent for more than 60 seconds
-            if n - last_nonsilent > 2000 && n > 2000 {
-                tracing::warn!(
-                    "audio: mic has been silent for ~{:.0}s (callbacks {}-{}, max RMS ever seen: {:.6}). \
-                     Intel SST driver may need a restart. Try: 1) Unmute mic in Windows settings, \
-                     2) Disable 'Audio Enhancements' in mic properties, 3) Restart the app.",
-                    silence_secs, last_nonsilent, n, max_rms
-                );
-            }
         }
 
         // 1. Downmix to mono f32 (active stereo pair on quad arrays)
@@ -1787,9 +1780,9 @@ pub(crate) mod engine {
                     // Stop conditions (pure predicate, F1):
                     // 1. Silence after a CONFIRMED turn: adaptive (400ms / ~1s patient).
                     //    Unconfirmed blips (voiced < MIN) never stop — the turn
-                    //    hasn't started, only the 8s no-speech timeout applies.
+                    //    hasn't started, only the no-speech timeout applies.
                     // 2. Max capture: STT_MAX_CHUNKS chunks (~10s)
-                    // 3. No speech timeout: STT_NO_SPEECH_CHUNK_LIMIT chunks (~8s)
+                    // 3. No speech timeout: 4 s after a call (CALL_WAIT_CHUNKS), else STT_NO_SPEECH_CHUNK_LIMIT (8 s)
                     let voiced = super::STT_VOICED_CHUNKS.load(Ordering::Relaxed);
                     // Smart Turn (on unless `smartTurn` is false): may end the turn earlier, or hold it open
                     // longer when the model says the speaker is not finished. Off => unchanged.
@@ -1804,6 +1797,17 @@ pub(crate) mod engine {
                         // the paused media stays paused for as long as this lasts (its watchdog lets go after 10 s)
                         crate::volume::heartbeat();
                     }
+                    // Read the command during the pause (`early_words`). Not for typing (its words are private), nor in
+                    // Ghost mode, whose pause is too short to gain from it.
+                    let silence_limit = match active_capture.as_ref() {
+                        Some((session, _))
+                            if !hold && !typing && !crate::ghost::session_active()
+                                && speech_detected && voiced >= super::STT_MIN_VOICED_CHUNKS =>
+                        {
+                            crate::early_words::poll(*session, silence, silence_limit, super::STT_SILENCE_CHUNK_LIMIT, &super::STT_CAPTURE_BUFFER)
+                        }
+                        _ => silence_limit,
+                    };
                     let should_stop = if typing && !hold {
                         super::typing_should_stop(speech_detected, voiced, silence, total)
                     } else if hold {
@@ -1825,6 +1829,7 @@ pub(crate) mod engine {
                         crate::stt_stream::end();
                         // Recording over (with or without speech): let the paused media go once a reply takes over.
                         crate::volume::release_listening_soon();
+                        let no_speech_limit = super::effective_no_speech_limit(); // before it is cleared, for the turn packet
                         super::STT_NO_SPEECH_LIMIT_OVERRIDE.store(0, Ordering::Relaxed);
                         if speech_detected {
                             let now_ms = super::mono_ms_nonzero();
@@ -1868,6 +1873,9 @@ pub(crate) mod engine {
                             continue;
                         };
                         audit.stage("buffered");
+                        if !hold && !typing {
+                            crate::early_words::ended(session, buffer.len());
+                        }
                         if hold {
                             let released = super::HOLD_RELEASED_AT.lock().take();
                             super::FINISHED_HOLDS.lock().push(super::FinishedHold {
@@ -1895,12 +1903,13 @@ pub(crate) mod engine {
                             } else if smart_end {
                                 "smart_turn"
                             } else {
-                                super::endpoint_reason(
+                                super::endpoint_reason_with_limit(
                                     speech_detected,
                                     voiced,
                                     silence,
                                     silence_limit,
                                     total,
+                                    no_speech_limit,
                                 )
                             },
                             stt_path: "pending",
@@ -2161,7 +2170,7 @@ pub fn apply_wake_sensitivity(label: &str) {
     }
 }
 
-/// Apply a new `wakeDspProfile` ("legacy" | "aligned") to the live engine.
+/// Put a front-end chain ("legacy" | "aligned" | "quiet") on the live engine.
 #[cfg(not(feature = "mock-wake"))]
 pub fn apply_wake_dsp(label: &str) {
     if let Some(e) = ENGINE_HANDLE.get() {
@@ -2210,9 +2219,40 @@ fn ring_tail(ring: &std::collections::VecDeque<f32>, n: usize) -> Vec<f32> {
 const VERIFY_TIMEOUT_MS: u64 = 1200;
 /// The speech check's wait when the local engine does the listening (see `verify_timeout_ms`).
 const VERIFY_TIMEOUT_LOCAL_MS: u64 = 2500;
-/// The second opinion on the full buffer gets this long. It only matters for a call that was misheard the first time.
+/// The second reading gets this long. It only matters for a call that was misheard the first time.
 #[cfg(not(feature = "mock-wake"))]
 const VERIFY_RETRY_MS: u64 = 700;
+/// The same on the local engine, which needs 0.5 to 1.2 s for one reading (measured 2026-12-27): with 0.7 s most second
+/// readings were thrown away just before they were done.
+#[cfg(not(feature = "mock-wake"))]
+const VERIFY_RETRY_LOCAL_MS: u64 = 1500;
+/// The wake model often fires before the word is over (computer voices: 18 of 20 calls, 100 ms early on average, 280 ms at
+/// most), so the first reading can miss the end. The second one hears at least this much more ...
+#[cfg(not(feature = "mock-wake"))]
+const LATER_SOUND_MIN: usize = 16 * 300;
+/// ... and at most this much: more would only add the command that follows.
+#[cfg(not(feature = "mock-wake"))]
+const LATER_SOUND_MAX: usize = 16 * 600;
+
+/// The call again with the sound that arrived since it was noticed: up to `VERIFY_CLIP_SAMPLES` ending at most
+/// `LATER_SOUND_MAX` after `ring_end`. `total` is the stream position of the ring's end. `None` when the position is
+/// unknown or nothing newer came. Pure.
+#[cfg(not(feature = "mock-wake"))]
+fn later_clip(ring: &std::collections::VecDeque<f32>, total: u64, ring_end: u64) -> Option<Vec<f32>> {
+    if ring_end == 0 || total <= ring_end {
+        return None;
+    }
+    let upto = total.min(ring_end + LATER_SOUND_MAX as u64);
+    let end = ring.len().checked_sub((total - upto) as usize)?;
+    let start = end.saturating_sub(VERIFY_CLIP_SAMPLES);
+    Some(ring.range(start..end).copied().collect())
+}
+
+/// Samples as the speech engines take them.
+#[cfg(not(feature = "mock-wake"))]
+fn to_pcm(audio: &[f32]) -> Vec<i16> {
+    audio.iter().map(|&s| (s * 32767.0).clamp(-32768.0, 32767.0) as i16).collect()
+}
 /// A stage-1 acoustic candidate: ring audio + the trigger probability.
 /// The probability powers the two-key gate (near-matches require prob ≥ 0.6).
 #[cfg(not(feature = "mock-wake"))]
@@ -2635,6 +2675,9 @@ fn check_pre_trigger(
 pub(crate) fn vad_trim(audio: &[f32]) -> Vec<f32> {
     const FRAME: usize = 320; // 20ms @16kHz
     const GATE: f32 = 0.02; // speech-body floor (above mic-noise/SST floor)
+    // A quiet voice never reaches GATE, so nothing was cut and the engine got the whole 2.5 s: for it the floor follows
+    // the loudest frame.
+    const GATE_OF_LOUDEST: f32 = 0.25;
     const MARGIN: usize = 4800; // ~300ms each side (v3: keep context —
         // Whisper hallucinates MORE on ultra-short clips; trim for latency,
         // let the confidence gate (not the trim) decide truth)
@@ -2644,14 +2687,15 @@ pub(crate) fn vad_trim(audio: &[f32]) -> Vec<f32> {
         return Vec::new();
     }
     let peak = audio.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-    let thr = GATE.max(0.05 * peak);
-    let n_frames = audio.len() / FRAME;
+    let frames: Vec<f32> = audio
+        .chunks_exact(FRAME)
+        .map(|f| (f.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt())
+        .collect();
+    let loudest = frames.iter().copied().fold(0.0f32, f32::max);
+    let thr = GATE.min(GATE_OF_LOUDEST * loudest).max(0.05 * peak);
     let mut first: Option<usize> = None;
     let mut last: usize = 0;
-    for i in 0..n_frames {
-        let base = i * FRAME;
-        let sum_sq: f32 = audio[base..base + FRAME].iter().map(|s| s * s).sum();
-        let rms = (sum_sq / FRAME as f32).sqrt();
+    for (i, &rms) in frames.iter().enumerate() {
         if rms > thr {
             if first.is_none() {
                 first = Some(i);
@@ -2779,6 +2823,20 @@ pub(crate) fn mic_callback_count() -> u64 {
     CALLBACK_COUNT_GLOBAL.load(std::sync::atomic::Ordering::Relaxed)
 }
 static LAST_CALLBACK_FOR_RECOVERY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The microphone stream is open for good (the start-up probes of every device are over).
+static MIC_CAPTURE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Callbacks of that stream that carried any sound at all. A quiet room counts; a driver that still sleeps sends exact zeros.
+static MIC_SOUND_CBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// This many callbacks with sound (about a third of a second) mean the microphone works.
+const MIC_SOUND_ENOUGH: u64 = 10;
+
+/// Would NEXUS hear an answer right now? At power-on the microphone comes up seconds after the voice does.
+pub(crate) fn mic_can_hear() -> bool {
+    cfg!(feature = "mock-wake")
+        || (MIC_CAPTURE_UP.load(std::sync::atomic::Ordering::SeqCst)
+            && MIC_SOUND_CBS.load(std::sync::atomic::Ordering::Relaxed) >= MIC_SOUND_ENOUGH)
+}
 
 /// Tracks how many times the silence-recovery has restarted the stream.
 /// Used to rate-limit restarts and log the count for debugging.
@@ -2925,9 +2983,6 @@ const STREAM_SUSPECT_ZERO_SECS: u64 = 10;
 /// Minimum gap between precautionary restarts (backoff floor).
 #[allow(dead_code)]
 const STREAM_RESTART_FLOOR_SECS: u64 = 60;
-/// Callback-rate assumption shared with the existing monitor math.
-#[allow(dead_code)]
-const STREAM_CBK_PER_SEC: u64 = 33;
 
 /// Stream health: Meet's three states (live-muted / muted-by-OS / ended).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3005,11 +3060,9 @@ pub fn is_digital_silence(rms: f32) -> bool {
     rms < 1.0e-6
 }
 
-/// Consecutive bit-exact-zero callbacks (rms == 0.0f32 exactly).
-/// Quiet rooms produce nonzero floor noise; only a dead/stuck driver (or a
-/// muted-at-OS-level mic) emits exact zeros. Updated on the audio path.
+/// When the present run of digital silence began (`monotonic_ms`), 0 while there is sound. Updated on the audio path.
 #[cfg(not(feature = "mock-wake"))]
-static EXACT_ZERO_CBS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ZEROS_SINCE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// True once any callback carried sound above the wake gate (0.002) this run. A locked-out driver can send values like\n/// 1e-5 forever, which is not digital silence but is not sound either.
 #[cfg(not(feature = "mock-wake"))]
 static HEARD_REAL_AUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -3634,7 +3687,9 @@ pub(crate) fn unhold_capture() {
     let current = CAPTURE_SESSION_ID.load(Ordering::SeqCst);
     // only the capture still open: a held capture that already ended keeps its mark for the receiver
     if STT_CAPTURING.load(Ordering::SeqCst) {
-        let _ = HOLD_SESSION.compare_exchange(current, 0, Ordering::SeqCst, Ordering::SeqCst);
+        if HOLD_SESSION.compare_exchange(current, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            wait_like_a_call();
+        }
     }
 }
 #[cfg(feature = "mock-wake")]
@@ -3741,7 +3796,13 @@ pub(crate) fn should_stop_capture_with_limit(
 ) -> bool {
     (speech_detected && voiced >= STT_MIN_VOICED_CHUNKS && silence >= silence_limit)
         || total >= STT_MAX_CHUNKS
-        || (!speech_detected && total >= no_speech_limit)
+        || (no_command_yet(speech_detected, voiced, silence, silence_limit) && total >= no_speech_limit)
+}
+
+/// Nothing that could be a command so far: no voice, or a blip too short for a word that is over again. Somebody who has
+/// just begun to speak is not cut off. Pure.
+fn no_command_yet(speech_detected: bool, voiced: u32, silence: u32, silence_limit: u32) -> bool {
+    !speech_detected || (voiced < STT_MIN_VOICED_CHUNKS && silence >= silence_limit)
 }
 
 /// Phantom-capture guard (unit-tested): true when a buffer holds too little
@@ -3805,6 +3866,8 @@ pub struct SttTranscript {
     pub language: &'static str,
     pub intent_label: Option<&'static str>,
     pub pre_parsed: Option<serde_json::Value>,
+    /// No engine could turn the audio into words: the line to say instead of a reply. `text` is empty then.
+    pub stt_error: Option<&'static str>,
 }
 
 /// Peak + mean absolute energy of a capture buffer (single pass, computed
@@ -3830,6 +3893,7 @@ fn buffer_rms_stats(buffer: &[f32]) -> (f32, f64) {
 /// `silence_end` = confirmed speech then quiet · `max_duration` = 10s cap ·
 /// `no_speech` = 8s without a turn · `unknown` = defensive (unreachable
 /// when called after a true `should_stop_capture`).
+#[cfg(test)]
 pub fn endpoint_reason(
     speech_detected: bool,
     voiced: u32,
@@ -3859,7 +3923,7 @@ pub(crate) fn endpoint_reason_with_limit(
         "silence_end"
     } else if total >= STT_MAX_CHUNKS {
         "max_duration"
-    } else if !speech_detected && total >= no_speech_limit {
+    } else if no_command_yet(speech_detected, voiced, silence, silence_limit) && total >= no_speech_limit {
         "no_speech"
     } else {
         "unknown"
@@ -3868,6 +3932,35 @@ pub(crate) fn endpoint_reason_with_limit(
 
 /// No-speech timeout in chunks. 100 chunks = 8s (same as frontend watchdog).
 const STT_NO_SPEECH_CHUNK_LIMIT: u32 = 100;
+
+/// After a call ("Nexus", or a tap on the key) NEXUS waits this long for the command, then says it heard nothing: 4 s
+/// (the owner's choice, 2026-12-27). Questions, Ghost mode and a held key keep their own times.
+#[cfg(not(feature = "mock-wake"))]
+const CALL_WAIT_CHUNKS: u32 = 50;
+
+/// The wake model fires up to 280 ms before the name is over, so the first chunks of a call's recording are the end of
+/// "Nexus". They are not part of the command and leave the recording. Counted as one, a silent call was recorded for
+/// the full 10 s and answered after 17.5 s (owner's log 2026-12-27 18:09).
+#[cfg(not(feature = "mock-wake"))]
+const NAME_TAIL_CHUNKS: usize = 3;
+
+/// How many chunks at the start of a call's recording are only the end of the name: a sound that is over again within
+/// `NAME_TAIL_CHUNKS`. A sound that goes on is the command itself ("Nexus stop" in one breath) and counts from its start.
+/// `quiet` is the level below which a chunk is silence. Pure.
+#[cfg(not(feature = "mock-wake"))]
+fn name_tail(seed: &[f32], quiet: f32) -> usize {
+    let mut chunks = seed.chunks(engine::OWW_CHUNK_SIZE).take(NAME_TAIL_CHUNKS + 1);
+    chunks.position(|c| (c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt() <= quiet).unwrap_or(0)
+}
+
+/// Give the capture that is open now the wait of a call, counted from now.
+#[cfg(not(feature = "mock-wake"))]
+fn wait_like_a_call() {
+    use std::sync::atomic::Ordering;
+    if STT_CAPTURING.load(Ordering::SeqCst) && !crate::ghost::session_active() {
+        set_no_speech_limit_override(STT_TOTAL_CHUNKS.load(Ordering::SeqCst) + CALL_WAIT_CHUNKS);
+    }
+}
 
 /// Start capturing audio from the cpal stream for STT.
 /// Whether an STT capture is in flight (ghost watchdog `busy` signal).
@@ -3943,6 +4036,9 @@ fn start_stt_capture_inner(origin: crate::directed::Origin, seed: Option<(Vec<f3
         // ownership of a hot-mic capture (the directed gate must not apply to it).
         if matches!(origin, crate::directed::Origin::Direct) {
             crate::directed::set_capture_origin(origin);
+            // The screen asked in the instant before `preopen_follow_up` had noted its session: it wants this capture.
+            #[cfg(not(feature = "mock-wake"))]
+            PREOPEN_CLAIMED.store(true, std::sync::atomic::Ordering::SeqCst);
         }
         tracing::info!(
             "stt-capture: duplicate start ignored (+{}ms, origin={:?})",
@@ -4072,6 +4168,7 @@ pub fn start_stt_capture_seeded(offset_ms: i32, ring_end: u64) {
     use std::sync::atomic::Ordering;
     if ring_end == 0 {
         start_stt_capture();
+        wait_like_a_call();
         return;
     }
     // Hold the ring lock until the capture is armed: the audio callback pushes into the ring under this lock,
@@ -4084,7 +4181,11 @@ pub fn start_stt_capture_seeded(offset_ms: i32, ring_end: u64) {
         Some((start, count)) => ring.iter().skip(start).take(count).copied().collect(),
         None => Vec::new(),
     };
+    let floor = f32::from_bits(NOISE_FLOOR_BITS.load(Ordering::Relaxed));
+    let mut seed = seed;
+    seed.drain(..name_tail(&seed, endpoint_thresholds(floor).1) * engine::OWW_CHUNK_SIZE);
     start_stt_capture_inner(crate::directed::Origin::Direct, Some((seed, total_now)));
+    wait_like_a_call();
     drop(ring);
 }
 
@@ -4633,13 +4734,14 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
 
     configure_silero_vad(&app);
     configure_smart_turn(&app);
+    crate::early_words::start(app.clone());
 
     // Create command channel for Tier 3 command classifiers
     let (cmd_tx, cmd_rx) =
         std::sync::mpsc::channel::<engine::CommandIntent>();
     wake_engine.command_tx = Some(cmd_tx);
     wake_engine.set_sensitivity(&crate::commands::read_wake_sensitivity(&app));
-    wake_engine.set_dsp(&crate::commands::read_wake_dsp_profile(&app));
+    wake_engine.set_dsp(crate::commands::read_wake_dsp_profile(&app));
 
     let engine = std::sync::Arc::new(parking_lot::Mutex::new(wake_engine));
     let _ = ENGINE_HANDLE.set(engine.clone());
@@ -4668,6 +4770,8 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
         t2.elapsed().as_secs_f64()
     );
     crate::boot::mark("wake_capture_started");
+    MIC_SOUND_CBS.store(0, std::sync::atomic::Ordering::Relaxed); // the probes above are over: count this stream only
+    MIC_CAPTURE_UP.store(true, std::sync::atomic::Ordering::SeqCst);
 
     // ─── Phase 3b: Mic keep-alive render (Meet parity) ─────────────
     // Full-duplex traffic holds the Intel DSP awake. See start_keepalive_render.
@@ -4696,16 +4800,16 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     #[cfg(not(feature = "mock-wake"))]
     {
         tracing::info!("silence-recovery: spawning monitor thread");
+        let app_for_mic = app.clone();
         std::thread::Builder::new()
             .name("silence-recovery".into())
             .spawn(move || {
                 use std::sync::atomic::Ordering;
                 #[allow(unused_imports)]
                 use cpal::traits::{DeviceTrait, HostTrait};
-                #[cfg(target_os = "windows")]
-                use std::os::windows::process::CommandExt;
                 tracing::info!("silence-recovery: thread started, monitoring for mic silence");
                 let mut consecutive_silent_restarts: u64 = 0;
+                let mut zeros = crate::mic_probe::Watch::default();
                 loop {
                     // Base poll interval is 5s, but apply exponential backoff
                     // after consecutive silent restarts. The Intel SST driver
@@ -4751,12 +4855,12 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     // persisting with prior audio this session (driver stuck).
                     let callbacks_stalled = now_cb.saturating_sub(last_cb) == 0;
                     let silence_duration = now_cb.saturating_sub(last_non_silent);
-                    // ~33 callbacks/sec → poll_secs * 33 callbacks
-                    let long_silence = silence_duration > (poll_secs * 33);
-                    let exact_zero_cbs =
-                        EXACT_ZERO_CBS.load(Ordering::Relaxed);
+                    let zeros_since = ZEROS_SINCE_MS.load(Ordering::Relaxed);
                     let exact_zero_secs =
-                        exact_zero_cbs / STREAM_CBK_PER_SEC;
+                        if zeros_since == 0 { 0 } else { monotonic_ms().saturating_sub(zeros_since) / 1000 };
+                    if zeros_since == 0 {
+                        zeros.sound_is_back();
+                    }
                     // Prior audio = any above-gate callback ever observed
                     // (file-root index; nonzero means the mic worked before).
                     // Distinguishes dropout from never-working/muted-at-OS,
@@ -4793,11 +4897,37 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             exact_zero_secs
                         );
                     }
-                    let should_restart = matches!(
+                    let mut should_restart = matches!(
                         health,
                         StreamHealth::Dead
                     ) || early_start
                         || (callbacks_stalled && device_present);
+
+                    // Zeros alone prove nothing: the noise filter of Windows gives them in any quiet room. Listen
+                    // without that filter first, and tell the owner when the microphone really is muted or dead.
+                    let only_zeros = !stream_error && device_present && !early_start && !callbacks_stalled;
+                    if should_restart && only_zeros {
+                        should_restart = false;
+                        let now = monotonic_ms();
+                        if zeros.due(now) {
+                            let heard = crate::mic_probe::look();
+                            // The half second is long enough for a sound or a command to have started.
+                            if ZEROS_SINCE_MS.load(Ordering::Relaxed) == 0 || STT_CAPTURING.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            let (step, tell) = zeros.decide(heard, now);
+                            tracing::info!("silence-recovery: zeros for {exact_zero_secs}s, without the filter: {heard:?} -> {step:?}");
+                            should_restart = step == crate::mic_probe::Step::Restart;
+                            if let Some(tell) = tell {
+                                crate::proactive_policy::submit(
+                                    &app_for_mic,
+                                    format!("microphone_{now}"),
+                                    tell.line().to_string(),
+                                    crate::google::types::AlertUrgency::High,
+                                );
+                            }
+                        }
+                    }
 
                     if health == StreamHealth::Suspect {
                         tracing::debug!(
@@ -4816,6 +4946,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         let hard_evidence = stream_error || !device_present;
                         if !hard_evidence
                             && !early_start
+                            && !only_zeros // these have their own growing gaps (mic_probe::Watch)
                             && now_ms.saturating_sub(last_rs)
                                 < STREAM_RESTART_FLOOR_SECS * 1000
                         {
@@ -4826,7 +4957,9 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         } else {
                             LAST_RESTART_MS.store(now_ms, Ordering::Relaxed);
                             // The new stream has to earn its own run of silence.
-                            EXACT_ZERO_CBS.store(0, Ordering::Relaxed);
+                            if !only_zeros {
+                                ZEROS_SINCE_MS.store(0, Ordering::Relaxed);
+                            }
                             // ...proceed to restart below...
                         let restart_n = RECOVERY_RESTART_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
                         consecutive_silent_restarts = consecutive_silent_restarts.saturating_add(1);
@@ -4834,39 +4967,6 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             "silence-recovery #{}: restarting audio stream (stalled={}, silence_callbacks={}, total_callbacks={})",
                             restart_n, callbacks_stalled, silence_duration, now_cb
                         );
-
-                        // Every 12 restarts (~60s of continuous silence),
-                        // try to restart the Windows Audio service. This can
-                        // fix the Intel SST driver when simple stream restarts
-                        // don't help. Requires admin privileges — if we don't
-                        // have them, the command silently fails.
-                        if restart_n % 12 == 0 {
-                            tracing::warn!(
-                                "silence-recovery #{}: 12 restarts failed — attempting Windows Audio service restart",
-                                restart_n
-                            );
-                            #[cfg(target_os = "windows")]
-                            {
-                                let _ = std::process::Command::new("net")
-                                    .args(["stop", "Audiosrv"])
-                                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                                    .stdout(std::process::Stdio::null())
-                                    .stderr(std::process::Stdio::null())
-                                    .status();
-                                std::thread::sleep(std::time::Duration::from_secs(2));
-                                let _ = std::process::Command::new("net")
-                                    .args(["start", "Audiosrv"])
-                                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                                    .stdout(std::process::Stdio::null())
-                                    .stderr(std::process::Stdio::null())
-                                    .status();
-                                std::thread::sleep(std::time::Duration::from_secs(3));
-                                tracing::info!(
-                                    "silence-recovery #{}: Windows Audio service restart attempted",
-                                    restart_n
-                                );
-                            }
-                        }
 
                         // Drop the old stream
                         {
@@ -4929,7 +5029,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     }
 
                     // If audio is flowing and non-silent, reset the backoff
-                    if !callbacks_stalled && !long_silence && consecutive_silent_restarts > 0 {
+                    if !callbacks_stalled && zeros_since == 0 && consecutive_silent_restarts > 0 {
                         tracing::info!(
                             "silence-recovery: audio recovered after {} restart(s) — resetting backoff",
                             consecutive_silent_restarts
@@ -5016,17 +5116,6 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     std::thread::Builder::new()
         .name("stt-capture-rx".into())
         .spawn(move || {
-            let rt = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(rt) => rt,
-                Err(e) => {
-                    tracing::error!("stt-capture: failed to create persistent tokio runtime: {}", e);
-                    return;
-                }
-            };
-
             let barge_resume = |app: &AppHandle<R>| {
                 // No transcript / STT error / non-owner voice. A classified Resume records its own outcome
                 // first, so this one is then a no-op (no open attempt left).
@@ -5285,6 +5374,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             language: "en",
                             intent_label: None,
                             pre_parsed: None,
+                            stt_error: None,
                         },
                     );
                     stats.stt_path = "owner_hold";
@@ -5299,7 +5389,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 // Both typing paths share everything above (phantom guard, owner check). Their words go through the
                 // dictation filter, never the command filter.
                 if stream_sentence {
-                    rt.block_on(async {
+                    crate::stt::wait_for_request(async {
                         audit.stage("transcribing");
                         let client = crate::stt::shared_client();
                         crate::stt::reset_turn_markers();
@@ -5332,7 +5422,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 }
 
                 if let Some(held) = typed_hold {
-                    rt.block_on(async {
+                    crate::stt::wait_for_request(async {
                         audit.stage("transcribing");
                         let client = crate::stt::shared_client();
                         crate::stt::reset_turn_markers();
@@ -5373,7 +5463,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 // A barge capture is NEXUS checking whether someone talked over it, not a turn: it must not make the
                 // call key cancel (2026-12-15 15:54:12, "thinking=true" with nothing asked).
                 if !barge {
-                    crate::turn_pending::mark(session);
+                    crate::turn_pending::mark(session, crate::stt::command_time_limit(samples.len()));
                 }
                 tracing::info!(
                     "stt-capture: {} samples ({}ms audio), starting transcription",
@@ -5384,7 +5474,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 crate::stt::remember_turn_audio(&samples);
                 crate::volume::release_listening_soon();
 
-                rt.block_on(async {
+                crate::stt::wait_for_request(async {
                     audit.stage("transcribing");
                     let client = crate::stt::shared_client();
 
@@ -5397,26 +5487,30 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         // Room talk over NEXUS's voice used 9 of 10 cloud requests (2026-12-15); the cloud's 100 a day
                         // are for the wake check and real turns. A long capture is not a "stop" or a reply.
                         crate::stt::transcribe_local(&samples, &client).await
+                    } else if let Some(text) = crate::early_words::words(session, samples.len()).await {
+                        Ok(crate::stt::accept_early(&app_for_stt, &text))
                     } else {
-                        crate::stt::transcribe_samples(
-                            &samples,
-                            &client,
-                            Some(&app_for_stt),
-                            vocabulary,
-                        )
-                        .await
+                        let work = crate::stt::transcribe_samples(&samples, &client, Some(&app_for_stt), vocabulary);
+                        crate::stt::within_time_limit(samples.len(), work).await
                     }
                     .map(|t| {
                         // On silence a recogniser may write its word list back; that is not a command.
                         if crate::vocabulary::is_list_echo(&t) {
                             tracing::info!("stt-capture: transcript '{}' is the word list written back — ignored", crate::stt::loggable(&t));
                             String::new()
-                        } else {
+                        } else if dictation {
                             t
+                        } else {
+                            crate::stt::without_list_number(&t).to_string()
                         }
                     });
 
+                    crate::turn_pending::settle(session);
                     let stt_failed = transcript.is_err();
+                    let stt_error = transcript.as_ref().err().map(|e| {
+                        tracing::error!("stt-capture: no words for this command: {e}");
+                        crate::stt::failure_line(&app_for_stt, e)
+                    });
                     if stt_failed && crate::directed::last_turn_origin() == crate::directed::Origin::Barge {
                         stats.stt_path = "stt_error";
                         stats.filter = "stt_error";
@@ -5516,6 +5610,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         language: "en",
                         intent_label,
                         pre_parsed,
+                        stt_error,
                     };
 
                     let hold_ms = crate::commands::read_turn_hold_ms(&app_for_stt);
@@ -5528,7 +5623,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
 
                     // A released key already says where the turn ends: no continuation hold.
                     let explicit_end = hold.is_some();
-                    if !explicit_end && crate::turn_complete::may_hold(
+                    if !explicit_end && !stt_failed && crate::turn_complete::may_hold(
                         hold_ms,
                         ghost_active,
                         origin,
@@ -5896,7 +5991,13 @@ pub(crate) fn wake_takes_from_clips(resource_dir: &std::path::Path, clips: &[Vec
 fn take_engine(resource_dir: &std::path::Path) -> anyhow::Result<engine::WakeEngine> {
     let oww_dir = engine::resolve_oww_dir(resource_dir)
         .ok_or_else(|| anyhow::anyhow!("wake models not found under {}", resource_dir.display()))?;
-    engine::WakeEngine::with_classifier(&oww_dir, &oww_dir.join("nexus.onnx"), std::env::temp_dir())
+    let mut eng = engine::WakeEngine::with_classifier(&oww_dir, &oww_dir.join("nexus.onnx"), std::env::temp_dir())?;
+    // The same sound chain as the live engine, or the takes would not look like the calls they are compared with.
+    if let Some(live) = ENGINE_HANDLE.get() {
+        let chain = live.lock().dsp_profile.label();
+        eng.set_dsp(chain);
+    }
+    Ok(eng)
 }
 
 /// The highest wake score in `clip` and the window it was scored on (half a second of silence first for context).
@@ -6136,6 +6237,13 @@ pub enum VerifyMode {
     Smart,
 }
 
+impl VerifyMode {
+    /// Are the words of every call read before it may wake NEXUS? (`Tiered` wakes sure calls unread.)
+    pub fn reads_every_call(self) -> bool {
+        matches!(self, VerifyMode::Always | VerifyMode::Smart)
+    }
+}
+
 /// Provisional `high` for Tiered mode until `wake_calibrate.py --verify` has chosen one from real clips.
 pub const DEFAULT_VERIFY_HIGH: f32 = 0.97;
 
@@ -6314,12 +6422,16 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
             shape.quiet_before_ms
         );
     };
-    // A saved key is not a working one: while Groq refuses (daily limit or a rejected key) only the slow local engine
-    // can check, so a confident lone call wakes at once (live 2026-12-22 17:37: a call at 0.954 was cancelled by the
-    // local engine's "Head." because a rejected key still counted as the fast check).
-    let engine_is_fast = !crate::stt::stt_uses_local_path(app) && !crate::stt::cloud_stt_limited();
-    if smart && crate::wake_check::fire_without_asking(shape, prob, engine_is_fast, !room_is_noisy()) {
-        say("wake", if engine_is_fast { "sure-and-alone" } else { "alone-no-fast-engine" });
+    // A saved key is not a working one: while Groq refuses (daily limit or a rejected key) the local engine checks.
+    let local_path = crate::stt::stt_uses_local_path(app) || crate::stt::cloud_stt_limited();
+    // A running local engine is asked too, however sure the wake model is: other words score as high as calls (10 of the 15
+    // it noticed reached 0.90, 2026-12-27), and the engine now reads the name in about 0.6 s. The "Head." it wrote for a call
+    // at 0.954 (live 2026-12-22 17:37) came from sound that stopped inside the word (`stt::with_closing_silence`).
+    // Only when no engine can answer does a confident lone call wake unasked.
+    let engine_can_answer = !local_path || crate::lazy_stt::is_stt_responsive();
+    if smart && crate::wake_check::fire_without_asking(shape, prob, engine_can_answer, !room_is_noisy()) {
+        crate::lazy_stt::ensure_stt_running();
+        say("wake", "alone-no-engine");
         fire();
         return;
     }
@@ -6329,8 +6441,7 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
     // A cold local engine cannot answer inside the verifier's budget: don't
     // make the user wait for the timeout. Warm it for the command that follows.
     // While Groq refuses for its daily cap the check runs on the local engine too (`transcribe_samples_verbose`).
-    let local_path = crate::stt::stt_uses_local_path(app) || crate::stt::cloud_stt_limited();
-    let plan = verify_plan(local_path, !local_path || crate::lazy_stt::is_stt_responsive(), prob);
+    let plan = verify_plan(local_path, engine_can_answer, prob);
     match plan {
         VerifyPlan::Transcribe => {}
         VerifyPlan::SkipFire => {
@@ -6356,32 +6467,14 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
         prob
     );
 
-    let samples: Vec<i16> = trimmed
-        .iter()
-        .map(|&s| (s * 32767.0).clamp(-32768.0, 32767.0) as i16)
-        .collect();
+    let samples = to_pcm(&trimmed);
     tracing::info!(
         "verify: cross-checking {} samples ({}ms) with STT...",
         samples.len(),
         samples.len() / 16
     );
 
-    // Same runtime pattern as the stt-capture thread: a private
-    // current-thread runtime + block_on (the crate has no multi-thread
-    // tokio flavor, so a shared runtime cannot be entered from here).
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            tracing::error!("verify: runtime build failed ({e})");
-            fail_open(&format!("runtime build failed ({e})"));
-            return;
-        }
-    };
-
-    rt.block_on(async {
+    crate::stt::wait_for_request(async {
         let client = crate::stt::shared_client();
 
         // NOTE: deliberately NO decoder prompt here. Experiment 2026-09-18
@@ -6449,25 +6542,26 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
                 );
                 fire();
             }
-            Ok(Ok((text, _))) => {
-                // v4 verify-retry: identical audio often decodes differently
-                // across draws (measured run-to-run flips on identical clips).
-                // One retry on the FULL (untrimmed) buffer — different input,
-                // independent opinion. Only upgrades suppress→fire, never
-                // downgrades; bounded by the outer timeout. Same gates apply.
+            Ok(Ok((first, _))) => {
+                // Second reading. The first one often had only the beginning of the word (the wake model fires early), so
+                // this one hears the sound that arrived in the meantime. The same gates apply.
+                let mut text = first;
                 if prob >= 0.5 {
-                    let full_samples: Vec<i16> = audio
-                        .iter()
-                        .map(|&s| (s * 32767.0).clamp(-32768.0, 32767.0) as i16)
-                        .collect();
-                    tracing::info!(
-                        "verify: retrying full buffer ({} samples) after '{}'...",
-                        full_samples.len(),
-                        text
-                    );
+                    let newer = || RING_TOTAL.load(std::sync::atomic::Ordering::SeqCst).saturating_sub(ring_end) as usize;
+                    if ring_end > 0 && newer() < LATER_SOUND_MIN {
+                        let missing_ms = ((LATER_SOUND_MIN - newer()) / 16) as u64;
+                        tokio::time::sleep(std::time::Duration::from_millis(missing_ms)).await;
+                    }
+                    let later = {
+                        let ring = VERIFY_RING.lock();
+                        later_clip(&ring, RING_TOTAL.load(std::sync::atomic::Ordering::SeqCst), ring_end)
+                    };
+                    let again = to_pcm(&vad_trim(later.as_deref().unwrap_or(&audio)));
+                    tracing::info!("verify: reading it again with the later sound ({} samples) after '{}'...", again.len(), text);
+                    let on_local = local_path || crate::stt::cloud_stt_limited();
                     let second = tokio::time::timeout(
-                        std::time::Duration::from_millis(VERIFY_RETRY_MS),
-                        crate::stt::transcribe_samples_verbose(&full_samples, &client, Some(app), None),
+                        std::time::Duration::from_millis(if on_local { VERIFY_RETRY_LOCAL_MS } else { VERIFY_RETRY_MS }),
+                        crate::stt::transcribe_samples_verbose(&again, &client, Some(app), None),
                     )
                     .await
                     .unwrap_or_else(|_| Err("second reading timed out".to_string()));
@@ -6488,6 +6582,15 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
                                 "verify: retry read '{}' — still no match",
                                 text2
                             );
+                            // It heard more of the call, so the rules below judge these words.
+                            if !text2.trim().is_empty() {
+                                text = text2;
+                            }
+                            if crate::wake_check::repeat_wakes(near_miss_age_ms(), prob, Some(&text)) {
+                                tracing::info!("verify: '{}' is a second try right after a near miss → firing wake (stage-1 prob {:.3})", text, prob);
+                                fire();
+                                return;
+                            }
                         }
                         Err(e) => {
                             tracing::debug!("verify: retry failed ({e}) — keeping suppress");
@@ -7917,7 +8020,7 @@ mod tests {
     /// The ring must outlast the slowest check, with room for the hand-over to the capture.
     #[test]
     fn the_ring_outlasts_the_slowest_check() {
-        let slowest_ms = super::VERIFY_TIMEOUT_LOCAL_MS + super::VERIFY_RETRY_MS + 1500;
+        let slowest_ms = super::VERIFY_TIMEOUT_LOCAL_MS + super::VERIFY_RETRY_LOCAL_MS + 1500;
         assert!(super::VERIFY_RING_CAP as u64 >= slowest_ms * 16, "ring {} samples < {} ms", super::VERIFY_RING_CAP, slowest_ms);
         assert!(super::VERIFY_RING_CAP >= super::VERIFY_CLIP_SAMPLES);
         assert!(super::VERIFY_RING_CAP <= 16_000 * 10, "keep the ring small: it is copied under the audio lock");
@@ -8128,7 +8231,10 @@ mod tests {
         assert!(body.contains("abort_stt_capture()"), "unclaimed capture is closed");
         assert!(body.contains("PREOPEN_CLAIM_MS"));
         let cmd = include_str!("commands.rs");
-        assert!(cmd.contains("if !crate::wakeword_oww::claim_preopened()"), "the screen adopts, not restarts");
+        assert!(cmd.contains("if matches!(origin, crate::directed::Origin::Direct) && crate::wakeword_oww::claim_preopened()"),
+            "the screen adopts, not restarts, and whichever window it opens");
+        let dup = &src[src.find("The live capture keeps its buffer. An explicit turn").expect("duplicate branch")..];
+        assert!(dup[..900].contains("PREOPEN_CLAIMED.store(true"), "a start that lands in the hand-over instant is a claim");
         let tts = include_str!("tts.rs");
         assert_eq!(tts.matches("maybe_preopen_follow_up(&app, &meeting").count(), 4, "all four speaking paths");
     }
@@ -8394,6 +8500,41 @@ mod tests {
         assert!(trimmed.len() < audio.len());
     }
 
+    /// A quiet call is cut out of the room like a loud one; before 2026-12-27 nothing was cut and all 2.5 s were read.
+    #[test]
+    fn a_quiet_call_is_trimmed_like_a_loud_one() {
+        let call = |level: f32| {
+            let mut a: Vec<f32> = (0..40_000).map(|i| if i % 2 == 0 { 0.0005 } else { -0.0005 }).collect();
+            a[24_000..32_000].iter_mut().enumerate().for_each(|(i, s)| *s = if i % 2 == 0 { level } else { -level });
+            super::vad_trim(&a).len()
+        };
+        assert_eq!(call(0.2), 8000 + 9600);
+        assert_eq!(call(0.008), call(0.2), "a voice under the old floor of 0.02");
+    }
+
+    /// The second reading ends later than the first, never too late, and never invents a position.
+    #[test]
+    fn the_second_reading_hears_the_sound_that_came_later() {
+        let ring: std::collections::VecDeque<f32> = (72_000..200_000).map(|i| i as f32).collect(); // stream 72,000..200,000
+        let clip = |ring_end| super::later_clip(&ring, 200_000, ring_end);
+        let c = clip(195_000).unwrap();
+        assert_eq!((c.len(), *c.last().unwrap()), (super::VERIFY_CLIP_SAMPLES, 199_999.0), "all the newer sound there is");
+        let c = clip(150_000).unwrap();
+        assert_eq!(*c.last().unwrap(), (150_000 + super::LATER_SOUND_MAX - 1) as f32, "not the whole command after it");
+        assert_eq!(c.len(), super::VERIFY_CLIP_SAMPLES);
+        assert!(clip(0).is_none(), "unknown position");
+        assert!(clip(200_000).is_none(), "nothing newer yet");
+        assert!(clip(10_000).is_none(), "already gone from the ring");
+        assert!(super::LATER_SOUND_MIN < super::LATER_SOUND_MAX);
+    }
+
+    #[test]
+    fn only_modes_that_read_every_call_count_as_a_second_check() {
+        for (mode, reads) in [(VerifyMode::Off, false), (VerifyMode::Tiered, false), (VerifyMode::Always, true), (VerifyMode::Smart, true)] {
+            assert_eq!(mode.reads_every_call(), reads, "{mode:?}");
+        }
+    }
+
     /// VAD-trim falls back to full buffer on all-silence or fragments.
     #[test]
     fn test_vad_trim_fallback() {
@@ -8490,7 +8631,7 @@ mod tests {
         let body = &all[start..start + all[start..].find("fn start_audio_capture_with_retry").expect("end")];
         for needle in [
             "prob >= STAGE1_EVIDENCE_FLOOR && read_verify_mode(app) == VerifyMode::Smart;",
-            "if smart && crate::wake_check::fire_without_asking(shape, prob, engine_is_fast, !room_is_noisy())",
+            "if smart && crate::wake_check::fire_without_asking(shape, prob, engine_can_answer, !room_is_noisy())",
             "if smart && crate::wake_check::overrule(shape, prob, &text)",
             "&& crate::wake_check::fire_without_answer(",
             "VERIFY_RETRY_MS",
@@ -8511,8 +8652,11 @@ mod tests {
             "let refused_mid_check = !local_path && crate::stt::cloud_stt_limited();",
             "match check_wait_step(started.elapsed().as_millis() as u64, local_path, refused_mid_check, local_ready.unwrap_or(true))",
             "CheckWait::LocalCold => break Err(CheckGaveUp::LocalCold),",
-            // 2026-12-22: a refused cloud (rejected key or daily limit) is not a fast check
-            "let engine_is_fast = !crate::stt::stt_uses_local_path(app) && !crate::stt::cloud_stt_limited();",
+            // 2026-12-27: a running local engine is asked; only when nothing can answer does a sure call wake unasked
+            "let engine_can_answer = !local_path || crate::lazy_stt::is_stt_responsive();",
+            // 2026-12-27: the second reading hears the sound that came after the first, and gets the local engine's time
+            "later_clip(&ring, RING_TOTAL.load(std::sync::atomic::Ordering::SeqCst), ring_end)",
+            "if on_local { VERIFY_RETRY_LOCAL_MS } else { VERIFY_RETRY_MS }",
             "if misread_counts_as_room_noise(shape.stands_alone(), local_path || crate::stt::cloud_stt_limited())",
         ] {
             assert!(body.contains(needle), "{needle}");
@@ -8633,6 +8777,69 @@ mod tests {
         assert!(!super::should_stop_capture_with_limit(false, 0, 0, 5, 24, 25));
         assert!(super::should_stop_capture_with_limit(false, 0, 0, 5, 25, 25));
         assert_eq!(super::endpoint_reason_with_limit(false, 0, 0, 5, 25, 25), "no_speech");
+    }
+
+    #[test]
+    fn only_a_short_sound_that_is_over_is_the_end_of_the_name() {
+        let clip = |levels: &[f32]| levels.iter().flat_map(|&a| vec![a; 1280]).collect::<Vec<f32>>();
+        let tail = |levels: &[f32]| super::name_tail(&clip(levels), 0.01);
+        assert_eq!(tail(&[0.2, 0.1, 0.0, 0.0, 0.2]), 2);
+        assert_eq!(tail(&[0.2, 0.2, 0.2, 0.0]), 3);
+        assert_eq!(tail(&[0.2, 0.2, 0.2, 0.2, 0.2, 0.0]), 0, "\"Nexus stop\" in one breath");
+        assert_eq!(tail(&[0.0, 0.2, 0.2]), 0, "the name was already over");
+        assert_eq!(tail(&[]), 0);
+    }
+
+    /// A tap on the call key is a call too, and its 4 s start when the key comes up.
+    #[test]
+    fn a_tap_waits_like_a_call_and_a_held_key_does_not() {
+        let _capture = capture_state();
+        use std::sync::atomic::Ordering::SeqCst;
+        super::abort_stt_capture();
+        super::start_hold_capture();
+        assert_eq!(super::effective_no_speech_limit(), super::STT_NO_SPEECH_CHUNK_LIMIT, "held: the key ends it");
+        super::STT_TOTAL_CHUNKS.store(4, SeqCst);
+        super::unhold_capture();
+        assert_eq!(super::effective_no_speech_limit(), 4 + super::CALL_WAIT_CHUNKS);
+        super::abort_stt_capture();
+    }
+
+    /// Owner's log 2026-12-27 18:09, 18:14 and 18:30: "Nexus", then nothing. One or two chunks of the name's end counted as
+    /// a command that never ended, so the recording ran for its full 10 s.
+    #[test]
+    fn a_blip_does_not_keep_a_silent_call_open() {
+        let stop = |speech, voiced, silence, total| super::should_stop_capture_with_limit(speech, voiced, silence, 5, total, 58);
+        assert!(stop(true, 1, 57, 58) && stop(true, 2, 40, 58), "a blip, then silence");
+        assert!(!stop(true, 2, 40, 57), "not before its time");
+        assert!(!stop(true, 2, 0, 58), "somebody has just begun to speak");
+        assert!(!stop(true, 9, 2, 80), "a command goes on past the wait");
+        assert_eq!(super::endpoint_reason_with_limit(true, 1, 57, 5, 58, 58), "no_speech");
+    }
+
+    /// The same three calls through the real start of a capture: the end of the name is not a command, and the
+    /// wait is 4 s from the moment the capture opens.
+    #[test]
+    fn a_call_waits_four_seconds_and_the_end_of_the_name_is_no_command() {
+        let _capture = capture_state();
+        use std::sync::atomic::Ordering::SeqCst;
+        super::abort_stt_capture();
+        let end = super::RING_TOTAL.load(SeqCst) + 1280;
+        {
+            let mut ring = super::VERIFY_RING.lock();
+            let mut sound = vec![0.2f32; 1280 * 4]; // the detecting chunk, then 240 ms of "...us"
+            sound.extend(vec![0.0f32; 1280 * 4]);
+            super::push_capped(&mut ring, &sound, super::VERIFY_RING_CAP);
+            super::RING_TOTAL.fetch_add(sound.len() as u64, SeqCst);
+        }
+        super::LAST_CAPTURE_START_MS.store(0, SeqCst);
+        super::start_stt_capture_seeded(0, end);
+        assert!(super::STT_CAPTURING.load(SeqCst));
+        assert!(!super::STT_SPEECH_DETECTED.load(SeqCst), "the end of the name is not a command");
+        assert_eq!(super::STT_CAPTURE_BUFFER.lock().len(), 1280 * 4, "and not in the recording");
+        assert_eq!(super::effective_no_speech_limit(), 4 + super::CALL_WAIT_CHUNKS);
+        assert_eq!(super::CALL_WAIT_CHUNKS * 80, 4000);
+        super::abort_stt_capture();
+        assert_eq!(super::effective_no_speech_limit(), super::STT_NO_SPEECH_CHUNK_LIMIT, "the next one is not a call");
     }
 
     /// buffer_rms_stats: peak + mean energy of a capture buffer.

@@ -71,6 +71,8 @@ static ACTIVE_WATCHES: Mutex<Vec<(String, Option<KeepAwakeLease>)>> = Mutex::new
 /// line; the entry outlives the finish by `VOICE_WATCH_GRACE_MS` so the two never both speak.
 static VOICE_WATCHED: Mutex<Vec<(String, String, Option<u64>)>> = Mutex::new(Vec::new());
 const VOICE_WATCH_GRACE_MS: u64 = 45_000;
+/// The ids of watches on an agent the owner runs begin with this.
+const DESKTOP_WATCH: &str = "ide_watch_";
 
 /// Pure: is an entry still muting the background announcer at `now`?
 pub fn voice_watch_mutes(until: Option<u64>, now: u64) -> bool {
@@ -296,7 +298,9 @@ fn ensure_deps_installed(dir: &std::path::Path) -> Result<(), String> {
 fn ensure_sidecar_running() {
     if SIDECAR_RUNNING.load(Ordering::Relaxed) {
         // "Running" was never reset when Node died, so a crashed sidecar was never started again.
-        let died = SIDECAR_CHILD.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map_or(false, child_has_exited);
+        // One that an earlier NEXUS left behind has no child here: it is asked whether it still answers.
+        let own = SIDECAR_CHILD.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(child_has_exited);
+        let died = own.unwrap_or_else(|| !is_sidecar_responsive());
         if !died {
             return;
         }
@@ -595,12 +599,16 @@ async fn poll_watch_until_done<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: 
         }
         let _=app.emit("agent_watch:progress",&json);
     }
-    ACTIVE_WATCHES.lock().unwrap().retain(|(wid,_)|wid!=&id);
-    // Keep muting the background announcer for a short grace, then forget the watch.
+    watch_ended(&id);
+}
+
+/// A watch is over: let the laptop sleep, keep muting the background announcer for a short grace, then forget the watch.
+fn watch_ended(id: &str) {
+    ACTIVE_WATCHES.lock().unwrap().retain(|(wid,_)|wid!=id);
     let until=crate::agent_hooks::now_ms()+VOICE_WATCH_GRACE_MS;
     let mut g=VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner());
     let now=crate::agent_hooks::now_ms();
-    for e in g.iter_mut() { if e.0==id {e.2=Some(until);} }
+    for e in g.iter_mut() { if e.0==id && e.2.is_none() {e.2=Some(until);} }
     g.retain(|(_,_,u)| voice_watch_mutes(*u,now));
 }
 
@@ -611,7 +619,7 @@ pub async fn start_desktop_or_ide_watch<R: tauri::Runtime>(
     target_name: String,
     workdir: Option<String>,
 ) -> Result<String, String> {
-    let id = format!("ide_watch_{}",crate::network::uuid_v4());
+    let id = format!("{DESKTOP_WATCH}{}",crate::network::uuid_v4());
 
     let lease = crate::keep_awake::acquire_pinned(crate::keep_awake::MAX_WATCH_HOLD);
     ACTIVE_WATCHES.lock().unwrap().push((id.clone(), lease));
@@ -645,11 +653,49 @@ async fn poll_desktop_task_quiescence<R: tauri::Runtime>(app: tauri::AppHandle<R
             // The owner asked to be told: say it here (the background announcer stays quiet for this agent), once.
             // Only a real hook completion gets here; filesystem silence cannot.
             let label=crate::agent_hooks::Agent::from_name(&canonical_agent_name(&target_name)).map(|a|a.label().to_string()).unwrap_or_else(||target_name.clone());
-            crate::proactive_policy::submit(&app,format!("agent_watch_done_{id}"),finish_line(&label,status=="done"),AlertUrgency::High);
+            let line=if phase==crate::agent_lifecycle::Phase::Cancelled {format!("{label} was closed before it told me it had finished, sir.")} else {finish_line(&label,status=="done")};
+            crate::proactive_policy::submit(&app,format!("agent_watch_done_{id}"),line,AlertUrgency::High);
             break;
         }
     }
-    ACTIVE_WATCHES.lock().unwrap().retain(|(wid,_)|wid!=&id);
+    watch_ended(&id);
+}
+
+/// "Stop tracking Claude" ends the watch of an agent the owner runs (`None` = every one) and lets the laptop sleep again.
+/// Returns who was watched. A task NEXUS started itself (`start_watch`) is not a watch to drop: ending it kills the task.
+pub(crate) fn stop_desktop_watches(agent: Option<&str>) -> Vec<String> {
+    let mut stopped = Vec::new();
+    VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, name, until)| {
+        let this_one = until.is_none() && id.starts_with(DESKTOP_WATCH) && agent.map_or(true, |a| a == name);
+        if this_one {
+            ACTIVE_WATCHES.lock().unwrap().retain(|(wid, _)| wid != id);
+            stopped.push(agent_label(name));
+        }
+        !this_one
+    });
+    stopped.dedup();
+    stopped
+}
+
+/// Is this "stop" about following an agent, not about a planned shutdown? Pure.
+pub(crate) fn is_about_tracking(said: &str) -> bool {
+    said.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| {
+        ["track", "watch", "follow", "monitor"].iter().any(|stem| w.starts_with(stem))
+    })
+}
+
+/// Pure: the agent a sentence names.
+pub(crate) fn agent_named_in(said: &str) -> Option<String> {
+    said.to_lowercase().split(|c: char| !c.is_alphanumeric()).find_map(crate::agent_hooks::Agent::from_name).map(|a| a.name().to_string())
+}
+
+/// Pure: the answer to "stop tracking ...".
+pub(crate) fn stopped_tracking_line(stopped: &[String], named: Option<&str>) -> String {
+    match (stopped, named) {
+        ([], Some(name)) => format!("I'm not tracking {}, sir.", agent_label(name)),
+        ([], None) => "I'm not tracking any agent, sir.".to_string(),
+        (names, _) => format!("Okay, sir. I've stopped tracking {}.", names.join(" and ")),
+    }
 }
 
 /// Stop a watch and release its keep-awake lease immediately.
@@ -721,6 +767,37 @@ mod tests {
         assert!(hook.contains("hook up codex") && !hook.contains("awake"), "no promise without a hook: {hook}");
         assert!(watch_reply(&WatchHook::NoHook("Cursor".into()), "").contains("no hook"));
         assert!(watch_reply(&WatchHook::Unknown, "Claude Code and Codex").contains("Claude Code and Codex"));
+    }
+
+    /// Test copy, 2026-12-27: "stop tracking Claude" was answered with "There's no shutdown plan to cancel", and the watch
+    /// went on and kept the laptop awake.
+    #[test]
+    fn stop_tracking_ends_the_watch_and_leaves_tasks_alone() {
+        let put = |id: &str, agent: &str| {
+            ACTIVE_WATCHES.lock().unwrap().push((id.into(), None));
+            VOICE_WATCHED.lock().unwrap().push((id.into(), agent.into(), None));
+        };
+        let active = |id: &str| ACTIVE_WATCHES.lock().unwrap().iter().any(|(w, _)| w == id);
+        put("ide_watch_t1", "claude");
+        put("ide_watch_t2", "codex");
+        put("task_t3", "claude");
+        assert_eq!(stop_desktop_watches(Some("claude")), ["Claude Code"]);
+        assert!(!active("ide_watch_t1") && active("ide_watch_t2") && active("task_t3"));
+        assert!(stop_desktop_watches(Some("claude")).is_empty(), "once");
+        assert_eq!(stop_desktop_watches(None).len(), 1);
+        assert!(!active("ide_watch_t2") && active("task_t3"), "a task NEXUS started goes on");
+        // a watch that ended by itself does not mute "has finished" for ever
+        watch_ended("task_t3");
+        assert!(!active("task_t3"));
+        assert!(VOICE_WATCHED.lock().unwrap().iter().all(|(id, _, until)| id != "task_t3" || until.is_some()));
+        VOICE_WATCHED.lock().unwrap().clear();
+
+        assert!(["stop tracking claude", "Stop the watch.", "stop following codex"].iter().all(|t| is_about_tracking(t)));
+        assert!(!["cancel the shutdown plan", "cancel the plan", "never mind the shutdown"].iter().any(|t| is_about_tracking(t)));
+        assert_eq!(agent_named_in("stop tracking Claude.").as_deref(), Some("claude"));
+        assert_eq!(agent_named_in("stop tracking"), None);
+        assert_eq!(stopped_tracking_line(&["Claude Code".into()], Some("claude")), "Okay, sir. I've stopped tracking Claude Code.");
+        assert_eq!(stopped_tracking_line(&[], Some("codex")), "I'm not tracking Codex, sir.");
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //
 //   node scripts/feature-ratings.mjs set "<feature>" --stars 3.5 --evidence live --what "how it improved or what was seen"
 //                                     [--date 2026-12-06] [--saw "what the live run showed"] [--tests 120]
+//                                     [--tested 2026-11-26] the day of the run the stars rest on, when nothing was run today (a review)
 //   node scripts/feature-ratings.mjs report            rewrite the markdown from the data
 //   node scripts/feature-ratings.mjs list [text]       print the features (optionally filtered)
 //   node scripts/feature-ratings.mjs export <file>     rows for the ratings page (stars, before, last tested, last change)
@@ -31,9 +32,10 @@ export function findFeature(doc, text) {
 }
 
 // One re-rating. Pure apart from the clock: returns the new document.
-export function applyRating(doc, text, { stars, evidence, what, saw, date, tests }) {
+export function applyRating(doc, text, { stars, evidence, what, saw, date, tests, tested }) {
   if (!what || !what.trim()) throw new Error('say what changed or what was seen (--what)');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+  if (tested !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(tested) && tested <= date)) throw new Error('tested must be YYYY-MM-DD and not after the date');
   const f = findFeature(doc, text);
   const ev = evidence ?? f.evidence;
   if (!EVIDENCE.includes(ev)) throw new Error(`evidence must be one of ${EVIDENCE.join(', ')}`);
@@ -44,7 +46,7 @@ export function applyRating(doc, text, { stars, evidence, what, saw, date, tests
   f.history.push(entry);
   f.stars = to;
   f.evidence = ev;
-  f.lastTested = date;
+  f.lastTested = tested ?? date;
   if (saw) f.note = saw.trim();
   if (tests !== undefined) f.tests = Number(tests);
   doc.updated = date;
@@ -103,7 +105,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const cmd = rest[0];
   try {
     if (cmd === 'set') {
-      const doc = applyRating(load(), rest[1] ?? '', { stars: o.stars, evidence: o.evidence, what: o.what, saw: o.saw, tests: o.tests, date: o.date ?? new Date().toISOString().slice(0, 10) });
+      const doc = applyRating(load(), rest[1] ?? '', { stars: o.stars, evidence: o.evidence, what: o.what, saw: o.saw, tests: o.tests, tested: o.tested, date: o.date ?? new Date().toISOString().slice(0, 10) });
       save(doc); fs.writeFileSync(MD, renderMarkdown(doc)); console.log('recorded; table rewritten');
     } else if (cmd === 'report') { fs.writeFileSync(MD, renderMarkdown(load())); console.log('table rewritten'); }
     else if (cmd === 'list') { for (const f of load().features.filter((x) => !rest[1] || x.feature.toLowerCase().includes(rest[1].toLowerCase()))) console.log(`${star(f.stars).padStart(9)}  ${f.evidence.padEnd(5)} ${f.lastTested ?? ''}  ${f.feature}`); }

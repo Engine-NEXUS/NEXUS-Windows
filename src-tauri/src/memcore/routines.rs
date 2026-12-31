@@ -364,6 +364,12 @@ pub enum Handled {
     Run(String),
 }
 
+/// Is this the name of a saved routine, or an order about one? Reads only what is in memory.
+pub fn is_about_a_routine(text: &str) -> bool {
+    let names = NAMES.read().map(|g| g.clone()).unwrap_or_default();
+    parse_utterance(text, &names, pending_steps(now_ts()).is_some()).is_some()
+}
+
 pub fn interpret_and_apply(dir: &Path, text: &str) -> Option<Handled> {
     let names = NAMES.read().map(|g| g.clone()).unwrap_or_default();
     let now = now_ts();

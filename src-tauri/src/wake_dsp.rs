@@ -5,8 +5,9 @@
 //! shaped by a *different* chain (different AGC target and cap, a minimum 2.5×
 //! gain on everything, loud speech multiplied and clipped). The numbers now
 //! live in `resources/oww/dsp_spec.json`, read by both sides. `legacy` is the
-//! previous runtime behaviour (still the default — no change until measured);
-//! `aligned` is the trainer's chain. Compare with `wake_eval --dsp`.
+//! previous runtime behaviour; `aligned` is the trainer's chain; `quiet` is the
+//! trainer's chain with a finer gate, so a quiet voice reaches the classifier.
+//! [`profile_in_use`] says which one runs. Compare with `wake_eval --dsp`.
 
 use serde::Deserialize;
 
@@ -16,15 +17,16 @@ const SPEC_JSON: &str = include_str!("../resources/oww/dsp_spec.json");
 pub enum DspProfile {
     Legacy,
     Aligned,
+    Quiet,
 }
 
 impl DspProfile {
-    /// "aligned" (any case) → Aligned; anything else → Legacy.
+    /// "aligned" and "quiet" (any case); anything else → Legacy.
     pub fn from_label(label: &str) -> Self {
-        if label.trim().eq_ignore_ascii_case("aligned") {
-            DspProfile::Aligned
-        } else {
-            DspProfile::Legacy
+        match label.trim().to_ascii_lowercase().as_str() {
+            "aligned" => DspProfile::Aligned,
+            "quiet" => DspProfile::Quiet,
+            _ => DspProfile::Legacy,
         }
     }
 
@@ -32,7 +34,26 @@ impl DspProfile {
         match self {
             DspProfile::Legacy => "legacy",
             DspProfile::Aligned => "aligned",
+            DspProfile::Quiet => "quiet",
         }
+    }
+}
+
+/// Which chain the live engine runs for a stored `wakeDspProfile`.
+///
+/// `quiet` hears a call that `legacy` cuts away (45 computer-voice calls at peak 0.03: 43 against 10), but also passes more
+/// other words on (13 to 15 of 130 against 0 to 6). Those must be read by the second check, so without one
+/// (`second_check` false: "off", or "tiered", which wakes sure calls unread) the old chain stays.
+///
+/// "legacy" in a settings file is only the old default, written there by saving; no screen ever offered the choice. It
+/// means "you decide", like "auto" and an empty value. "original" keeps the old chain on purpose. Pure.
+pub fn profile_in_use(stored: &str, second_check: bool) -> DspProfile {
+    match stored.trim().to_ascii_lowercase().as_str() {
+        "original" => DspProfile::Legacy,
+        "aligned" => DspProfile::Aligned,
+        "quiet" => DspProfile::Quiet,
+        _ if second_check => DspProfile::Quiet,
+        _ => DspProfile::Legacy,
     }
 }
 
@@ -48,8 +69,9 @@ pub struct DspParams {
     pub floor_gain: f32,
 }
 
+/// A complete parameter set (`aligned`, `quiet`).
 #[derive(Deserialize)]
-struct Aligned {
+struct Chain {
     highpass_hz: f32,
     silence_rms: f32,
     target_rms: f32,
@@ -63,7 +85,8 @@ struct Legacy {
 }
 #[derive(Deserialize)]
 struct Spec {
-    aligned: Aligned,
+    aligned: Chain,
+    quiet: Chain,
     legacy: Legacy,
 }
 
@@ -78,14 +101,16 @@ impl DspParams {
     /// the runtime always did.
     pub fn resolve(profile: DspProfile, acoustic: &crate::acoustic_profile::AcousticProfile) -> Self {
         let s = spec();
+        let whole = |c: Chain| DspParams {
+            highpass_hz: c.highpass_hz,
+            silence_rms: c.silence_rms,
+            target_rms: c.target_rms,
+            max_gain: c.max_gain,
+            floor_gain: c.floor_gain,
+        };
         match profile {
-            DspProfile::Aligned => DspParams {
-                highpass_hz: s.aligned.highpass_hz,
-                silence_rms: s.aligned.silence_rms,
-                target_rms: s.aligned.target_rms,
-                max_gain: s.aligned.max_gain,
-                floor_gain: s.aligned.floor_gain,
-            },
+            DspProfile::Aligned => whole(s.aligned),
+            DspProfile::Quiet => whole(s.quiet),
             DspProfile::Legacy => DspParams {
                 highpass_hz: acoustic.highpass_cutoff_hz,
                 silence_rms: acoustic.silence_rms_threshold,
@@ -123,7 +148,32 @@ mod tests {
         assert_eq!(DspProfile::from_label("Aligned "), DspProfile::Aligned);
         assert_eq!(DspProfile::from_label("legacy"), DspProfile::Legacy);
         assert_eq!(DspProfile::from_label("nonsense"), DspProfile::Legacy);
-        assert_eq!(DspProfile::from_label("aligned").label(), "aligned");
+        for l in ["legacy", "aligned", "quiet"] {
+            assert_eq!(DspProfile::from_label(l).label(), l);
+        }
+    }
+
+    /// The finer filter lets more other words through, so it only runs while the second check reads every call.
+    #[test]
+    fn the_quiet_chain_runs_only_with_a_second_check() {
+        for stored in ["legacy", "", "auto", "Legacy "] {
+            assert_eq!(profile_in_use(stored, true), DspProfile::Quiet, "{stored:?}: the old default is not a choice");
+            assert_eq!(profile_in_use(stored, false), DspProfile::Legacy, "{stored:?}: nobody reads the words");
+        }
+        for check in [true, false] {
+            assert_eq!(profile_in_use("original", check), DspProfile::Legacy, "asked for by name");
+            assert_eq!(profile_in_use("aligned", check), DspProfile::Aligned);
+        }
+    }
+
+    /// A voice at a tenth of the usual level (0.0015) reaches the classifier at its trained level or close to it.
+    #[test]
+    fn the_quiet_chain_lets_a_quiet_voice_in_and_keeps_the_trainer_level() {
+        let ac = AcousticProfile::default();
+        let (q, a) = (DspParams::resolve(DspProfile::Quiet, &ac), DspParams::resolve(DspProfile::Aligned, &ac));
+        assert!(q.silence_rms < 0.0015 && a.silence_rms > 0.0015);
+        assert!((0.0015 * agc_gain(0.0015, &q) - q.target_rms).abs() < 1e-6);
+        assert_eq!((q.target_rms, q.highpass_hz, q.floor_gain), (a.target_rms, a.highpass_hz, a.floor_gain));
     }
 
     /// The same golden table is checked by scripts/test_wake_dsp.py against the
@@ -138,6 +188,11 @@ mod tests {
             let rms = pair[0].as_f64().unwrap() as f32;
             let want = pair[1].as_f64().unwrap() as f32;
             assert!((agc_gain(rms, &a) - want).abs() < 1e-3, "aligned rms {rms}");
+        }
+        let q = DspParams::resolve(DspProfile::Quiet, &AcousticProfile::default());
+        for pair in spec_json["golden_agc_quiet"].as_array().unwrap() {
+            let (rms, want) = (pair[0].as_f64().unwrap() as f32, pair[1].as_f64().unwrap() as f32);
+            assert!((agc_gain(rms, &q) - want).abs() < 1e-3, "quiet rms {rms}");
         }
         let l = DspParams::resolve(DspProfile::Legacy, &profile_with(2.5));
         for pair in spec_json["golden_agc_legacy_pre_gain_2_5"].as_array().unwrap() {

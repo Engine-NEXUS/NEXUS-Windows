@@ -418,6 +418,15 @@ static OEMBED_CACHE: once_cell::sync::Lazy<parking_lot::Mutex<HashMap<String, Yo
 /// `spawn_blocking`).
 #[cfg(target_os = "windows")]
 fn probe_blocking() -> RawContext {
+    let mut raw = probe_window();
+    if crate::browser_url::is_browser_process(&raw.app) {
+        raw.document_rect = crate::browser_url::browser_document_rect();
+    }
+    raw
+}
+
+#[cfg(target_os = "windows")]
+fn probe_window() -> RawContext {
     let app = crate::browser_url::foreground_process_name().unwrap_or_default();
     let title = crate::browser_url::foreground_window_title().unwrap_or_default();
     let is_browser = crate::browser_url::is_browser_process(&app);
@@ -429,22 +438,22 @@ fn probe_blocking() -> RawContext {
     } else {
         None
     };
-    let document_rect = if is_browser {
-        crate::browser_url::browser_document_rect()
-    } else {
-        None
-    };
     RawContext {
         app,
         title,
         url,
-        document_rect,
+        document_rect: None,
         window_rect: crate::browser_url::foreground_window_rect(),
     }
 }
 
 #[cfg(not(target_os = "windows"))]
 fn probe_blocking() -> RawContext {
+    probe_window()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn probe_window() -> RawContext {
     RawContext::default()
 }
 
@@ -481,6 +490,11 @@ pub fn collect_target_blocking(mw: i32, mh: i32) -> ScreenContext {
     let mut context = build_context(&probe_blocking(), None, mw, mh);
     context.captured_at_utc = Some(chrono::Utc::now().to_rfc3339());
     context
+}
+
+/// The same, without asking a browser where its page lies (slow, and only needed to cut a picture to the page).
+pub(crate) fn collect_window_blocking(mw: i32, mh: i32) -> ScreenContext {
+    build_context(&probe_window(), None, mw, mh)
 }
 
 /// Freeze the foreground target before any acknowledgement or NEXUS window

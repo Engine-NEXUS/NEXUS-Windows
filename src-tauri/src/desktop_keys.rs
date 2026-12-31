@@ -161,7 +161,7 @@ static COMMANDS: &[Command] = &[
 const POLITE: &[&str] = &["hey nexus, ", "hey nexus ", "nexus, ", "nexus ", "please ", "can you ", "could you ", "would you "];
 
 /// Lower case, no end punctuation, no polite words, one spelling. Everything inside the sentence stays.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let lower = text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
     let mut t = lower.trim_end_matches(['.', '!', '?', ',']).trim();
     while let Some(rest) = POLITE.iter().find_map(|p| t.strip_prefix(p)) {
@@ -219,6 +219,11 @@ const SWITCHABLE: &[&str] = &[
     "spotify", "whatsapp", "telegram", "terminal", "file explorer", "explorer", "calculator", "paint", "settings",
     "task manager", "zoom", "notion", "obsidian", "figma", "photoshop", "vlc", "steam",
 ];
+
+/// Is this one of the apps people name when they say "switch to X"?
+pub(crate) fn is_switchable(name: &str) -> bool {
+    SWITCHABLE.contains(&name)
+}
 
 /// "switch to Chrome", "bring Chrome to the front", "focus on VS Code", "can you open Calculator": the app to put in
 /// front. `Some((name, true))` closes it instead ("can you close Notepad").
@@ -405,7 +410,18 @@ fn run_shortcut(action: Action, arg: Option<u32>, cancel: &AtomicBool, secure_fi
     if edits && secure_field() {
         return "I can't tell that this field is safe to edit, so I pressed nothing, sir.".into();
     }
-    shortcut_line(action, arg, &crate::shortcuts::exec::do_action_cancelled(action, arg, cancel))
+    let out = crate::shortcuts::exec::do_action_cancelled(action, arg, cancel);
+    if let (Outcome::Sent { .. }, Some((hwnd, _))) = (&out, crate::window_actions::front_window()) {
+        let back = match action {
+            Action::NewTab => Some(("Ctrl+W", false)),
+            Action::CloseTab => Some(("Ctrl+Shift+T", true)),
+            _ => None,
+        };
+        if let Some((chord, reopens)) = back {
+            crate::window_actions::add_back(crate::window_actions::Back::Key { hwnd, chord, reopens });
+        }
+    }
+    shortcut_line(action, arg, &out)
 }
 
 fn shortcut_line(action: Action, arg: Option<u32>, out: &Outcome) -> String {
@@ -458,14 +474,17 @@ fn place_front(env: &dyn Env, place: Place) -> Result<String, String> {
         return Ok("It already fills the screen, sir.".into());
     }
     match RealTileEnv.place(win.hwnd, target) {
-        PlaceResult::Placed => Ok(match place {
+        PlaceResult::Placed => {
+            crate::window_actions::add_back(crate::window_actions::Back::Placed { hwnd: win.hwnd, rect: now });
+            Ok(match place {
             Place::Left => "On the left, sir.",
             Place::Right => "On the right, sir.",
             Place::Center => "Centered, sir.",
             Place::Bigger => "Bigger, sir.",
             Place::Smaller => "Smaller, sir.",
+            }
+            .into())
         }
-        .into()),
         PlaceResult::SkippedGone => Err("That window is gone, sir.".into()),
         PlaceResult::SkippedElevated => Err(refused(&Outcome::Aborted(Abort::Elevated))),
         PlaceResult::Failed(why) => Err(sentence(why)),
@@ -485,8 +504,10 @@ fn restore_front(env: &dyn Env) -> Result<String, String> {
 fn close_front(env: &dyn Env) -> Result<String, String> {
     use crate::window_tile::{RealTileEnv, TileEnv};
     let win = front_app_window(env)?;
+    let back = crate::window_actions::way_back(&win);
     crate::window_tile::ask_to_close(&win);
     if wait_for(env, 2_000, &|| !RealTileEnv.exists(win.hwnd)) {
+        back.map(crate::window_actions::add_back);
         Ok("Closed that window, sir.".into())
     } else {
         Err("I asked it to close, sir, but it's still open. It may be asking whether to save.".into())

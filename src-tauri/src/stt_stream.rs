@@ -388,9 +388,14 @@ async fn run_session(cfg: StreamCfg, mut rx: mpsc::Receiver<Cmd>, my_gen: u64, s
             req.headers_mut().insert("Authorization", h);
         }
     }
+    let mut ai_use =
+        (cfg.plan == Plan::Cloud).then(|| crate::ai_usage::call(crate::cloud_refusals::DEEPGRAM, crate::stt_deepgram::MODEL, "captions"));
     let conn = match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req)).await {
         Ok(Ok((ws, _))) => ws,
         Ok(Err(e)) => {
+            if let Some(u) = &mut ai_use {
+                u.socket_error(&e);
+            }
             tracing::debug!("stt_stream: connect failed ({e}) — no live caption this turn");
             return;
         }
@@ -399,6 +404,9 @@ async fn run_session(cfg: StreamCfg, mut rx: mpsc::Receiver<Cmd>, my_gen: u64, s
             return;
         }
     };
+    if let Some(u) = &mut ai_use {
+        u.status(200);
+    }
     let (mut sink, mut read) = conn.split();
     let plan = cfg.plan;
     let rshared = shared.clone();
@@ -419,7 +427,11 @@ async fn run_session(cfg: StreamCfg, mut rx: mpsc::Receiver<Cmd>, my_gen: u64, s
                     bytes.extend_from_slice(&s.to_le_bytes());
                 }
                 match tokio::time::timeout(SEND_TIMEOUT, sink.send(Message::from(bytes))).await {
-                    Ok(Ok(())) => {}
+                    Ok(Ok(())) => {
+                        if let Some(u) = &mut ai_use {
+                            u.more_audio(samples.len() as u64 / 16);
+                        }
+                    }
                     _ => break, // the connection died or stalled: stop trying this turn
                 }
             }
@@ -962,6 +974,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_streamed_turn_is_recorded_with_the_audio_it_sent() {
+        let _recording = crate::ai_usage::tests::recording();
+        let (url, _seen) = mock_server(vec![vec![]]).await;
+        let r = rig(Plan::Cloud, url);
+        r.handle.begin();
+        wait_for(|| r.shared.armed.load(Ordering::SeqCst)).await;
+        for _ in 0..3 {
+            r.handle.feed(&[0.1f32; 1280]);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        r.handle.end();
+        wait_for(|| !crate::ai_usage::tests::recorded().is_empty()).await;
+        assert_eq!(crate::ai_usage::tests::recorded(), ["deepgram nova-2 captions: 0 in, 0 out, 240 ms, Answered"]);
+    }
+
+    #[tokio::test]
     async fn nothing_is_connected_or_sent_when_the_plan_is_off() {
         let (url, seen) = mock_server(vec![]).await;
         let r = rig(Plan::Off("a meeting is on"), url);
@@ -1441,7 +1469,7 @@ mod tests {
     #[test]
     fn the_capture_hooks_exist_in_the_native_microphone_path() {
         let src = include_str!("wakeword_oww.rs");
-        let prod = src.split("#[cfg(test)]").next().unwrap();
+        let prod = src.split("\nmod tests").next().unwrap();
         for hook in ["crate::stt_stream::begin()", "crate::stt_stream::feed(", "crate::stt_stream::end()"] {
             assert!(prod.contains(hook), "wakeword_oww.rs must call {hook}");
         }

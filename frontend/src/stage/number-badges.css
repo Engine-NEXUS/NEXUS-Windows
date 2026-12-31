@@ -1,0 +1,26 @@
+/* "Show numbers": size and spacing match HALF in screen_numbers.rs (a badge is 28 by 28). Clicks go through. */
+.number-badges {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9998;
+}
+
+.number-badge {
+  position: absolute;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid var(--ui-text-inverse);
+  background: var(--ui-text-primary);
+  color: var(--ui-text-inverse);
+  font: 700 14px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

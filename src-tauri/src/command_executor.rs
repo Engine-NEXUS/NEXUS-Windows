@@ -303,6 +303,8 @@ fn close_app(target: &str) -> Result<CommandResult, String> {
         // Polite close: posts WM_CLOSE to the app's windows, so unsaved work gets its
         // "save changes?" prompt. (It used to be `/F`, which loses that work.)
         // Some apps are started by a small launcher and run under another name; try the real one first.
+        let exes: Vec<String> = std::iter::once(exe_name.to_lowercase()).chain(running_process_names(&exe_name).iter().map(|s| s.to_lowercase())).collect();
+        let back = crate::window_tile::list_top_windows().iter().find(|w| exes.contains(&w.exe)).and_then(crate::window_actions::way_back);
         let mut output = crate::no_window::command("taskkill").args(["/IM", &exe_name]).output();
         for real in running_process_names(&exe_name) {
             let tried = crate::no_window::command("taskkill").args(["/IM", real]).output();
@@ -314,6 +316,7 @@ fn close_app(target: &str) -> Result<CommandResult, String> {
         match output {
             Ok(o) if o.status.success() => {
                 tracing::info!("closed app '{}' ({})", app_name, exe_name);
+                back.map(crate::window_actions::add_back);
                 Ok(CommandResult {
                     success: true,
                     message: format!("Closed {}, sir.", capitalize(&app_name)),

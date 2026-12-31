@@ -944,6 +944,11 @@ pub(crate) fn about_every_plan<R: Runtime>(app: &AppHandle<R>, cmd: &PlanCommand
     }
 }
 
+/// Is something planned for a set time?
+pub(crate) fn is_set() -> bool {
+    held().plan.is_some()
+}
+
 /// The short words right after NEXUS spoke of the plan ("cancel that", "make it 11 pm", "ten more minutes").
 pub(crate) fn followup(text: &str) -> Option<Cmd> {
     let said_ms = {

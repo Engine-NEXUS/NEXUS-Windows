@@ -54,13 +54,13 @@ pub const GROQ_COMMAND_MODEL: &str = GROQ_MODEL_LARGE;
 pub const NEXUS_VOCABULARY: &str = "Ghost mode. Ghost control. Exit ghost mode. \
 Open WhatsApp. Open Chrome. Open VS Code. Open Spotify. Open Discord. \
 Open Brave. Open YouTube. Open settings. Open architecture mapper. \
-Open my chat with Mummy in WhatsApp. Chat with Amma. \
-Analyse Servx. Analyse Zync. GitHub pull request. Merge pull request. \
+Open my chat with Mom in WhatsApp. \
+Analyse the project. GitHub pull request. Merge pull request. \
 List pull requests. Search for. Play pause. Next track. Previous track. \
 Memory audit. Forget everything. Take the mouse. Control my cursor. \
 Type this. Press enter. Click the button. \
 Ghostwriter. Take a letter. Order food. Send message. \
-Deepgram Groq Supabase Eesha Prem Lakshya Congi Shopkart NEXUS \
+Deepgram Groq Supabase NEXUS \
 Shut down my laptop. Restart my laptop. Lock my laptop. \
 Practice unattended shutdown. Allow unattended shutdown. Turn off unattended shutdown. \
 Hook up Antigravity. Hook up OpenCode. \
@@ -329,12 +329,15 @@ async fn transcribe_plain(
     let start = std::time::Instant::now();
 
     crate::usage_counter::bump(counter);
-    let resp = client
+    let purpose = if counter == "stt_interim" { "captions" } else { "command" };
+    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
+    let request = client
         .post(stt_url())
         .bearer_auth(api_key)
         .multipart(form)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
+        .timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("Groq STT request failed: {}", e))?;
 
@@ -400,12 +403,15 @@ pub async fn transcribe_bytes_with_groq(
     let start = std::time::Instant::now();
 
     crate::usage_counter::bump("stt");
-    let resp = client
+    // the length of a compressed voice note is not known here
+    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, fields.model, "voice note");
+    let request = client
         .post(GROQ_STT_URL)
         .bearer_auth(api_key)
         .multipart(form)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
+        .timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("Groq STT request failed: {}", e))?;
 
@@ -489,7 +495,7 @@ pub async fn transcribe_with_groq_verbose(
     client: &Client,
     prompt: Option<&'static str>,
 ) -> Result<(String, Vec<GroqSegment>), String> {
-    transcribe_with_groq_verbose_model(samples, api_key, client, prompt, GROQ_MODEL).await
+    transcribe_verbose(samples, api_key, client, prompt, GROQ_MODEL, "wake").await
 }
 
 /// [`transcribe_with_groq_verbose`] with an explicit model id (command turns, evaluator A/B).
@@ -499,6 +505,17 @@ pub async fn transcribe_with_groq_verbose_model(
     client: &Client,
     prompt: Option<&'static str>,
     model: &'static str,
+) -> Result<(String, Vec<GroqSegment>), String> {
+    transcribe_verbose(samples, api_key, client, prompt, model, "command").await
+}
+
+async fn transcribe_verbose(
+    samples: &[i16],
+    api_key: &str,
+    client: &Client,
+    prompt: Option<&'static str>,
+    model: &'static str,
+    purpose: &'static str,
 ) -> Result<(String, Vec<GroqSegment>), String> {
     if api_key.is_empty() {
         return Err("No Groq API key provided".to_string());
@@ -511,12 +528,14 @@ pub async fn transcribe_with_groq_verbose_model(
     let form = groq_transcription_form(wav_bytes, &fields)?;
 
     crate::usage_counter::bump("stt");
-    let resp = client
+    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
+    let request = client
         .post(GROQ_STT_URL)
         .bearer_auth(api_key)
         .multipart(form)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
+        .timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use
+        .send(request)
         .await
         .map_err(|e| format!("Groq STT request failed: {}", e))?;
 
@@ -600,6 +619,24 @@ mod tests {
         assert!(r.contains(GROQ_MODEL_LARGE), "the interim request asks for the large model");
         assert!(!r.contains(GROQ_MODEL), "and never the turbo model");
         assert!(r.contains("multipart/form-data"), "audio goes as a multipart upload");
+    }
+
+    #[tokio::test]
+    async fn speech_requests_are_recorded_with_their_length() {
+        let _g = MOCK_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _recording = crate::ai_usage::tests::recording();
+        let (base, _requests, stop) =
+            crate::memcore::test_http::start_mock_server(|_| (200, vec![], r#"{"text":"open the command hub"}"#.to_string()));
+        *TEST_STT_URL.lock().unwrap() = Some(format!("{base}/x"));
+        let caption = transcribe_interim_with_groq(&tiny_audio(), "gsk_test_key", &client()).await;
+        let command = transcribe_in_language(&tiny_audio(), "gsk_test_key", &client(), "hi").await;
+        *TEST_STT_URL.lock().unwrap() = None;
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(caption.is_ok() && command.is_ok());
+        assert_eq!(
+            crate::ai_usage::tests::recorded(),
+            ["groq whisper-large-v3 captions: 0 in, 0 out, 50 ms, Answered", "groq whisper-large-v3 command: 0 in, 0 out, 50 ms, Answered"]
+        );
     }
 
     #[tokio::test]
@@ -722,10 +759,9 @@ mod tests {
         // fails, trim terms — never raise the cap.
         let words = NEXUS_VOCABULARY.split_whitespace().count();
         assert!(words <= 140, "vocabulary too long: {words} words");
-        // Every entity the alias map rescues must be seeded upstream.
+        // Product words only: no names of people or of anybody's projects.
         for term in [
-            "servx", "zync", "eesha", "nexus", "github", "whatsapp",
-            "prem", "lakshya", "congi", "shopkart",
+            "nexus", "github", "whatsapp", "ghostwriter",
         ] {
             assert!(
                 NEXUS_VOCABULARY.to_lowercase().contains(term),
@@ -941,9 +977,11 @@ mod tests {
 
     #[test]
     fn test_command_vocabulary_is_generic_and_small() {
-        // No private names from the owner prompt.
-        for private in ["Servx", "Zync", "Eesha", "Prem", "Lakshya", "Congi", "Shopkart", "Supabase"] {
-            assert!(!COMMAND_VOCABULARY.contains(private), "{private}");
+        // No names of people or projects: inside a sentence only these well-known apps may have a capital letter.
+        for sentence in COMMAND_VOCABULARY.split('.') {
+            for word in sentence.split_whitespace().skip(1).filter(|w| w.starts_with(char::is_uppercase)) {
+                assert!(["Chrome", "WhatsApp", "Spotify"].contains(&word), "{word}");
+            }
         }
         // Whisper's prompt window is 224 tokens; stay far below (≈ 1.5 tokens/word).
         assert!(COMMAND_VOCABULARY.split_whitespace().count() * 2 < 224);

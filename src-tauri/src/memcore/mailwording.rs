@@ -472,7 +472,7 @@ async fn ai_explanation<R: Runtime>(
         return None;
     }
     let keys = read_provider_keys(app);
-    if keys.groq.is_empty() && keys.gemini.is_empty() && keys.cerebras.is_empty() {
+    if keys.none() {
         return None;
     }
     if !ai_budget_ok() {
@@ -890,7 +890,7 @@ mod tests {
         assert_eq!(tail(Some("Sir"), "hello world"), "Hello world, sir.");
         assert_eq!(tail(None, "hello world"), "Hello world.");
         assert_eq!(tail(Some("Sir"), "already."), "Already, sir.");
-        assert_eq!(tail(Some("Lakshya"), "PR failed in zync"), "PR failed in zync, Lakshya.");
+        assert_eq!(tail(Some("Meera"), "PR failed in zync"), "PR failed in zync, Meera.");
     }
 
     #[test]
@@ -918,9 +918,9 @@ mod tests {
 
     #[test]
     fn local_plain_ci_failure_owner_sender_has_no_name() {
-        let m = mail("Chitkul Lakshya", "notifications@github.com", "[owner/windows] Run failed: CI - main", "");
+        let m = mail("Meera Rao", "notifications@github.com", "[owner/windows] Run failed: CI - main", "");
         let t = triage(Category::Github, AlertUrgency::Medium);
-        let names = SelfNames::from_parts(&["Chitkul Lakshya".into()]);
+        let names = SelfNames::from_parts(&["Meera Rao".into()]);
         let result = local_plain_with(&t, &m, Some("Sir"), &names);
         assert_eq!(result, Some("Build failed in windows, sir.".into()));
     }
@@ -951,21 +951,21 @@ mod tests {
 
     #[test]
     fn local_plain_mention_by_owner() {
-        let m = mail("Chitkul Lakshya", "notifications@github.com", "[owner/zync] @chitkul mentioned you in issue #1", "");
+        let m = mail("Meera Rao", "notifications@github.com", "[owner/zync] @meera mentioned you in issue #1", "");
         let t = triage(Category::Github, AlertUrgency::Low);
-        let names = SelfNames::from_parts(&["Chitkul Lakshya".into()]);
+        let names = SelfNames::from_parts(&["Meera Rao".into()]);
         let result = local_plain_with(&t, &m, Some("Sir"), &names);
         assert_eq!(result, Some("You were mentioned in zync, sir.".into()));
     }
 
     #[test]
     fn build_prompt_with_replaces_self_with_the_owner() {
-        let m = mail("Chitkul Lakshya", "chitkul@gmail.com", "Test Subject", "Test snippet");
+        let m = mail("Meera Rao", "meera@example.com", "Test Subject", "Test snippet");
         let t = triage(Category::Github, AlertUrgency::Medium);
-        let names = SelfNames::from_parts(&["Chitkul Lakshya".into()]);
+        let names = SelfNames::from_parts(&["Meera Rao".into()]);
         let (_, user) = build_prompt_with(&t, &m, &names);
         assert!(user.contains("From: the owner"));
-        assert!(!user.contains("Chitkul"));
+        assert!(!user.contains("Meera"));
     }
 
     #[test]

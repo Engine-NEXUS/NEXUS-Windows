@@ -19,8 +19,9 @@ pub(crate) const DEEPGRAM: &str = "deepgram";
 const MINUTE: u64 = 60 * 1000;
 const MAX_MS: u64 = 24 * 60 * MINUTE;
 /// A rejected key gives no retry time. Saving a new key ends it at once, so this is only for a key that was repaired on
-/// the service's side.
-const KEY_MS: u64 = 30 * MINUTE;
+/// the service's side. The start-up check asks again at every start. Half an hour was too short: after it the warm local
+/// engine was unloaded, and the next "Nexus" met a rejected key and a cold engine together.
+const KEY_MS: u64 = 6 * 60 * MINUTE;
 const BLOCKED_MS: u64 = 30 * MINUTE;
 /// A retired model does not come back within the day.
 const GONE_MS: u64 = 6 * 60 * MINUTE;
@@ -48,12 +49,18 @@ pub(crate) fn classify(status: u16, retry_after: Option<&str>, body: &str) -> Op
             Some(Refusal::Limit(header.or_else(|| retry_after_ms(body))))
         }
         401 | 402 => Some(Refusal::Key),
-        // Gemini reports a wrong key as a plain 400
-        400 if body.contains("API_KEY_INVALID") => Some(Refusal::Key),
+        400 if wrong_key(body) => Some(Refusal::Key),
+        // Claude reports an empty account as a plain 400 too
+        400 if body.contains("credit balance is too low") => Some(Refusal::Key),
         403 => Some(Refusal::Blocked),
         404 => Some(Refusal::Gone),
         _ => None,
     }
+}
+
+/// Gemini and xAI report a wrong key as a plain 400. Pure.
+pub(crate) fn wrong_key(body: &str) -> bool {
+    body.contains("API_KEY_INVALID") || body.contains("Incorrect API key")
 }
 
 /// "Please try again in 14m24s" / "in 7.5s" / "in 2h3m" (Groq), "Please retry in 34.07s" (Gemini) -> milliseconds. Pure.
@@ -294,6 +301,9 @@ mod tests {
         assert_eq!(classify(429, Some("Wed, 21 Oct"), "x"), Some(Refusal::Limit(None)));
         assert_eq!(classify(401, None, ""), Some(Refusal::Key));
         assert_eq!(classify(400, None, r#"{"reason": "API_KEY_INVALID"}"#), Some(Refusal::Key));
+        let xai = r#"{"code":"invalid-argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}"#;
+        assert_eq!(classify(400, None, xai), Some(Refusal::Key));
+        assert_eq!(classify(400, None, "Your credit balance is too low to access the API."), Some(Refusal::Key));
         assert_eq!(classify(403, None, ""), Some(Refusal::Blocked));
         assert_eq!(classify(404, None, ""), Some(Refusal::Gone));
         for status in [400, 408, 413, 500, 502, 503] {

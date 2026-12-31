@@ -69,12 +69,14 @@ pub async fn transcribe_with_deepgram(
 
     let url = deepgram_listen_url();
 
-    let resp = client
+    let request = client
         .post(url)
         .header("Authorization", format!("Token {api_key}"))
         .header("Content-Type", "audio/wav")
-        .body(wav_bytes)
-        .send()
+        .body(wav_bytes);
+    let resp = crate::ai_usage::call(crate::cloud_refusals::DEEPGRAM, MODEL, "command")
+        .audio(samples.len() as u64 / 16)
+        .send(request)
         .await
         .map_err(|e| format!("Deepgram request failed: {e}"))?;
 

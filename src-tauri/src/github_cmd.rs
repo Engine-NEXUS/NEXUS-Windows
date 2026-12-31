@@ -238,7 +238,7 @@ pub enum GitHubCommand {
     },
 
     // ─── PR Operations (Phase 2A-3: 5 more commands) ───────────────
-    /// Create a new PR. Not destructive (creates, doesn't modify/delete).
+    /// Create a new PR. Others see it, so it asks.
     CreatePr {
         repo: String,
         title: String,
@@ -250,7 +250,7 @@ pub enum GitHubCommand {
         draft: bool,
     },
     /// Update the PR branch with the latest changes from the base branch.
-    /// Not destructive — triggers GitHub's "Update branch" operation.
+    /// Triggers GitHub's "Update branch" operation; asks first.
     UpdateBranch {
         repo: String,
         pr_number: u64,
@@ -268,7 +268,7 @@ pub enum GitHubCommand {
         repo: String,
         pr_number: u64,
     },
-    /// Comment on a PR. Not destructive.
+    /// Comment on a PR. Others see it, so it asks.
     CommentPr {
         repo: String,
         pr_number: u64,
@@ -382,7 +382,7 @@ pub enum GitHubCommand {
         #[serde(default)]
         workflow_file: Option<String>, // e.g. "ci.yml"
     },
-    /// Rerun a failed workflow run. Not destructive (re-triggers).
+    /// Rerun a failed workflow run. Asks first: it uses paid minutes.
     RerunWorkflow {
         repo: String,
         run_id: u64,
@@ -431,6 +431,13 @@ pub enum GitHubResult {
         repo: String,
         conflict_files: Vec<ConflictFile>,
         message: String,
+    },
+    /// Several of the owner's projects fit the name: nothing was done, the owner says which one (`offer::ProjectPick`).
+    WhichProject {
+        question: String,
+        command: GitHubCommand,
+        /// Full names, in the order they are read out.
+        choices: Vec<String>,
     },
     /// Error from the GitHub API or local validation.
     Error {
@@ -489,8 +496,7 @@ pub struct ConflictBlock {
 ///   - `execute()` — the actual API call via octocrab
 #[async_trait::async_trait]
 pub trait GitHubExecutable {
-    /// Does this command modify GitHub state? Destructive commands
-    /// require user confirmation before execution.
+    /// Does this command change something others see? `needs_yes::github` decides, for every command.
     fn is_destructive(&self) -> bool;
 
     /// The confirmation prompt for destructive commands.
@@ -525,37 +531,7 @@ pub trait GitHubExecutable {
 #[async_trait::async_trait]
 impl GitHubExecutable for GitHubCommand {
     fn is_destructive(&self) -> bool {
-        match self {
-            GitHubCommand::MergePr { .. } => true,
-            GitHubCommand::ClosePr { .. } => true,
-            GitHubCommand::RevertPr { .. } => true,
-            GitHubCommand::AddCollaborator { .. } => true,
-            GitHubCommand::RemoveCollaborator { .. } => true,
-            GitHubCommand::AddOrgMember { .. } => true,
-            GitHubCommand::RemoveOrgMember { .. } => true,
-            GitHubCommand::ConvertToOutsideCollaborator { .. } => true,
-            GitHubCommand::ApprovePr { .. } => false,
-            GitHubCommand::ListPrs { .. } => false,
-            GitHubCommand::GetPr { .. } => false,
-            GitHubCommand::CreatePr { .. } => false,
-            GitHubCommand::UpdateBranch { .. } => false,
-            GitHubCommand::ListPrFiles { .. } => false,
-            GitHubCommand::CommentPr { .. } => false,
-            GitHubCommand::ListCollaborators { .. } => false,
-            GitHubCommand::ListOrgMembers { .. } => false,
-            GitHubCommand::ListOutsideCollaborators { .. } => false,
-            GitHubCommand::SetBranchProtection { .. } => true,
-            GitHubCommand::DeleteBranch { .. } => true,
-            GitHubCommand::ListBranches { .. } => false,
-            GitHubCommand::CreateRelease { .. } => false,
-            GitHubCommand::ListReleases { .. } => false,
-            GitHubCommand::DeleteRelease { .. } => true,
-            GitHubCommand::ListWorkflows { .. } => false,
-            GitHubCommand::ListWorkflowRuns { .. } => false,
-            GitHubCommand::RerunWorkflow { .. } => false,
-            GitHubCommand::CancelWorkflow { .. } => true,
-            GitHubCommand::FindPr { .. } => false,
-        }
+        crate::needs_yes::github(self)
     }
 
     fn confirmation_prompt(&self) -> Option<String> {
@@ -614,6 +590,21 @@ impl GitHubExecutable for GitHubCommand {
                 "Are you sure you want to cancel workflow run {} in {}? Say yes to confirm.",
                 run_id, repo
             )),
+            GitHubCommand::ApprovePr { repo, pr_number } => Some(format!("Approve PR #{pr_number} in {repo}? Say yes to confirm.")),
+            GitHubCommand::CommentPr { repo, pr_number, body } => {
+                let body: String = body.chars().take(120).collect();
+                Some(format!("Comment on PR #{pr_number} in {repo}: \"{body}\"? Say yes to confirm."))
+            }
+            GitHubCommand::CreatePr { repo, head, base, .. } => {
+                Some(format!("Open a pull request in {repo} from {head} into {base}? Say yes to confirm."))
+            }
+            GitHubCommand::UpdateBranch { repo, pr_number } => {
+                Some(format!("Update the branch of PR #{pr_number} in {repo}? Say yes to confirm."))
+            }
+            GitHubCommand::CreateRelease { repo, tag, .. } => Some(format!("Publish release {tag} in {repo}? Say yes to confirm.")),
+            GitHubCommand::RerunWorkflow { repo, run_id } => {
+                Some(format!("Run workflow {run_id} in {repo} again? Say yes to confirm."))
+            }
             _ => None,
         }
     }
@@ -1133,17 +1124,20 @@ async fn execute_find_pr(
     client: &octocrab::Octocrab,
     pr_number: u64,
 ) -> GitHubResult {
+    /// One question to GitHub per project, twenty at a time; more would take too long to wait for.
+    const MOST_PROJECTS: usize = 200;
     let entries = crate::github_repo_index::entries().await;
     let mut candidate_repos: Vec<crate::github_repo_index::RepoEntry> = entries
         .into_iter()
         .filter(|e| e.open_issues > 0)
         .collect();
     candidate_repos.sort_by(|a, b| b.open_issues.cmp(&a.open_issues));
-    candidate_repos.truncate(60);
+    let not_checked = candidate_repos.len().saturating_sub(MOST_PROJECTS);
+    candidate_repos.truncate(MOST_PROJECTS);
 
     let mut all_prs: Vec<PrSummary> = Vec::new();
     let mut had_rate_limit_or_access = false;
-    const CONCURRENCY: usize = 10;
+    const CONCURRENCY: usize = 20;
 
     for chunk in candidate_repos.chunks(CONCURRENCY) {
         let mut set = tokio::task::JoinSet::new();
@@ -1199,6 +1193,12 @@ async fn execute_find_pr(
             message: "GitHub rate limit or access problem, sir.".to_string(),
             status: Some(429),
             is_auth_error: false,
+        };
+    }
+
+    if all_prs.is_empty() && not_checked > 0 {
+        return GitHubResult::Text {
+            text: format!("PR {pr_number} isn't open in your {MOST_PROJECTS} busiest projects, sir. I did not check the other {not_checked}. Which project is it in?"),
         };
     }
 
@@ -2343,7 +2343,7 @@ fn extract_conflict_blocks_from_patch(patch: &str) -> Vec<ConflictBlock> {
 
 // ─── Public API: execute_command ───────────────────────────────────────
 
-fn command_repo(cmd: &GitHubCommand) -> Option<&str> {
+pub(crate) fn command_repo(cmd: &GitHubCommand) -> Option<&str> {
     match cmd {
         GitHubCommand::MergePr { repo, .. }
         | GitHubCommand::ApprovePr { repo, .. }
@@ -2372,7 +2372,7 @@ fn command_repo(cmd: &GitHubCommand) -> Option<&str> {
     }
 }
 
-fn with_resolved_repo(cmd: &GitHubCommand, resolved: String) -> GitHubCommand {
+pub(crate) fn with_resolved_repo(cmd: &GitHubCommand, resolved: String) -> GitHubCommand {
     let mut c = cmd.clone();
     match &mut c {
         GitHubCommand::MergePr { repo, .. }
@@ -2433,18 +2433,11 @@ pub async fn execute_command(
                     &resolved_cmd
                 }
                 crate::github_repo_index::Resolution::Many(v) => {
-                    let owners: Vec<&str> = v.iter().take(3).map(|e| e.owner.as_str()).collect();
-                    let owners_str = if owners.len() == 2 {
-                        format!("{} and {}", owners[0], owners[1])
-                    } else if owners.len() >= 3 {
-                        format!("{}, {}, and {}", owners[0], owners[1], owners[2])
-                    } else {
-                        owners.join(", ")
-                    };
-                    return GitHubResult::Error {
-                        message: format!("I found {} under {}, sir. Which one?", bare_repo, owners_str),
-                        status: None,
-                        is_auth_error: false,
+                    let choices: Vec<String> = v.into_iter().map(|e| e.full_name).collect();
+                    return GitHubResult::WhichProject {
+                        question: crate::github_repo_index::which_one(bare_repo, &choices),
+                        command: command.clone(),
+                        choices,
                     };
                 }
                 crate::github_repo_index::Resolution::None => {
@@ -2481,12 +2474,12 @@ pub async fn execute_command(
 
     // If destructive and not confirmed, ask for confirmation
     if cmd_ref.is_destructive() && !confirmed {
-        if let Some(prompt) = cmd_ref.confirmation_prompt() {
-            return GitHubResult::NeedsConfirmation {
-                prompt,
-                command: cmd_ref.clone(),
-            };
-        }
+        // no question written for it is no reason to go ahead
+        let prompt = cmd_ref.confirmation_prompt().unwrap_or_else(|| "This changes something on GitHub. Say yes to confirm.".into());
+        return GitHubResult::NeedsConfirmation {
+            prompt,
+            command: cmd_ref.clone(),
+        };
     }
 
     // Execute
@@ -2525,14 +2518,14 @@ mod tests {
         );
 
         // 1 hit
-        let prs1 = vec![make_pr("chitkul/zync")];
+        let prs1 = vec![make_pr("asha/zync")];
         assert_eq!(
             find_pr_summary(34, &prs1),
             "PR 34 is open in zync"
         );
 
         // 2 hits
-        let prs2 = vec![make_pr("chitkul/zync"), make_pr("chitkul/ledger-ai")];
+        let prs2 = vec![make_pr("asha/zync"), make_pr("asha/ledger-ai")];
         assert_eq!(
             find_pr_summary(34, &prs2),
             "PR 34 is open in zync and ledger-ai"
@@ -2540,8 +2533,8 @@ mod tests {
 
         // 3 hits
         let prs3 = vec![
-            make_pr("chitkul/zync"),
-            make_pr("chitkul/ledger-ai"),
+            make_pr("asha/zync"),
+            make_pr("asha/ledger-ai"),
             make_pr("acme/servx"),
         ];
         assert_eq!(
@@ -2551,8 +2544,8 @@ mod tests {
 
         // 5 hits
         let prs5 = vec![
-            make_pr("chitkul/zync"),
-            make_pr("chitkul/ledger-ai"),
+            make_pr("asha/zync"),
+            make_pr("asha/ledger-ai"),
             make_pr("acme/servx"),
             make_pr("acme/nexus"),
             make_pr("acme/web"),
@@ -2591,8 +2584,8 @@ mod tests {
     #[test]
     fn test_qualify_repo_many() {
         let e1 = crate::github_repo_index::RepoEntry {
-            full_name: "chitkul/zync".into(),
-            owner: "chitkul".into(),
+            full_name: "asha/zync".into(),
+            owner: "asha".into(),
             name: "zync".into(),
             owner_type: "User".into(),
             open_issues: 1,
@@ -2605,7 +2598,7 @@ mod tests {
             open_issues: 5,
         };
         let res = qualify_repo("zync", crate::github_repo_index::Resolution::Many(vec![e1, e2]));
-        assert_eq!(res, Ok(vec!["chitkul/zync".to_string(), "acme/zync".to_string()]));
+        assert_eq!(res, Ok(vec!["asha/zync".to_string(), "acme/zync".to_string()]));
     }
 
     #[test]
@@ -2645,7 +2638,8 @@ mod tests {
         }
         .is_destructive());
 
-        assert!(!GitHubCommand::ApprovePr {
+        // others see it: it asks since change 295
+        assert!(GitHubCommand::ApprovePr {
             repo: "owner/repo".into(),
             pr_number: 1,
         }
@@ -2694,7 +2688,7 @@ mod tests {
             repo: "owner/repo".into(),
             pr_number: 1,
         };
-        assert!(cmd.confirmation_prompt().is_none());
+        assert!(cmd.confirmation_prompt().unwrap().contains("PR #1"));
 
         let cmd = GitHubCommand::ListPrs {
             repo: "owner/repo".into(),
@@ -2965,7 +2959,7 @@ mod tests {
     }
 
     #[test]
-    fn test_create_pr_is_not_destructive() {
+    fn test_create_pr_asks_first() {
         let cmd = GitHubCommand::CreatePr {
             repo: "owner/repo".into(),
             title: "New feature".into(),
@@ -2974,8 +2968,8 @@ mod tests {
             body: None,
             draft: false,
         };
-        assert!(!cmd.is_destructive());
-        assert!(cmd.confirmation_prompt().is_none());
+        assert!(cmd.is_destructive());
+        assert!(cmd.confirmation_prompt().is_some());
     }
 
     #[test]
@@ -2992,12 +2986,13 @@ mod tests {
     }
 
     #[test]
-    fn test_update_branch_is_not_destructive() {
+    fn test_update_branch_asks_first() {
         let cmd = GitHubCommand::UpdateBranch {
             repo: "owner/repo".into(),
             pr_number: 1,
         };
-        assert!(!cmd.is_destructive());
+        assert!(cmd.is_destructive());
+        assert!(cmd.confirmation_prompt().is_some());
     }
 
     #[test]
@@ -3010,13 +3005,14 @@ mod tests {
     }
 
     #[test]
-    fn test_comment_pr_is_not_destructive() {
+    fn test_comment_pr_asks_first() {
         let cmd = GitHubCommand::CommentPr {
             repo: "owner/repo".into(),
             pr_number: 1,
             body: "Nice work".into(),
         };
-        assert!(!cmd.is_destructive());
+        assert!(cmd.is_destructive());
+        assert!(cmd.confirmation_prompt().is_some());
     }
 
     #[test]
@@ -3267,7 +3263,7 @@ mod tests {
     }
 
     #[test]
-    fn test_create_release_not_destructive() {
+    fn test_create_release_asks_first() {
         let cmd = GitHubCommand::CreateRelease {
             repo: "owner/repo".into(),
             tag: "v1.0".into(),
@@ -3277,7 +3273,8 @@ mod tests {
             prerelease: false,
             target_commitish: None,
         };
-        assert!(!cmd.is_destructive());
+        assert!(cmd.is_destructive());
+        assert!(cmd.confirmation_prompt().is_some());
     }
 
     #[test]
@@ -3308,12 +3305,13 @@ mod tests {
     }
 
     #[test]
-    fn test_rerun_workflow_not_destructive() {
+    fn test_rerun_workflow_asks_first() {
         let cmd = GitHubCommand::RerunWorkflow {
             repo: "owner/repo".into(),
             run_id: 999,
         };
-        assert!(!cmd.is_destructive());
+        assert!(cmd.is_destructive());
+        assert!(cmd.confirmation_prompt().is_some());
     }
 
     #[test]

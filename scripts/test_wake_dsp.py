@@ -21,6 +21,11 @@ class WakeDspTests(unittest.TestCase):
         for rms, want in spec["golden_agc_aligned"]:
             self.assertAlmostEqual(wake_dsp.agc_gain(rms, p), want, places=3, msg=f"rms {rms}")
 
+    def test_quiet_golden_table(self):
+        spec = wake_dsp.load_spec()
+        for rms, want in spec["golden_agc_quiet"]:
+            self.assertAlmostEqual(wake_dsp.agc_gain(rms, spec["quiet"]), want, places=3, msg=f"rms {rms}")
+
     def test_legacy_golden_table_with_pre_gain(self):
         spec = wake_dsp.load_spec()
         p = {"target_rms": spec["legacy"]["target_rms"], "max_gain": spec["legacy"]["max_gain"],

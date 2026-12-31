@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { initCaptionListener, onCaptionLineUpdate, CaptionLineEvent } from "../audio/captionScheduler";
 import { onSpeechStageLine, setSpeechCaptionReady, speechStageActive } from "../audio/speechStage";
 import { captionSlot } from "./layoutSlots";
+import { answerLeaves, CAPTION_LEAVE_MS } from "./stageLeave";
 
 interface OrbRect {
   x: number;
@@ -17,7 +18,22 @@ interface OrbRect {
  */
 export function ResponseCaption() {
   const [rect, setRect] = useState<OrbRect | null>(null);
-  const [lineEvent, setLineEvent] = useState<CaptionLineEvent | null>(null);
+  const [lineEvent, setLine] = useState<CaptionLineEvent | null>(null);
+  // An answer that is cut off (the owner closed the orb): its last line moves away instead of being removed at once.
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const lastLine = useRef<CaptionLineEvent | null>(null);
+  const setLineEvent = (event: CaptionLineEvent | null) => {
+    const last = lastLine.current;
+    lastLine.current = event;
+    if (last?.text?.trim() && answerLeaves(last.phase, event?.phase)) setLeaving(last.text);
+    else if (event && event.phase !== "cleared") setLeaving(null);
+    setLine(event);
+  };
+  useEffect(() => {
+    if (leaving === null) return;
+    const t = setTimeout(() => setLeaving(null), CAPTION_LEAVE_MS);
+    return () => clearTimeout(t);
+  }, [leaving]);
   useEffect(() => {
     setSpeechCaptionReady(Boolean(rect));
     return () => setSpeechCaptionReady(false);
@@ -82,21 +98,22 @@ export function ResponseCaption() {
       const bottomY = (rect.y + rect.h) / dpr;
       el.style.transform = `translate(${centerX}px, ${bottomY + 20}px) translateX(-50%)`;
     }
-    el.style.opacity = lineEvent && lineEvent.phase !== "cleared" ? "1" : "0";
+    el.style.opacity = leaving !== null || (lineEvent && lineEvent.phase !== "cleared") ? "1" : "0";
   };
 
   const captionRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     applyPosition(captionRef.current);
-  }, [rect, lineEvent]);
+  }, [rect, lineEvent, leaving]);
 
-  if (!rect || !lineEvent || lineEvent.phase === "cleared") return null;
+  const gone = !lineEvent || lineEvent.phase === "cleared";
+  if (!rect || (gone && leaving === null)) return null;
 
-  const currentText = lineEvent.text || "";
+  const currentText = (gone ? leaving : lineEvent.text) || "";
   if (!currentText.trim()) return null;
 
   const phaseClass =
-    lineEvent.phase === "active"
+    gone || lineEvent.phase === "active"
       ? "caption-black-capsule--active"
       : lineEvent.phase === "fading"
       ? "caption-black-capsule--fading"
@@ -104,7 +121,7 @@ export function ResponseCaption() {
 
   return (
     <div
-      className="response-caption response-caption--black"
+      className={`response-caption response-caption--black ${gone ? "stage-leaving" : ""}`}
       ref={(el) => {
         captionRef.current = el;
         applyPosition(el);

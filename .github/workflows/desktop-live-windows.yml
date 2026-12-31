@@ -11,14 +11,26 @@ on:
       - "src-tauri/src/shortcuts/**"
       - ".github/workflows/desktop-live-windows.yml"
   workflow_dispatch:
+  # Change 307, clicking: only on its own branch, and only the jobs below that say so.
+  push:
+    branches:
+      - claude/307-clicking-four-cursors
+    paths:
+      - "src-tauri/src/control_tree.rs"
+      - "src-tauri/src/click_target.rs"
+      - "src-tauri/src/desktop_hands.rs"
+      - "src-tauri/src/hands.rs"
+      - "scripts/clicking-harness/**"
+      - ".github/workflows/desktop-live-windows.yml"
 
 permissions:
   contents: read
 
 jobs:
   live:
+    if: github.event_name != 'push'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1
@@ -61,3 +73,78 @@ jobs:
           path: ${{ runner.temp }}\screen.png
           if-no-files-found: ignore
           retention-days: 7
+
+  # Reads the control lists of about 150 real programs and settings pages, for the simulation of change 307. Slow and
+  # seldom needed: only when the last commit says [harvest].
+  harvest:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[harvest]')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: More programs
+        run: choco install libreoffice-fresh thunderbird vscode vlc gimp notepadplusplus audacity -y --no-progress 
+        continue-on-error: true
+        timeout-minutes: 25
+      - name: Build
+        working-directory: scripts/clicking-harness
+        run: cargo build --bin harvest
+      - name: Read them
+        working-directory: scripts/clicking-harness
+        run: ./target/debug/harvest.exe programs.txt "$env:RUNNER_TEMP\windows"
+      # a cloud session can read the log of a job, not its files
+      - name: Print them
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\windows" | Where-Object { $_.Length -gt 600KB } | Remove-Item
+          tar -czf "$env:RUNNER_TEMP\windows.tgz" -C "$env:RUNNER_TEMP\windows" .
+          $all = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:RUNNER_TEMP\windows.tgz"))
+          for ($i = 0; $i -lt $all.Length; $i += 8000) { "DATA " + $all.Substring($i, [Math]::Min(8000, $all.Length - $i)) }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: ${{ runner.temp }}\windows
+          retention-days: 14
+
+  # A thousand real clicks, from the spoken sentence to what the program says happened. Only when the last commit says
+  # [clicks].
+  clicks:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: Build
+        working-directory: scripts/clicking-harness
+        run: cargo build --release --bin clicks
+      - name: Click
+        working-directory: scripts/clicking-harness
+        run: |
+          node pages.mjs "$env:RUNNER_TEMP\pages" 6
+          ./target/release/clicks.exe "$env:RUNNER_TEMP\pages" 1000 $env:GITHUB_RUN_NUMBER
+  # Plans with four cursors at once in four programs, some stopped by a hand on the mouse.
+  four:
+    env:
+      MESSAGE: ${{ github.event.head_commit.message }}
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[clicks]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: Build
+        working-directory: scripts/clicking-harness
+        run: cargo build --release --bin four
+      - name: Run
+        working-directory: scripts/clicking-harness
+        run: |
+          node pages.mjs "$env:RUNNER_TEMP\pages" 2
+          $n = if ($env:MESSAGE -match '\[short\]') { 40 } else { 300 }
+          ./target/release/four.exe "$env:RUNNER_TEMP\pages" $n $env:GITHUB_RUN_NUMBER
+          $bad = $LASTEXITCODE
+          Get-Process powershell, msedge, win32calc, calc -ErrorAction SilentlyContinue | Where-Object Id -ne $PID | Stop-Process -Force -ErrorAction SilentlyContinue
+          echo "FOUR the same with forms that need 150 ms for each press"
+          ./target/release/four.exe "$env:RUNNER_TEMP\pages" 60 $env:GITHUB_RUN_NUMBER 150
+          if ($bad -or $LASTEXITCODE) { exit 1 }

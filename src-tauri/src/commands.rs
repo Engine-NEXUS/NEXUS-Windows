@@ -913,6 +913,7 @@ pub(crate) fn capture_backdrop<R: Runtime>(
 //
 // Current view geometry (logical px):
 //   assistant / pr-list : 520×min(1040, mh-40), right dock (x=mw-530, y=20)
+//   coderabbit          : 460×min(1040, mh-40), right dock (x=mw-470, y=20): pull requests and GitHub alerts
 //   settings            : 400×min(780, mh-40), right dock (x=mw-410, y=20)
 //   architect / maps    : 960×min(1040, mh-40), right dock
 // Every view opens at the right. An explicit left/right/center dock overrides that, and an open panel stays where
@@ -1055,8 +1056,8 @@ pub fn sidebar_geometry(
             place(960.0, h)
         }
         "coderabbit" => {
-            // CodeRabbit-panel width (595) with the same full-height rule as every other sidebar view.
-            let w = 595.0_f64.min((monitor_w - 20.0).max(320.0));
+            // Pull request panel (460, was 595: too wide for the owner) with the same full-height rule as every other sidebar view.
+            let w = 460.0_f64.min((monitor_w - 20.0).max(320.0));
             let h = (monitor_h - 40.0).min(1040.0).max(400.0);
             place(w, h)
         }
@@ -1599,7 +1600,7 @@ pub async fn show_coderabbit_pr<R: Runtime>(
     Ok(())
 }
 
-/// Show the CodeRabbit active pull requests hub (595 wide panel).
+/// Show the CodeRabbit active pull requests hub (same panel as a single review).
 pub async fn show_coderabbit_hub<R: Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<(), String> {
@@ -1822,6 +1823,10 @@ pub struct NexusSettings {
     /// Empty = the built-in mapping. Unknown ids are ignored by the frontend.
     #[serde(default)]
     pub orb_designs: std::collections::HashMap<String, String>,
+    /// AI services the user pays for although they have a free plan ("groq", "gemini"), with the time since when (Unix
+    /// seconds). Only the "AI use and cost" page reads it. Empty = the free plans.
+    #[serde(default)]
+    pub ai_paid_since: std::collections::HashMap<String, u64>,
     /// Gemini API key for Google Gemini models.
     /// When empty, Gemini features are unavailable.
     #[serde(default)]
@@ -1882,6 +1887,15 @@ pub struct NexusSettings {
     /// (kept for forward-compat; currently always fails), or "gemini".
     #[serde(default = "default_vision_provider")]
     pub vision_provider: String,
+    /// Which service answers questions and decides: an id of `thinker::SERVICES`, or "auto" (the free ones in turn).
+    #[serde(default = "default_ai_provider")]
+    pub active_ai_provider: String,
+    /// Model per service id, where the user chose another than the usual one.
+    #[serde(default)]
+    pub ai_models: std::collections::BTreeMap<String, String>,
+    /// Address per service id, likewise.
+    #[serde(default)]
+    pub ai_base_urls: std::collections::BTreeMap<String, String>,
     /// Ghost vision strategy: "sequential" (default, quota-frugal) or
     /// "speed" (race both providers in parallel, first valid wins —
     /// halves worst-case latency, spends 2 quota units per miss).
@@ -1939,9 +1953,9 @@ pub struct NexusSettings {
     /// Address of the open route service (empty = routing.openstreetmap.de). A plain OSRM server of your own works too.
     #[serde(default)]
     pub open_routing_url: String,
-    /// Wake-word front-end chain: "legacy" (the original runtime chain, default)
-    /// or "aligned" (identical to the chain the classifier was trained with).
-    /// Compare with `wake_eval --dsp` on your recordings before switching.
+    /// Wake-word front-end chain: "auto" (default; "legacy", the old default, means the same): the chain that hears quiet
+    /// voices while a second check reads every call, else the old one. "original" = always the old one, "aligned" = the
+    /// trainer's. See `wake_dsp::profile_in_use`.
     #[serde(default = "default_wake_dsp_profile")]
     pub wake_dsp_profile: String,
     /// Ghost FIFO queue: per-step watchdog timeout in ms. Default: 15000. D7.
@@ -2217,6 +2231,9 @@ pub struct NexusSettings {
     /// P1: the owner's own mouse movement stops a Ghost action (ghost_guard). Off: the mouse stays free.
     #[serde(default)]
     pub ghost_takeover: bool,
+    /// Four cursors carry out several clicks of one sentence together (plan 309). Off until it was tried on the laptop.
+    #[serde(default)]
+    pub four_cursors: bool,
     /// P3: ask a local vision model (Ollama) before the cloud. Empty model/url = the defaults in local_pointer.rs.
     #[serde(default)]
     pub local_pointer: bool,
@@ -2228,6 +2245,9 @@ pub struct NexusSettings {
     /// streamed lines, each run as it arrives (ghost_planner).
     #[serde(default)]
     pub ghost_planner: bool,
+    /// A request for several steps on the screen that no command knows is worked off with the thinker (task_run).
+    #[serde(default)]
+    pub larger_tasks: bool,
     /// A request no grammar understood is shown to the cloud model with the list of actions, and its choice is only
     /// written to the log (action_chooser). Off by default; never in privacy mode.
     #[serde(default)]
@@ -2413,6 +2433,10 @@ fn default_offline_voice_model() -> String {
     crate::voice_catalog::FALLBACK_KOKORO_VOICE.to_string()
 }
 
+fn default_ai_provider() -> String {
+    crate::thinker::AUTO.to_string()
+}
+
 fn default_vision_provider() -> String {
     "auto".to_string()
 }
@@ -2422,7 +2446,7 @@ fn default_vision_race() -> String {
 }
 
 fn default_wake_dsp_profile() -> String {
-    "legacy".to_string()
+    "auto".to_string()
 }
 
 fn default_ghost_depth_ack() -> bool {
@@ -2573,6 +2597,7 @@ impl Default for NexusSettings {
             orb_wing_glow_spread: default_orb_wing_glow_spread(),
             orb_stiffness: default_orb_stiffness(),
             orb_designs: std::collections::HashMap::new(),
+            ai_paid_since: std::collections::HashMap::new(),
             gemini_api_key: String::new(),
             cerebras_api_key: String::new(),
             deepgram_api_key: String::new(),
@@ -2582,6 +2607,9 @@ impl Default for NexusSettings {
             moonshine_model: crate::lazy_stt::DEFAULT_MOONSHINE_MODEL.to_string(),
             tts_emotion: "auto".to_string(),
             vision_provider: "auto".to_string(),
+            active_ai_provider: default_ai_provider(),
+            ai_models: Default::default(),
+            ai_base_urls: Default::default(),
             vision_race: "sequential".to_string(),
             verify_wake: true,
             wake_verify_mode: String::new(),
@@ -2678,10 +2706,12 @@ impl Default for NexusSettings {
             memcore_whatsapp: false,
             memcore_whatsapp_speak: false,
             ghost_takeover: false,
+            four_cursors: false,
             local_pointer: false,
             local_pointer_model: String::new(),
             local_pointer_url: String::new(),
             ghost_planner: false,
+            larger_tasks: false,
             action_chooser: false,
             act_while_speaking: false,
             memcore_leave_by: default_memcore(),
@@ -2926,7 +2956,8 @@ fn save_settings_with_voice_intent<R: Runtime>(
     }
     // Sensitivity takes effect immediately (no restart).
     crate::wakeword_oww::apply_wake_sensitivity(&settings.wake_sensitivity);
-    crate::wakeword_oww::apply_wake_dsp(&settings.wake_dsp_profile);
+    let mode = crate::wakeword_oww::verify_mode_from(Some(settings.wake_verify_mode.as_str()), settings.verify_wake);
+    crate::wakeword_oww::apply_wake_dsp(crate::wake_dsp::profile_in_use(&settings.wake_dsp_profile, mode.reads_every_call()).label());
     crate::wakeword_oww::BARGE_IN_NO_WAKE.store(settings.barge_in_no_wake, std::sync::atomic::Ordering::Relaxed);
     #[cfg(not(target_os = "linux"))]
     crate::hotkey::set_copilot_wake_enabled(settings.copilot_wake_enabled);
@@ -3063,6 +3094,16 @@ pub fn notify_test<R: Runtime>(app: tauri::AppHandle<R>, scenario: String) -> Re
 #[cfg(test)]
 mod settings_voice_tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_thinker_survives_saving_the_settings() {
+        // The page wrote these before change 303, but they were no field here, so every save dropped them.
+        let patch = serde_json::json!({ "activeAiProvider": "anthropic", "aiModels": { "zai": "glm-5.4" }, "aiBaseUrls": {} });
+        let s = apply_settings_patch(&NexusSettings::default(), patch.as_object().unwrap()).unwrap();
+        let file = serde_json::to_value(&s).unwrap();
+        assert_eq!((file["activeAiProvider"].as_str(), file["aiModels"]["zai"].as_str()), (Some("anthropic"), Some("glm-5.4")));
+        assert_eq!(NexusSettings::default().active_ai_provider, "auto");
+    }
 
     #[test]
     fn settings_window_command_returns_future() {
@@ -3221,7 +3262,7 @@ fn read_settings_json_for_dir(dir: &std::path::Path) -> Option<std::sync::Arc<se
     Some(value)
 }
 
-fn read_settings_json<R: tauri::Runtime>(
+pub(crate) fn read_settings_json<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Option<std::sync::Arc<serde_json::Value>> {
     let dir = app.path().app_data_dir().ok()?;
@@ -3310,24 +3351,11 @@ pub fn read_api_key<R: tauri::Runtime>(app: &tauri::AppHandle<R>, service: &str)
     let Some(json) = read_settings_json(app) else {
         return String::new();
     };
-    let camel = match service {
-        "gemini" => "geminiApiKey",
-        "cerebras" => "cerebrasApiKey",
-        "deepgram" => "deepgramApiKey",
-        "google_maps" | "routes" => "routesApiKey",
-        "google_places" | "places" => "placesApiKey",
-        "logo_dev" => "logoDevPublishableKey",
-        _ => "groqApiKey",
+    // Every service has its own field. Unknown ones used to read Groq's, so another service could show Groq's key as its own.
+    let Some(&(_, _, camel)) = crate::api_keys::KEY_SERVICES.iter().find(|(id, _, _)| *id == vault_svc) else {
+        return String::new();
     };
-    let snake = match service {
-        "gemini" => "gemini_api_key",
-        "cerebras" => "cerebras_api_key",
-        "deepgram" => "deepgram_api_key",
-        "google_maps" | "routes" => "routes_api_key",
-        "google_places" | "places" => "places_api_key",
-        "logo_dev" => "logo_dev_publishable_key",
-        _ => "groq_api_key",
-    };
+    let snake = crate::api_keys::legacy_fields_for(vault_svc).first().copied().unwrap_or(camel);
     let val = json.get(camel)
         .or_else(|| json.get(snake))
         .and_then(|v| v.as_str())
@@ -3830,11 +3858,12 @@ pub fn start_stt_capture(
     let origin = crate::directed::Origin::parse(origin.as_deref().unwrap_or("direct"));
     // A follow-up (answer to NEXUS's question) keeps the words said since NEXUS's voice ended.
     // Never for the hot-mic loop: its audio is gated as open-mic speech and must start fresh.
-    if seed_from_reply_end.unwrap_or(false) && matches!(origin, crate::directed::Origin::Direct) {
-        // Rust may already have opened this very capture at the end of the question: adopt it, never restart it.
-        if !crate::wakeword_oww::claim_preopened() {
-            crate::wakeword_oww::start_stt_capture_after_reply(origin);
-        }
+    // Rust may already have opened this very capture at the end of the question: adopt it, never restart it. Asked for EVERY
+    // explicit start: the window of a question ("Shut down your laptop?") did not ask, and Rust closed it after 1.5 s.
+    if matches!(origin, crate::directed::Origin::Direct) && crate::wakeword_oww::claim_preopened() {
+        tracing::debug!("stt-capture: the screen took over the capture that Rust opened");
+    } else if seed_from_reply_end.unwrap_or(false) && matches!(origin, crate::directed::Origin::Direct) {
+        crate::wakeword_oww::start_stt_capture_after_reply(origin);
     } else {
         crate::wakeword_oww::start_stt_capture_with_origin(origin);
     }
@@ -3865,16 +3894,20 @@ pub fn stop_stt_capture() -> Result<crate::wakeword_oww::SttAbortResult, String>
 /// chunks landed. No state touched — slow-starter turns stay intact.
 #[tauri::command]
 pub fn stt_capture_had_speech() -> Result<bool, String> {
-    Ok(crate::wakeword_oww::stt_capture_had_speech())
+    // Words that are still being turned into text were spoken too. Without this the answer window ended 10 s after the
+    // question and threw away a "no" that was in the middle of being transcribed.
+    Ok(crate::wakeword_oww::stt_capture_had_speech() || crate::turn_pending::is_pending())
 }
 
 // ─── Ghost FIFO queue readers (cached settings.json parse) ───────────────
 
-/// Read `wakeDspProfile` ("legacy" when unset).
-pub fn read_wake_dsp_profile<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    read_settings_json(app)
+/// The front-end chain to run now, from `wakeDspProfile` and whether a second check reads every call.
+pub fn read_wake_dsp_profile<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> &'static str {
+    let stored = read_settings_json(app)
         .and_then(|j| j.get("wakeDspProfile").and_then(|v| v.as_str()).map(str::to_string))
-        .unwrap_or_else(|| "legacy".to_string())
+        .unwrap_or_else(default_wake_dsp_profile);
+    let mode = crate::wakeword_oww::verify_mode_from(read_wake_verify_mode(app).as_deref(), read_verify_wake(app));
+    crate::wake_dsp::profile_in_use(&stored, mode.reads_every_call()).label()
 }
 
 /// Read `wakeVerifyMode` ("always" | "tiered" | "off" | "smart"); None when unset.
@@ -4642,6 +4675,17 @@ mod sidebar_geometry_tests {
     }
 
     #[test]
+    fn the_pull_request_panel_is_460_wide_and_as_tall_as_the_answer_sidebar() {
+        for (mw, mh) in [(1440.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let (x, y, w, h) = sidebar_geometry("coderabbit", None, mw, mh);
+            let answer = sidebar_geometry("assistant", None, mw, mh);
+            assert_eq!((x, w), (mw - 470.0, 460.0), "10 px from the right edge");
+            assert_eq!((y, h), (answer.1, answer.3), "the height is not touched");
+        }
+        assert_eq!(sidebar_geometry("coderabbit", None, 400.0, 700.0).2, 380.0, "a tiny screen still shows all of it");
+    }
+
+    #[test]
     fn assistant_left_dock_mirrors() {
         let (x, y, w, h) = sidebar_geometry("assistant", Some("left"), 1920.0, 1080.0);
         assert_eq!((x, y, w, h), (10.0, 20.0, 520.0, 1040.0));
@@ -5015,6 +5059,17 @@ mod nexus_settings_tests {
         assert_eq!(parsed.follow_up_window_secs, 6);
         let reserialized = serde_json::to_value(&parsed).expect("serialization should succeed");
         assert_eq!(reserialized.get("followUpWindowSecs"), Some(&serde_json::json!(6)));
+    }
+
+    #[test]
+    fn ai_paid_since_defaults_empty_and_round_trips() {
+        let mut raw = serde_json::to_value(NexusSettings::default()).unwrap();
+        raw.as_object_mut().unwrap().remove("aiPaidSince");
+        let old: NexusSettings = serde_json::from_value(raw).expect("settings from before this field load");
+        assert!(old.ai_paid_since.is_empty());
+        let patch = serde_json::json!({ "aiPaidSince": { "groq": 1_798_416_000u64 } });
+        let merged = super::apply_settings_patch(&old, patch.as_object().unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&merged).unwrap()["aiPaidSince"]["groq"], 1_798_416_000u64);
     }
 
     #[test]

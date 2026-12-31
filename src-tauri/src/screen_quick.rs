@@ -467,6 +467,7 @@ async fn consume(
     stop: &AtomicBool,
     tx: &tokio::sync::mpsc::UnboundedSender<String>,
     run: &mut QuickRun,
+    mut ai_use: crate::ai_usage::Call,
 ) -> Step {
     let mut sse = SseBuffer::default();
     let mut splitter = ClauseSplitter::new();
@@ -505,7 +506,9 @@ async fn consume(
         let text = String::from_utf8_lossy(&carry[..valid]).into_owned();
         carry.drain(..valid);
         for payload in sse.push(&text) {
-            let Some(piece) = gemini_delta(&payload) else { continue };
+            let piece = gemini_delta(&payload);
+            ai_use.piece(&payload, piece.as_deref());
+            let Some(piece) = piece else { continue };
             if run.first_token.is_none() {
                 run.first_token = Some(Instant::now());
             }
@@ -563,14 +566,15 @@ async fn open_stream(
     prompt: &str,
     b64: &str,
     usage_dir: &std::path::Path,
-) -> Result<(reqwest::Response, Vec<u8>), OpenFail> {
+) -> Opened {
     use crate::vision::{apply_rate_limit, classify_429};
     let mut thinking_at = 0usize;
     loop {
         let body = request_body(prompt, b64, THINKING_ORDER[thinking_at]);
+        let mut ai_use = crate::ai_usage::call("gemini", &model, "screen").text(prompt.len());
         let sent = tokio::time::timeout(
             FIRST_TEXT_TIMEOUT,
-            client.post(stream_url(base, &model)).header("x-goog-api-key", key).json(&body).send(),
+            ai_use.send(client.post(stream_url(base, &model)).header("x-goog-api-key", key).json(&body)),
         )
         .await;
         let mut r = match sent {
@@ -580,7 +584,7 @@ async fn open_stream(
         let status = r.status().as_u16();
         if (200..300).contains(&status) {
             return match tokio::time::timeout(FIRST_TEXT_TIMEOUT, r.chunk()).await {
-                Ok(Ok(Some(b))) => Ok((r, b.to_vec())),
+                Ok(Ok(Some(b))) => Ok((r, b.to_vec(), ai_use)),
                 // headers came, but the body ended or stalled before any data
                 Ok(Ok(None)) => Err(OpenFail::Other),
                 Ok(Err(_)) | Err(_) => Err(OpenFail::Net),
@@ -615,7 +619,7 @@ async fn stopped(stop: &AtomicBool) {
     }
 }
 
-type Opened = Result<(reqwest::Response, Vec<u8>), OpenFail>;
+type Opened = Result<(reqwest::Response, Vec<u8>, crate::ai_usage::Call), OpenFail>;
 
 /// Walk the model ladder with the streamed call. Each model gets `HEDGE_AFTER` to start answering before the next
 /// model is asked too; the first stream to send data wins and the other request is dropped. A model is only
@@ -699,7 +703,7 @@ pub async fn stream_ladder(
                 (a_model, r)
             }
         };
-        let (resp, first) = match opened {
+        let (resp, first, ai_use) = match opened {
             Ok(s) => s,
             Err(f) => {
                 tally(f, &mut counts);
@@ -708,7 +712,7 @@ pub async fn stream_ladder(
             }
         };
         run.model = winner.clone();
-        match consume(resp, first, stop, tx, run).await {
+        match consume(resp, first, stop, tx, run, ai_use).await {
             Step::Done => {
                 crate::vision::record_use(usage_dir, "gemini");
                 return QuickEnd::Done;
@@ -943,6 +947,20 @@ mod tests {
         assert!(req.starts_with("POST /models/m1:streamGenerateContent?alt=sse"), "{req}");
         assert!(req.to_lowercase().contains("x-goog-api-key: key"));
         assert!(req.contains("\"thinkingLevel\":\"minimal\"") && req.contains("image/jpeg"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn each_model_asked_about_the_screen_is_recorded() {
+        let _recording = crate::ai_usage::tests::recording();
+        let last = br#"data: {"candidates":[{"content":{"parts":[{"text":"Done here."}]}}],"usageMetadata":{"promptTokenCount":1100,"candidatesTokenCount":9}}
+
+"#;
+        let (base, _) = mock(vec![("503 Service Unavailable", vec![b"busy".to_vec()]), ("200 OK", vec![sse("Fine. "), last.to_vec()])]).await;
+        let dir = tmp("recorded");
+        let (end, _, _) = run_ladder(&base, &["a", "b"], &dir, &AtomicBool::new(false)).await;
+        assert_eq!(end, QuickEnd::Done);
+        assert_eq!(crate::ai_usage::tests::recorded(), ["gemini a screen: 0 in, 0 out, 0 ms, Refused", "gemini b screen: 1100 in, 9 out, 0 ms, Answered"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

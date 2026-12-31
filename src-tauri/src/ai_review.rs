@@ -380,8 +380,8 @@ async fn failing_log(client: &reqwest::Client, token: &str, repo: &str, head_sha
 
 async fn analyse<R: tauri::Runtime>(app: &tauri::AppHandle<R>, repo: &str, pr: u32) -> Result<AiReport, String> {
     let keys = crate::router::read_provider_keys(app);
-    if keys.groq.is_empty() && keys.gemini.is_empty() && keys.cerebras.is_empty() {
-        return Err("No AI key is set. Add a free Groq, Gemini or Cerebras key in Settings, Accounts.".to_string());
+    if keys.none() {
+        return Err("No AI key is set. Add one in Settings, API Keys; Groq and Gemini have free ones.".to_string());
     }
     let token = crate::github_data::resolve_token(None, None).await?;
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())?;

@@ -12,6 +12,8 @@
 //! Two more stand-ins work in the same folder, for testing the talk key on a hidden desktop that has neither a keyboard nor
 //! a text box: a file `*.keydown` / `*.keyup` presses / lets go of the call key (through the same queue as the real key),
 //! and while `NEXUS_FAKE_TEXT_BOX` names a file, dictated words are appended to it, one line each, and not typed.
+//! While `NEXUS_FAKE_PLAN` names a file, its text is what the Ghost planner's model answers: no key, no network.
+//! `NEXUS_FAKE_FRONT` names the program that counts as the one in front for Ghost's plans (a hidden desktop has none).
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -80,6 +82,16 @@ fn play_queued(produced: &mut [f32]) {
             None => break,
         }
     }
+}
+
+/// The plan that stands in for the model's answer, if a test asked for one.
+pub(crate) fn plan() -> Option<String> {
+    std::fs::read_to_string(std::env::var_os("NEXUS_FAKE_PLAN")?).ok()
+}
+
+/// The program in front, if a test named one.
+pub(crate) fn front() -> Option<String> {
+    std::env::var("NEXUS_FAKE_FRONT").ok()
 }
 
 /// The file that stands in for the focused text box, if a test asked for one.

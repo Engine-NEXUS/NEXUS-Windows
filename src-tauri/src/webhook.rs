@@ -235,8 +235,11 @@ fn handle_conn(
             return None;
         }
         if ok {
+            // which program sent this can only be read while it waits for the reply
+            crate::agent_gone::note_sender(&stream, &req.query, &req.body);
             // the agent monitor (island, screen hold) sees every event, including the ones only it uses
             crate::agent_monitor::ingest(&req.query, &req.body);
+            crate::agent_gone::reported_end(&req.query, &req.body);
             if crate::agent_monitor::is_monitor_only(&req.query) {
                 // A "pretool" hook prints this reply as its own answer to the agent. While the battery guard has a stop
                 // order, Claude Code's hook gets the order (stop, with the reason); otherwise the neutral reply.
@@ -321,6 +324,18 @@ fn quit_now(idle: bool, waited: std::time::Duration) -> bool {
     idle || waited >= QUIT_IDLE_WAIT
 }
 
+/// Is the owner being listened to or answered? A quit then would take the orb off the screen in one frame. The open
+/// microphone of Ghost mode does not count: it stays open for the whole session.
+fn in_a_turn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    use tauri::Manager;
+    crate::orchestrator::has_active_request()
+        || crate::turn_pending::is_pending()
+        || (crate::wakeword_oww::stt_capturing() && !crate::ghost::session_active())
+        || app
+            .try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>()
+            .is_some_and(|m| m.tts_playing.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 fn spawn_quit_watcher<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     let _ = std::thread::Builder::new().name("quit-for-update".into()).spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -328,8 +343,11 @@ fn spawn_quit_watcher<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
             continue;
         }
         let started = std::time::Instant::now();
-        while !quit_now(!crate::orchestrator::has_active_request(), started.elapsed()) {
+        // idle for a whole second: the orb of a turn that just ended has then left the screen by itself
+        let mut idle_checks = 0;
+        while !quit_now(idle_checks >= 4, started.elapsed()) {
             std::thread::sleep(std::time::Duration::from_millis(250));
+            idle_checks = if in_a_turn(&app) { 0 } else { idle_checks + 1 };
         }
         tracing::info!("webhook: quitting for an update (waited {} ms)", started.elapsed().as_millis());
         crate::volume::force_restore_volume();
@@ -586,6 +604,164 @@ mod agent_event_http_tests {
         crate::battery_guard::clear_stop_order();
         let (_, after) = ask("claude");
         assert_eq!(after.trim(), "{}", "cleared: neutral again");
+    }
+
+    /// The whole way with real programs: two `codex.exe` (copies of cmd.exe) send their start through the real hook script
+    /// and curl; closing one leaves the other tracked, closing both leaves nothing.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "starts and closes real programs for about 15 seconds"]
+    fn closing_the_real_program_ends_its_tracking() {
+        use std::process::{Child, Command, Stdio};
+        use std::time::Instant;
+        let dir = std::env::temp_dir().join(format!("nexus-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let script = crate::agent_hooks::write_script(&dir, "agent-token", listener.local_addr().unwrap().port()).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                handle_conn(stream, "trigger-token", "agent-token", |_| {});
+            }
+        });
+        let exe = dir.join("codex.exe");
+        std::fs::copy(std::env::var("ComSpec").unwrap(), &exe).unwrap();
+        let open = |name: &str| -> Child {
+            std::fs::write(dir.join(format!("{name}.json")), format!(r#"{{"session_id":"{name}","cwd":"C:\\\\work"}}"#)).unwrap();
+            let bat = dir.join(format!("{name}.bat"));
+            let line = format!("@echo off\r\ncmd /d /c \"\"{}\" codex start\" < \"%~dp0{name}.json\"\r\nset /p x=\r\n", script.display());
+            std::fs::write(&bat, line).unwrap();
+            Command::new(&exe).arg("/d").arg("/c").arg(&bat).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
+        };
+        let tracked = |name: &str| crate::agent_monitor::snapshot_now().sessions.iter().any(|s| s.key == format!("codex:{name}"));
+        // the monitor's loop does this once a second in the app
+        let poll_until = |what: &dyn Fn() -> bool, secs: u64| {
+            let from = Instant::now();
+            while !what() && from.elapsed() < Duration::from_secs(secs) {
+                crate::agent_gone::poll(crate::agent_hooks::now_ms());
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            from.elapsed()
+        };
+        let (mut a, mut b) = (open("gone-a"), open("gone-b"));
+        poll_until(&|| tracked("gone-a") && tracked("gone-b"), 5);
+        assert!(tracked("gone-a") && tracked("gone-b"), "both reported their start");
+        poll_until(&|| false, 5);
+        assert!(tracked("gone-a") && tracked("gone-b"), "both are open and quiet: still tracked");
+
+        a.kill().unwrap();
+        a.wait().unwrap();
+        let took = poll_until(&|| !tracked("gone-a"), 10);
+        println!("closed program left the tracker after {took:?}");
+        assert!(!tracked("gone-a") && tracked("gone-b"), "only the closed one leaves");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        assert!(crate::agent_hooks::in_a_turn(crate::agent_hooks::Agent::Codex), "the other one still works");
+
+        b.kill().unwrap();
+        b.wait().unwrap();
+        poll_until(&|| !tracked("gone-b"), 10);
+        assert!(!tracked("gone-b"));
+        assert!(!crate::agent_hooks::in_a_turn(crate::agent_hooks::Agent::Codex));
+        assert!(crate::agent_hooks::closed_mid_turn(crate::agent_hooks::Agent::Codex, 0).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A real program with a real window (a copy of PowerShell called `codex.exe`) that goes on when its window is closed, as
+    /// the Claude app does. The small window never takes the keyboard.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "shows a small window for about 30 seconds"]
+    fn an_app_that_goes_on_without_its_window_leaves_the_bar() {
+        use std::process::{Command, Stdio};
+        use std::time::Instant;
+        let dir = std::env::temp_dir().join(format!("nexus-window-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let script = crate::agent_hooks::write_script(&dir, "agent-token", listener.local_addr().unwrap().port()).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                handle_conn(stream, "trigger-token", "agent-token", |_| {});
+            }
+        });
+        let exe = dir.join("codex.exe");
+        std::fs::copy(std::env::var("SystemRoot").unwrap() + r"\System32\WindowsPowerShell\v1.0\powershell.exe", &exe).unwrap();
+        std::fs::write(dir.join("window.json"), r#"{"session_id":"window","cwd":"C:\\work"}"#).unwrap();
+        std::fs::write(dir.join("send.bat"), format!("@echo off\r\ncmd /d /c \"\"{}\" codex start\" < \"%~dp0window.json\"\r\n", script.display())).unwrap();
+        std::fs::write(
+            dir.join("app.ps1"),
+            r#"
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace N -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int how);'
+$f = 1..2 | ForEach-Object { New-Object System.Windows.Forms.Form -Property @{ Text = "NEXUS test $_"; Width = 260; Height = 90; StartPosition = 'Manual'; Left = 40; Top = 40 + 100 * $_ } }
+$h = $f | ForEach-Object { $_.Handle }
+$last = ''
+while ($true) {
+    [System.Windows.Forms.Application]::DoEvents()
+    $c = Get-Content "$PSScriptRoot\do.txt" -ErrorAction SilentlyContinue
+    if ($c -and $c -ne $last) {
+        $last = $c
+        $w = ($c -split ' ')
+        if ($w[1] -eq 'send') { cmd /d /c "$PSScriptRoot\send.bat" | Out-Null } else { [void][N.U]::ShowWindow($h[[int]$w[2] - 1], [int]$w[1]) }
+    }
+    Start-Sleep -Milliseconds 50
+}
+"#,
+        )
+        .unwrap();
+        let mut app = Command::new(&exe)
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(dir.join("app.ps1"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut n = 0;
+        let mut order = |what: &str| {
+            n += 1;
+            std::fs::write(dir.join("do.txt"), format!("{n} {what}")).unwrap();
+        };
+        let on_bar = || crate::agent_monitor::bar_now().sessions.iter().any(|s| s.key == "codex:window");
+        let known = || crate::agent_monitor::snapshot_now().sessions.iter().any(|s| s.key == "codex:window");
+        // the monitor's loop does this once a second in the app
+        let poll_until = |what: &dyn Fn() -> bool, secs: u64| {
+            let from = Instant::now();
+            while !what() && from.elapsed() < Duration::from_secs(secs) {
+                crate::agent_gone::poll(crate::agent_hooks::now_ms());
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            from.elapsed()
+        };
+        let (hide, show, minimise) = ("0", "4", "7");
+        order(&format!("{show} 1"));
+        poll_until(&|| false, 3);
+        order("send");
+        poll_until(&on_bar, 8);
+        assert!(on_bar(), "it reported its start");
+        order(&format!("{minimise} 1"));
+        poll_until(&|| !on_bar(), 6);
+        assert!(on_bar(), "minimised is still open");
+        order(&format!("{show} 2"));
+        poll_until(&|| false, 1);
+        order(&format!("{hide} 1"));
+        poll_until(&|| !on_bar(), 5);
+        assert!(on_bar(), "its other window is still open");
+        order(&format!("{hide} 2"));
+        let took = poll_until(&|| !on_bar(), 10);
+        println!("closed window left the bar after {took:?}");
+        assert!(!on_bar() && took < Duration::from_secs(5), "{took:?}");
+        assert!(known() && crate::agent_hooks::in_a_turn(crate::agent_hooks::Agent::Codex), "its work goes on");
+        order("send");
+        poll_until(&on_bar, 4);
+        assert!(!on_bar(), "a message from the closed app does not bring the icon back");
+        order(&format!("{show} 1"));
+        let back = poll_until(&on_bar, 10);
+        println!("opened window is back after {back:?}");
+        assert!(on_bar() && back < Duration::from_secs(3), "{back:?}");
+        app.kill().unwrap();
+        app.wait().unwrap();
+        poll_until(&|| !known(), 10);
+        assert!(!known() && !on_bar());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

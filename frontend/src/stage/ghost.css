@@ -740,6 +740,13 @@
   }
 }
 
+/* A caption the owner closed goes up with the orb (stageLeave.ts, CAPTION_LEAVE_MS) instead of being removed at once. */
+.stage-leaving > * { animation: stage-leave 260ms ease-in both; }
+@keyframes stage-leave { to { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .stage-leaving > * { animation-duration: 1ms; }
+}
+
 /* Listening dots and the finished sentence (no typing animation for a final transcript). */
 .speech-pill-dots {
   display: inline-flex;

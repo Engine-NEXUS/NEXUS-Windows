@@ -164,13 +164,16 @@ fn clean_token(s: &str, max: usize) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':' | '/')).take(max).collect()
 }
 
+/// The session of an agent that does not name its sessions.
+pub(crate) const UNNAMED_SESSION: &str = "main";
+
 fn session_id_of(json: Option<&Value>) -> String {
     json.and_then(|v| {
         ["session_id", "sessionId", "conversation_id", "conversationId", "id"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_str()))
     })
     .map(|s| clean_token(s, 64))
     .filter(|s| !s.is_empty())
-    .unwrap_or_else(|| "main".to_string())
+    .unwrap_or_else(|| UNNAMED_SESSION.to_string())
 }
 
 fn cwd_of(json: Option<&Value>) -> Option<String> {
@@ -282,11 +285,13 @@ pub struct Monitor {
     sessions: Vec<Session>,
     approvals: Vec<Approval>,
     next_id: u64,
+    /// Sessions of an app whose window is closed (`agent_gone`): they work on, but not on the bar.
+    hidden: std::collections::BTreeSet<String>,
 }
 
 impl Monitor {
     pub const fn new() -> Self {
-        Self { sessions: Vec::new(), approvals: Vec::new(), next_id: 1 }
+        Self { sessions: Vec::new(), approvals: Vec::new(), next_id: 1, hidden: std::collections::BTreeSet::new() }
     }
 
     fn index(&self, key: &str) -> Option<usize> {
@@ -471,6 +476,18 @@ impl Monitor {
         }
     }
 
+    /// The program of this session is gone. A session that had already finished keeps its short "finished" display.
+    /// Returns the permission requests nobody waits for any more, and whether the agent still runs in another session.
+    pub fn close(&mut self, agent: Agent, session_id: &str, now: u64) -> (Vec<u64>, bool) {
+        let key = format!("{}:{}", agent.name(), session_id);
+        let mut waiting = Vec::new();
+        if self.index(&key).is_some_and(|i| self.sessions[i].state.running()) {
+            waiting = self.answered_elsewhere(&key, &Kind::End, None);
+            self.apply(&Ev { agent, session_id: session_id.to_string(), cwd: None, kind: Kind::End }, now);
+        }
+        (waiting, self.sessions.iter().any(|s| s.agent == agent.name() && s.key != key && s.state.running()))
+    }
+
     /// A session that has just stopped stays on the bar for `linger_ms`, drawn as finished (or failed).
     pub fn show_finish(&mut self, key: &str, linger_ms: u64, failed: bool) {
         if let Some(i) = self.index(key) {
@@ -493,6 +510,14 @@ impl Monitor {
 
     pub fn running(&self) -> usize {
         self.sessions.iter().filter(|s| s.state.running()).count()
+    }
+
+    /// `snapshot` without the agents whose window is closed. One that waits for an answer stays: nobody could give it.
+    pub fn on_the_bar(&self, now: u64) -> Snapshot {
+        let mut snap = self.snapshot(now);
+        snap.sessions.retain(|s| !self.hidden.contains(&s.key) || self.approvals.iter().any(|a| a.session_key == s.key));
+        snap.running = snap.sessions.iter().filter(|s| s.state.running()).count();
+        snap
     }
 
     #[cfg(test)]
@@ -824,6 +849,33 @@ pub fn ingest(query: &str, body: &str) {
     }
 }
 
+/// `Monitor::close` for the live monitor. Returns whether the agent still runs in another session.
+pub(crate) fn drop_closed(agent: Agent, session_id: &str, now: u64) -> bool {
+    let (waiting, others) = lock_monitor().close(agent, session_id, now);
+    for id in waiting {
+        release_waiter(id);
+    }
+    DIRTY.store(true, Ordering::Relaxed);
+    wake().notify_one();
+    others
+}
+
+/// Which sessions belong to an app that is closed (keys, `agent:session`).
+#[cfg(windows)]
+pub(crate) fn set_hidden(hidden: std::collections::BTreeSet<String>) {
+    let mut m = lock_monitor();
+    if m.hidden != hidden {
+        m.hidden = hidden;
+        drop(m);
+        mark_dirty();
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn any_running() -> bool {
+    lock_monitor().running() > 0
+}
+
 /// How long the loop sleeps (ms): fast while the island is up (the hover test) or a change waits out its guard time,
 /// the normal pace while something is running, and slow when idle. Hook and window events wake it sooner than any of these.
 pub(crate) fn tick_ms(island_visible: bool, change_waiting: bool, busy: bool) -> u64 {
@@ -895,11 +947,20 @@ fn pending_approvals() -> Vec<(u64, String)> {
     lock_monitor().approvals.iter().map(|a| (a.id, a.session_key.clone())).collect()
 }
 
+/// Everything that works, also behind a closed window: for questions, and for an order that must reach every agent.
 pub fn snapshot_now() -> Snapshot {
     let now = crate::agent_hooks::now_ms();
     let mut m = lock_monitor();
     m.prune(now);
     m.snapshot(now)
+}
+
+/// What the bar shows and the screen is held on for.
+pub fn bar_now() -> Snapshot {
+    let now = crate::agent_hooks::now_ms();
+    let mut m = lock_monitor();
+    m.prune(now);
+    m.on_the_bar(now)
 }
 
 /// The answer to "is Claude still running?", from the agent's own reports. Pure.
@@ -928,6 +989,30 @@ pub(crate) fn spoken_state(agent: Agent, snap: &Snapshot, connected: bool, last_
         (_, Some(t)) => format!("{label} isn't working right now, sir. It last stopped {}.", crate::agent_hooks::ago(snap.at_ms, t)),
         (true, None) => format!("{label} hasn't reported any work since I started, sir."),
         (false, None) => format!("{label} isn't connected to me, sir, so I can't see what it is doing. Say hook up {}.", agent.name()),
+    }
+}
+
+/// The answer to "which agents are running?", from the agents' own reports. Pure.
+pub(crate) fn spoken_all(snap: &Snapshot) -> String {
+    let mut waiting: Vec<&str> = Vec::new();
+    let mut working: Vec<&str> = Vec::new();
+    for s in snap.sessions.iter().filter(|s| s.state.running()) {
+        let label = Agent::from_name(&s.agent).map_or(s.agent.as_str(), |a| a.label());
+        let list = if s.state == State::Waiting { &mut waiting } else { &mut working };
+        if !list.contains(&label) {
+            list.push(label);
+        }
+    }
+    let and = |names: &[&str]| match names {
+        [head @ .., last] if !head.is_empty() => format!("{} and {last}", head.join(", ")),
+        _ => names.join(""),
+    };
+    let is = |names: &[&str]| if names.len() == 1 { "is" } else { "are" };
+    match (working.is_empty(), waiting.is_empty()) {
+        (true, true) => "No agent is working right now, sir.".into(),
+        (false, true) => format!("{} {} working, sir.", and(&working), is(&working)),
+        (true, false) => format!("{} {} waiting for your answer, sir.", and(&waiting), is(&waiting)),
+        (false, false) => format!("{} {} working, sir, and {} {} waiting for your answer.", and(&working), is(&working), and(&waiting), is(&waiting)),
     }
 }
 
@@ -1163,7 +1248,9 @@ pub fn start(app: tauri::AppHandle) {
         let _ = ON_FINISH.set(Box::new(move |agent, key, stop_ms, watched, failed| crate::agent_attention::finish_now(handle.clone(), agent, key, stop_ms, watched, failed)));
     }
     crate::agent_watching::start_window_events();
+    crate::agent_gone::start(&app);
     tauri::async_runtime::spawn(async move {
+        let mut gone_at = 0u64;
         let mut power = Power::default();
         let mut lease: Option<crate::keep_awake::KeepAwakeLease> = None;
         let mut island = crate::agent_island::Island::default();
@@ -1201,6 +1288,10 @@ pub fn start(app: tauri::AppHandle) {
                 tokio::time::sleep(Duration::from_millis(12)).await;
             }
             let now = crate::agent_hooks::now_ms();
+            if now.saturating_sub(gone_at) >= 1_000 {
+                gone_at = now;
+                crate::agent_gone::poll(now);
+            }
             if now.saturating_sub(settings_at) > 2_000 {
                 if let Some(dir) = DIR.get() {
                     cfg = read_settings(dir);
@@ -1218,7 +1309,7 @@ pub fn start(app: tauri::AppHandle) {
             let snap = if preview {
                 demo_snapshot(now)
             } else if cfg.enabled {
-                Snapshot { power: crate::power_timer::card(cfg.watch_power), ..snapshot_now() }
+                Snapshot { power: crate::power_timer::card(cfg.watch_power), ..bar_now() }
             } else {
                 Snapshot { running: 0, at_ms: now, sessions: vec![], approvals: vec![], power: None }
             };
@@ -1331,6 +1422,25 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_behind_a_closed_window_leaves_the_bar_and_still_counts_as_working() {
+        let mut m = Monitor::new();
+        m.apply(&ev(Agent::Claude, "s1", Kind::Prompt), T);
+        m.apply(&ev(Agent::Codex, "c1", Kind::Prompt), T);
+        m.hidden = ["claude:s1".to_string()].into();
+        let bar = m.on_the_bar(T + 1);
+        assert_eq!((bar.running, bar.sessions.len()), (1, 1));
+        assert_eq!(bar.sessions[0].key, "codex:c1");
+        assert!(spoken_state(Agent::Claude, &m.snapshot(T + 1), true, None).contains("still working"), "the truth when asked");
+        // it needs an answer: that has to be seen
+        let id = m.add_approval(Agent::Claude, "s1", None, "Bash".into(), "ls".into(), None, T + 2, Duration::from_secs(60)).unwrap();
+        assert_eq!(m.on_the_bar(T + 3).sessions.len(), 2);
+        m.remove_approval(id, T + 4);
+        assert_eq!(m.on_the_bar(T + 5).sessions.len(), 1);
+        m.hidden.clear();
+        assert_eq!(m.on_the_bar(T + 6).sessions.len(), 2, "opened again");
+    }
+
+    #[test]
     fn whether_an_agent_works_is_answered_from_its_own_reports() {
         let mut m = Monitor::new();
         let say = |m: &Monitor, at: u64, connected, stop| spoken_state(Agent::Claude, &m.snapshot(at), connected, stop);
@@ -1344,6 +1454,23 @@ mod tests {
         assert_eq!(say(&m, T + 5 * 60_000, true, None), "Claude Code is still working in zync, sir, for 5 minutes now.");
         m.apply(&ev(Agent::Claude, "s1", Kind::Stop), T + 5 * 60_000);
         assert_eq!(say(&m, T + 6 * 60_000, true, Some(T + 5 * 60_000)), "Claude Code isn't working right now, sir. It last stopped 1 minute ago.");
+    }
+
+    #[test]
+    fn what_all_agents_do_is_their_live_state() {
+        let mut m = Monitor::new();
+        assert_eq!(spoken_all(&m.snapshot(T)), "No agent is working right now, sir.");
+        m.apply(&ev(Agent::Claude, "s1", Kind::Prompt), T);
+        assert_eq!(spoken_all(&m.snapshot(T + 1)), "Claude Code is working, sir.");
+        // two sessions of one agent are one name
+        m.apply(&ev(Agent::Claude, "s2", Kind::Prompt), T + 1);
+        m.apply(&ev(Agent::Codex, "c1", Kind::Prompt), T + 2);
+        let both = spoken_all(&m.snapshot(T + 3));
+        assert!(both.ends_with(" are working, sir.") && both.matches("Claude Code").count() == 1 && both.contains("Codex"), "{both}");
+        for (agent, sid) in [(Agent::Claude, "s1"), (Agent::Claude, "s2"), (Agent::Codex, "c1")] {
+            m.apply(&ev(agent, sid, Kind::Stop), T + 4);
+        }
+        assert_eq!(spoken_all(&m.snapshot(T + 5)), "No agent is working right now, sir.", "finished agents are not counted");
     }
 
     #[test]
@@ -1397,6 +1524,23 @@ mod tests {
         assert_eq!(m.running(), 1);
         m.prune(T + STALE_MS);
         assert_eq!(m.running(), 0);
+    }
+
+    #[test]
+    fn a_closed_program_leaves_the_island_and_its_card_goes_with_it() {
+        let mut m = Monitor::new();
+        m.apply(&ev(Agent::Claude, "a", Kind::Prompt), T);
+        m.apply(&ev(Agent::Claude, "b", Kind::Prompt), T);
+        let id = m.add_approval(Agent::Claude, "a", None, "Bash".into(), "x".into(), None, T, APPROVAL_WAIT).unwrap();
+        assert_eq!(m.close(Agent::Claude, "a", T + 1), (vec![id], true), "the other window is still working");
+        assert_eq!((m.running(), m.approvals_len()), (1, 0));
+        assert_eq!(m.close(Agent::Claude, "b", T + 2), (vec![], false));
+        assert!(m.snapshot(T + 2).sessions.is_empty());
+        // one that finished first keeps its "finished" display
+        m.apply(&ev(Agent::Claude, "c", Kind::Prompt), T + 3);
+        m.apply(&ev(Agent::Claude, "c", Kind::Stop), T + 4);
+        assert_eq!(m.close(Agent::Claude, "c", T + 5), (vec![], false));
+        assert_eq!(m.snapshot(T + 5).sessions.len(), 1);
     }
 
     #[test]

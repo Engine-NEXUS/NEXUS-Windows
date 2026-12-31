@@ -1,5 +1,8 @@
 # NEXUS Documentation Index
 
+- **Start here when you take over (2026-12-30):** [handover](history/handover-2026-12-30.md) — clicking (307) and larger tasks (308) checked and retested, what is wrong, what to do next; [test results](testing/test-results-2026-12-30.md); [stars against the rivals](research/nexus-and-its-rivals-2026-12-30.md); [plan 311: agent tracker, setup, routine, mail accounts, Benson](features/311-benson-setup-routine-and-agents-plan.md); [plan 313: speech and clicking to 4.5 stars](features/313-speech-and-clicking-to-4-5-plan.md).
+- **Before that (2026-12-29):** [handover](history/handover-2026-12-29.md) — where NEXUS stands, what was done and tested by date, the rating, and what to do next.
+
 - **Tasks in the background (2026-12-25):** [research](research/background-tasks-2026-12-25/README.md), [plan 267](features/267-background-tasks-plan.md), [laptop check](changes/281-background-check.md) — the check is built; the rest is a plan.
 - **Understanding and actions (2026-12-23):** [research, one file per subject](research/understanding-and-actions-2026-12-23/README.md), [plan 266](features/266-understanding-and-actions-plan.md), [acceptance tests](testing/understanding-and-actions-acceptance.md) — speech to text, command wordings, shutdown after an agent, tasks for agents, PR panel, native notifications. Phases 1 to 5, 6.1 to 6.4 and 7 are built. Since then: [shut down at a set time](changes/280-shut-down-at-a-set-time.md).
 
