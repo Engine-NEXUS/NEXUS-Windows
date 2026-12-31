@@ -1470,6 +1470,10 @@ fn looks_like_github_phrase(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
+    // a program with "GitHub" in its name, not a page of GitHub
+    if matches!(s.trim_start_matches("the ").trim_start_matches("my ").trim_end_matches(" app"), "github desktop" | "git hub desktop") {
+        return false;
+    }
     let has_github = s.contains("github") || s.contains("git hub");
     let has_feed = s.contains("feed") || s.contains("dashboard") || s.contains("overview") || s.contains("interface");
     if has_github || (has_feed && (s.contains("code") || s.contains("dev") || s.contains("git") || s.contains("my") || s.contains("developer"))) {
@@ -4124,7 +4128,7 @@ fn parse_whatsapp_people_command(text: &str) -> Option<ParseResult> {
         }
         for from in [
             "the message from ", "the messages from ", "the whatsapp message from ", "the whatsapp messages from ",
-            "that message from ", "message from ", "messages from ",
+            "that message from ", "message from ", "messages from ", "my message from ", "my messages from ",
         ] {
             if let Some(n) = rest.strip_prefix(from) {
                 return read(n);
@@ -9787,6 +9791,8 @@ mod tests {
         assert!(looks_like_github_phrase("open prs"));
         assert!(looks_like_github_phrase("my prs"));
         // Not github phrases
+        assert!(!looks_like_github_phrase("github desktop"));
+        assert!(looks_like_github_phrase("github desktop issues"));
         assert!(!looks_like_github_phrase("chrome"));
         assert!(!looks_like_github_phrase("notepad"));
         assert!(!looks_like_github_phrase("whatsapp"));

@@ -2,6 +2,9 @@
 # Sentences here were written before the grammar was looked at; add one whenever a real sentence fails.
 
 ## open_app
+open github desktop
+launch the github desktop app
+switch to github desktop
 open chrome
 launch chrome
 start chrome
@@ -570,6 +573,8 @@ tell mom i will be late
 write to mom on whatsapp that i will be late
 
 ## whatsapp_read
+read my messages from the family group
+read my message from asha
 read my whatsapp messages from dad
 read my whatsapp messages
 any new whatsapp messages
@@ -764,6 +769,9 @@ open preferences
 take me to the settings
 
 ## system_desktop_key|browser_new_tab|browser_close_tab|system_minimize_window|system_maximize_window|window
+page down
+page up
+go one page down
 take a screenshot
 capture my screen
 screenshot this

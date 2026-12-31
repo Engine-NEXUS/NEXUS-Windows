@@ -208,7 +208,8 @@ mod tests {
         let t = std::time::Instant::now();
         assert!(!listening(&format!("http://localhost:{port}")));
         assert!(t.elapsed().as_millis() < 1500, "{:?}", t.elapsed());
-        assert!(!listening("http://[::1]"), "no port means 80");
+        // no port means 80; some computers have a web server there
+        assert_eq!(listening("http://[::1]"), listening("http://[::1]:80"));
     }
 
     #[test]

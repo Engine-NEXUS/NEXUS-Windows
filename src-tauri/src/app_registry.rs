@@ -495,7 +495,7 @@ fn lookup_in(
             && only_generic_suffix(&q[name.len()..]);
         if query_is_prefix || key_plus_filler {
             let score = score_match(q, name, entry);
-            if best.is_none() || score > best.as_ref().unwrap().2 {
+            if leads(score, name, &best) {
                 best = Some((entry, name.clone(), score));
             }
         }
@@ -514,7 +514,7 @@ fn lookup_in(
         }
         if (qlen >= 3 && name.contains(q)) || q.contains(name.as_str()) {
             let score = score_match(q, name, entry);
-            if best.is_none() || score > best.as_ref().unwrap().2 {
+            if leads(score, name, &best) {
                 best = Some((entry, name.clone(), score));
             }
         }
@@ -529,13 +529,33 @@ fn lookup_in(
             let dist = levenshtein(q, name);
             if dist <= 2 && dist < qlen / 2 {
                 let score = score_match(q, name, entry);
-                if best.is_none() || score > best.as_ref().unwrap().2 {
+                if leads(score, name, &best) {
                     best = Some((entry, name.clone(), score));
                 }
             }
         }
     }
     best.map(|(e, k, _)| (e.clone(), k, MatchKind::Fuzzy))
+}
+
+/// The order of a HashMap differs after every start, so of two equal scores the first name in the alphabet wins.
+fn leads(score: usize, name: &str, best: &Option<(&AppEntry, String, usize)>) -> bool {
+    best.as_ref().is_none_or(|(_, held, top)| score > *top || score == *top && name < held.as_str())
+}
+
+/// Two different apps whose names hold the spoken word equally well ("desktop": Docker Desktop, GitHub Desktop): a question
+/// with two answers. Only for a word that is part of a name, never for an app named outright.
+fn tied_pair_in(cache: &HashMap<String, AppEntry>, q: &str) -> Option<[AppEntry; 2]> {
+    let mut held: Vec<(usize, &str, &AppEntry)> = cache
+        .iter()
+        .filter(|(name, _)| q.chars().count() >= 3 && name.contains(q))
+        .map(|(name, entry)| (score_match(q, name, entry), name.as_str(), entry))
+        .collect();
+    held.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let (top, _, first) = *held.first()?;
+    let (_, _, second) = *held.iter().find(|(score, _, e)| *score == top && e.display_name != first.display_name)?;
+    let bad = |e: &AppEntry| is_installer_name(&e.display_name) || launch_looks_like_installer(e);
+    (!bad(first) && !bad(second)).then(|| [first.clone(), second.clone()])
 }
 
 /// Stopwords ignored when measuring query coverage (a leading "the"
@@ -680,6 +700,9 @@ pub fn assess_open_target(query: &str) -> OpenAssessment {
     // names. Live, "windsor" matched "Where Winds Meet" by text while it sounded like Windsurf and Winword: ask those two.
     if !confident && matches!(kind, MatchKind::Contains | MatchKind::Fuzzy) {
         if let Some(entries) = lookup_phonetic_pair(query) {
+            return OpenAssessment::Pick { entries };
+        }
+        if let Some(entries) = tied_pair_in(&REGISTRY.cache.read(), &query.to_lowercase()) {
             return OpenAssessment::Pick { entries };
         }
     }
@@ -2842,6 +2865,23 @@ mod tests {
         // A clear single answer is the single "did you mean" path, never a pair.
         assert!(phonetic_pair_in(&c, "calendar").is_none());
         assert!(phonetic_pair_in(&c, "elephant parade tomorrow").is_none());
+    }
+
+    #[test]
+    fn one_word_of_two_names_is_the_same_question_after_every_start() {
+        for _ in 0..20 {
+            // a new HashMap has a new order
+            let c = pair_cache(&[
+                ("GitHub Desktop", &["github desktop"], r"C:\x\github.exe"),
+                ("Docker Desktop", &["docker desktop"], r"C:\x\docker.exe"),
+                ("Calendar", &["calendar"], r"C:\x\cal.exe"),
+            ]);
+            assert_eq!(lookup_in(&c, "desktop").expect("a guess").1, "docker desktop");
+            let [a, b] = tied_pair_in(&c, "desktop").expect("both hold the word");
+            assert_eq!((a.display_name.as_str(), b.display_name.as_str()), ("Docker Desktop", "GitHub Desktop"));
+            assert!(tied_pair_in(&c, "calen").is_none(), "one app is no pair");
+            assert!(tied_pair_in(&c, "github desktop").is_none(), "named outright");
+        }
     }
 
     #[test]

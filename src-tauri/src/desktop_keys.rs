@@ -207,6 +207,8 @@ pub(crate) fn parse_shortcut(text: &str) -> Option<(Action, Option<u32>)> {
         "refresh the page" | "reload the page" | "refresh this page" => "refresh page",
         "go to the next tab" => "next tab",
         "go to the previous tab" => "previous tab",
+        "page down" | "one page down" | "go one page down" => "scroll down",
+        "page up" | "one page up" | "go one page up" => "scroll up",
         other => other,
     };
     crate::ghost_center::shortcut_phrase(t)
@@ -218,6 +220,7 @@ const SWITCHABLE: &[&str] = &[
     "vs code", "visual studio code", "cursor", "word", "excel", "powerpoint", "outlook", "teams", "slack", "discord",
     "spotify", "whatsapp", "telegram", "terminal", "file explorer", "explorer", "calculator", "paint", "settings",
     "task manager", "zoom", "notion", "obsidian", "figma", "photoshop", "vlc", "steam",
+    "github desktop", "docker desktop",
 ];
 
 /// Is this one of the apps people name when they say "switch to X"?
@@ -640,6 +643,8 @@ mod tests {
             ("show desktop", "show_desktop"),
             ("open a new window", "new_window"),
             ("nexus scroll down", "scroll_down"),
+            ("page down", "scroll_down"),
+            ("page up please", "scroll_up"),
             // Older meanings keep their owner.
             ("undo that", "file_undo"),
             ("new tab", "browser_new_tab"),

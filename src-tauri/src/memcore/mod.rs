@@ -1167,9 +1167,15 @@ pub(super) mod recall_baseline {
         for (q, key) in &questions {
             let off = context_pack_with(&d, q, 2600, false).unwrap_or_default();
             without += present(&off, key) as usize;
-            let t = Instant::now();
-            let on = context_pack_with(&d, q, 2600, true).unwrap_or_default();
-            micros.push(t.elapsed().as_micros());
+            // the fastest of three: a busy machine makes one of them slow, slow code makes all three slow
+            let mut best = u128::MAX;
+            let mut on = String::new();
+            for _ in 0..3 {
+                let t = Instant::now();
+                on = context_pack_with(&d, q, 2600, true).unwrap_or_default();
+                best = best.min(t.elapsed().as_micros());
+            }
+            micros.push(best);
             with += present(&on, key) as usize;
             max_chars = max_chars.max(on.chars().count());
         }
