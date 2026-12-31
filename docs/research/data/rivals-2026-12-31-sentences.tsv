@@ -6,7 +6,7 @@ apps	bring up the settings	right	passed on	right
 apps	I need the calendar open	passed on	passed on	passed on
 apps	open the file explorer	right	right	right
 apps	start chrome	right	passed on	right
-apps	open spotify and then open discord	wrong	passed on	passed on
+apps	open spotify and then open discord	right	passed on	passed on
 apps	pull up my email	right	passed on	passed on
 apps	open the camera	right	right	right
 windows	minimise everything	right	passed on	right
@@ -33,7 +33,7 @@ keys	scroll down a bit	right	right	right
 keys	keep going down	passed on	passed on	passed on
 keys	scroll all the way to the top	passed on	passed on	passed on
 keys	page down	right	right	right
-keys	press control s	right	right	passed on
+keys	press control s	wrong	right	passed on
 keys	hit escape	passed on	passed on	passed on
 keys	press alt tab	wrong	right	passed on
 keys	select everything	right	passed on	passed on

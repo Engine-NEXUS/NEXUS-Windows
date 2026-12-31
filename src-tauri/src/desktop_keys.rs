@@ -12,6 +12,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use once_cell::sync::Lazy;
+use regex::Regex;
+
 use crate::shortcuts::keys::parse_chord;
 use crate::shortcuts::map::{Action, SEED};
 use crate::shortcuts::router::{self, Abort, Env, Foreground, Outcome, Verified};
@@ -128,11 +131,13 @@ static COMMANDS: &[Command] = &[
     // ── Text and pages (ported from Opensky, `app/shortcuts.js`; phrases added by NEXUS) ──
     cmd("page_top", Act::Text("Ctrl+Home"), &[
         "scroll to the top", "scroll to top", "go to the top", "go to the top of the page",
-        "scroll to the top of the page", "scroll all the way up",
+        "scroll to the top of the page", "scroll all the way up", "scroll all the way to the top", "go all the way up",
+        "go all the way to the top", "scroll back to the top", "go back to the top",
     ]),
     cmd("page_bottom", Act::Text("Ctrl+End"), &[
         "scroll to the bottom", "scroll to bottom", "go to the bottom", "go to the bottom of the page",
-        "scroll to the bottom of the page", "scroll all the way down",
+        "scroll to the bottom of the page", "scroll all the way down", "scroll all the way to the bottom", "go all the way down",
+        "go all the way to the bottom",
     ]),
     cmd("line_start", Act::Text("Home"), &["start of line", "start of the line", "go to the start of the line"]),
     cmd("line_end", Act::Text("End"), &["end of line", "end of the line", "go to the end of the line"]),
@@ -181,7 +186,75 @@ pub(crate) fn clean(text: &str) -> String {
 /// The command a whole sentence asks for, or nothing.
 pub(crate) fn parse(text: &str) -> Option<&'static str> {
     let t = clean(text);
-    COMMANDS.iter().find(|c| c.phrases.contains(&t.as_str())).map(|c| c.id)
+    COMMANDS.iter().find(|c| c.phrases.contains(&t.as_str())).map(|c| c.id).or_else(|| formatted(&t))
+}
+
+/// "Make the text bold", "put this in italics", "underline the selected words". Only what is selected: "make the title
+/// bold" would first have to find the title.
+fn formatted(t: &str) -> Option<&'static str> {
+    static MAKE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(&format!("^(?:(?:make|turn|set|put|change|format) {WHAT} (?:in |into |to |as )?(bold|italics?|underlined?)|(bold|italicize|underline) {WHAT})$")).expect("formatted")
+    });
+    let c = MAKE.captures(t)?;
+    let how = c.get(1).or_else(|| c.get(2))?.as_str();
+    Some(if how.starts_with("bold") { "bold" } else if how.starts_with("italic") { "italic" } else { "underline" })
+}
+const WHAT: &str = "(?:(?:the |this |that |these |those |my )?(?:selected |highlighted )?(?:text|words?|selection|sentence)|this|that|it)";
+
+/// "Open a fresh tab", "give me another tab": a new tab in other words.
+pub(crate) fn is_new_tab(text: &str) -> bool {
+    static TAB: Lazy<Regex> = Lazy::new(|| {
+        Regex::new("^(?:open|start|create|make|add|get|give me|get me|open me|open up)(?: up)? (?:(?:a|an|one) )?(?:(?:new|fresh|blank|empty|clean|extra|another|second|brand new|one more|additional|separate) )+(?:browser |chrome |edge )?tab$").expect("new tab")
+    });
+    TAB.is_match(&clean(text))
+}
+
+/// The id of "find a word on this page" is this and the word.
+const FIND: &str = "find:";
+
+/// "Find the word invoice on this page": the words to look for in the page, or "" for "find on this page".
+pub(crate) fn parse_find(text: &str) -> Option<String> {
+    static PAGE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(concat!(
+            "^(?:find|search for|search|look for|locate)(?: (?:the |a |any )?(?:word|words|text|phrase|term))?(?: (.+?))?",
+            " (?:on|in|within|inside) (?:this|the|the current) (?:web ?)?(?:page|document|doc|article|website|site|pdf|text)$",
+        ))
+        .expect("find")
+    });
+    let mut t = clean(text);
+    if let Some((_, words)) = t.strip_prefix("search ").and_then(|r| r.split_once(" for ")).filter(|(place, _)| matches!(*place, "this page" | "the page" | "this document" | "the document" | "this pdf" | "this article")) {
+        t = format!("find {words} on this page");
+    }
+    let c = PAGE.captures(&t)?;
+    let words = c.get(1).map_or("", |m| m.as_str()).trim();
+    let words = if matches!(words, "something" | "a word" | "some text" | "text" | "for" | "it" | "this" | "that") { "" } else { words };
+    let last = words.rsplit(' ').next().unwrap_or("");
+    // "find the save button on this page" is a thing to point at, "find the mistakes in this text" is work for a reader
+    let other = ["button", "link", "icon", "box", "field", "menu", "tab", "checkbox", "image", "picture", "video", "file", "mistake", "mistakes", "error", "errors", "typo", "typos", "bug", "bugs", "problem", "problems"];
+    if other.contains(&last) || words.split(' ').count() > 8 {
+        return None;
+    }
+    Some(words.strip_prefix("the word ").unwrap_or(words).to_string())
+}
+
+/// The slots of a key said by name, a word to find on the page, or one of the commands above.
+pub(crate) fn slots(text: &str) -> Option<serde_json::Value> {
+    if let Some((chord, times)) = crate::spoken_keys::parse(text) {
+        // the two that are more than a key: one checks what came to the front, the other lets the app ask to save
+        return Some(match chord.as_str() {
+            "Alt+Tab" if times == 1 => serde_json::json!({ "id": "switch_window" }),
+            "Alt+F4" => serde_json::json!({ "id": "close_window" }),
+            _ => serde_json::json!({ "id": format!("{}{chord}", crate::spoken_keys::PREFIX), "arg": times }),
+        });
+    }
+    if let Some(words) = parse_find(text) {
+        return Some(serde_json::json!({ "id": if words.is_empty() { "find_in_page".to_string() } else { format!("{FIND}{words}") } }));
+    }
+    // "go to the address bar" was an app of that name
+    if let Some((Action::AddressBar, _)) = parse_shortcut(text) {
+        return Some(serde_json::json!({ "id": Action::AddressBar.id() }));
+    }
+    parse(text).map(|id| serde_json::json!({ "id": id }))
 }
 
 /// "minimise this", "minimize the current window please": the existing minimise and maximise labels.
@@ -203,7 +276,11 @@ pub(crate) fn parse_shortcut(text: &str) -> Option<(Action, Option<u32>)> {
         return None;
     }
     let t = match t.as_str() {
-        "reopen the closed tab" | "reopen the last tab" => "reopen tab",
+        "reopen the closed tab" | "reopen the last tab" | "bring back the tab i just closed" | "bring back the last tab" | "bring back the closed tab"
+        | "bring back that tab" | "bring that tab back" | "restore the last tab" | "restore the tab" | "restore the closed tab" | "reopen the tab i just closed"
+        | "reopen the tab i closed" | "bring back the tab i closed" | "bring back the last tab i closed" | "open the tab i just closed again" | "undo close tab" => "reopen tab",
+        "jump to the address bar" | "go to the address bar" | "jump to address bar" | "go to address bar" | "focus the address bar"
+        | "put the cursor in the address bar" => "address bar",
         "refresh the page" | "reload the page" | "refresh this page" => "refresh page",
         "go to the next tab" => "next tab",
         "go to the previous tab" => "previous tab",
@@ -347,6 +424,12 @@ pub(crate) fn run(id: &str, arg: Option<u32>, cancel: &AtomicBool) -> String {
 
 pub(crate) fn run_with(id: &str, arg: Option<u32>, cancel: &AtomicBool, secure_field: &dyn Fn() -> bool) -> String {
     let env = &crate::shortcuts::exec::WinEnv;
+    if let Some(chord) = id.strip_prefix(crate::spoken_keys::PREFIX) {
+        return press_spoken(env, chord, arg.unwrap_or(1), &crate::spoken_keys::focus, secure_field, cancel).unwrap_or_else(|e| e);
+    }
+    if let Some(words) = id.strip_prefix(FIND) {
+        return find_on_page(env, words, secure_field, cancel);
+    }
     let Some(command) = COMMANDS.iter().find(|c| c.id == id) else {
         return match Action::from_id(id) {
             Some(action) => run_shortcut(action, arg, cancel, secure_field),
@@ -367,6 +450,46 @@ pub(crate) fn run_with(id: &str, arg: Option<u32>, cancel: &AtomicBool, secure_f
     let line = reply.unwrap_or_else(|e| e);
     tracing::info!("[DESKTOP-KEY] id={id} ok={ok}");
     line
+}
+
+/// "Press control s", "press tab three times": the key itself, unless it would do more here than the words say.
+fn press_spoken(env: &dyn Env, chord: &str, times: u32, focus: &dyn Fn() -> crate::spoken_keys::Focus, secure_field: &dyn Fn() -> bool, cancel: &AtomicBool) -> Result<String, String> {
+    let parsed = parse_chord(chord).map_err(|e| format!("I couldn't press that, sir: {e}."))?;
+    let edits = !crate::spoken_keys::only_moves(&parsed);
+    let mut window = None;
+    for done in 0..times.max(1) {
+        let front = env.foreground().ok_or("There's no window in front, sir.")?;
+        if *window.get_or_insert(front.hwnd) != front.hwnd {
+            return Err(format!("Another window came to the front, sir, so I stopped after {done}."));
+        }
+        // again before every press: the first Tab may have moved to the button that pays
+        if let Some(why) = crate::spoken_keys::refusal(&parsed, &front.exe, &front.title, &focus()) {
+            return Err(why);
+        }
+        press(env, chord, edits, secure_field, cancel)?;
+        if times > 1 {
+            env.sleep_ms(40);
+        }
+    }
+    tracing::info!("[DESKTOP-KEY] {chord} x{times}");
+    Ok(if times > 1 { format!("I pressed {chord} {times} times, sir.") } else { format!("I pressed {chord}, sir.") })
+}
+
+/// Opens the app's own find box and writes the words in it. An app without one would get the words in its text, so they
+/// are written only when the keyboard went to another field.
+fn find_on_page(env: &dyn Env, words: &str, secure_field: &dyn Fn() -> bool, cancel: &AtomicBool) -> String {
+    let before = crate::spoken_keys::focused_id();
+    let window = env.foreground().map(|f| f.hwnd);
+    let opened = run_shortcut(Action::FindInPage, None, cancel, secure_field);
+    let there = wait_for(env, 1_500, &|| crate::spoken_keys::focused_id().is_some_and(|now| Some(&now) != before.as_ref()));
+    if !there || env.foreground().map(|f| f.hwnd) != window || cancel.load(Ordering::Relaxed) {
+        return format!("{opened} I don't see a new box to write in, so I typed nothing.");
+    }
+    match crate::spoken_keys::write_here(words) {
+        Ok(true) => format!("I'm looking for {words} on this page, sir."),
+        Ok(false) => format!("I wrote {words} in the find box, sir, but I couldn't confirm it."),
+        Err(()) => format!("{opened} I couldn't write in the find box."),
+    }
 }
 
 /// Classic Windows text boxes ignore Ctrl+Backspace or type a stray character for it, so there the word is selected and
@@ -575,6 +698,64 @@ mod tests {
         ] {
             assert_eq!(parse(said), Some(id), "{said}");
         }
+    }
+
+    #[test]
+    fn the_same_commands_in_other_words() {
+        for (said, id) in [
+            ("make the text bold", "bold"), ("Make this word italic.", "italic"), ("put the selected text in italics", "italic"), ("underline the sentence", "underline"),
+            ("bold the text", "bold"), ("scroll all the way to the top", "page_top"),
+        ] {
+            assert_eq!(parse(said), Some(id), "{said}");
+        }
+        for said in ["make the title bold", "that was a bold move", "make the call", "make text messages bold and clear"] {
+            assert_eq!(parse(said), None, "{said}");
+        }
+        for said in ["open a fresh tab", "Open another tab please", "give me a blank tab", "open one more tab"] {
+            assert!(is_new_tab(said), "{said}");
+        }
+        for said in ["open the second tab", "open tab two", "open a bar tab", "put it on another tab"] {
+            assert!(!is_new_tab(said), "{said}");
+        }
+        assert_eq!(parse_shortcut("bring back the tab I just closed"), Some((Action::ReopenTab, None)));
+        assert_eq!(parse_shortcut("jump to the address bar"), Some((Action::AddressBar, None)));
+    }
+
+    #[test]
+    fn a_word_on_the_page_is_not_a_web_search() {
+        for (said, words) in [
+            ("find the word invoice on this page", "invoice"), ("Find on this page", ""), ("search for total amount in this document", "total amount"),
+            ("look for refund on the page", "refund"), ("search this page for refunds", "refunds"), ("find something on this page", ""),
+        ] {
+            assert_eq!(parse_find(said).as_deref(), Some(words), "{said}");
+        }
+        for said in ["find the save button on this page", "find the mistakes in this text", "find a flat in this city", "find my invoice", "find cheap flights", "search the web for pages"] {
+            assert_eq!(parse_find(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_spoken_key_is_pressed_as_often_as_said_and_looks_first() {
+        use crate::spoken_keys::Focus;
+        let plain = || Focus { text: true, button: None };
+        let same = |exe: &str| fake(win(exe, 1), win(exe, 1));
+        let e = same("notepad.exe");
+        assert_eq!(press_spoken(&e, "Tab", 3, &plain, &|| false, &go()), Ok("I pressed Tab 3 times, sir.".into()));
+        assert_eq!(*e.sent.borrow(), ["Tab", "Tab", "Tab"]);
+        // the first Tab lands on the button that pays: Enter is not pressed there, and a new window ends it
+        let e = same("chrome.exe");
+        assert!(press_spoken(&e, "Enter", 1, &|| Focus { text: false, button: Some("Pay now".into()) }, &|| false, &go()).is_err());
+        assert!(e.sent.borrow().is_empty());
+        let e = fake(win("notepad.exe", 1), win("outlook.exe", 2));
+        assert!(press_spoken(&e, "Down", 3, &plain, &|| false, &go()).is_err());
+        assert_eq!(*e.sent.borrow(), ["Down"]);
+        // a password field gets no letter, a terminal no Enter; a key that only moves may go to both
+        let e = same("chrome.exe");
+        assert!(press_spoken(&e, "Backspace", 1, &plain, &|| true, &go()).is_err());
+        let e2 = same("windowsterminal.exe");
+        assert!(press_spoken(&e2, "Enter", 1, &plain, &|| false, &go()).is_err());
+        assert!(e.sent.borrow().is_empty() && e2.sent.borrow().is_empty());
+        assert!(press_spoken(&e2, "Up", 1, &plain, &|| true, &go()).is_ok());
     }
 
     #[test]

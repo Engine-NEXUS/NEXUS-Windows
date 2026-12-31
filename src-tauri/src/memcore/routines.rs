@@ -258,6 +258,13 @@ pub fn parse_utterance(text: &str, names: &[String], suggestion_waiting: bool) -
     if words.is_empty() || words.len() > 9 {
         return None;
     }
+    // "save that as a skill called morning setup" can only mean this, so it gets an answer also when nothing waits
+    if let [save, it, as_, a, kind, called, name @ ..] = words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        let kinds = ["skill", "routine", "shortcut", "macro", "command", "workflow"];
+        if *save == "save" && matches!(*it, "that" | "this" | "it") && *as_ == "as" && matches!(*a, "a" | "my" | "an") && kinds.contains(kind) && matches!(*called, "called" | "named") && !name.is_empty() {
+            return Some(Utterance::Save { name: name.join(" ") });
+        }
+    }
     if suggestion_waiting {
         for opening in SAVE_OPENINGS {
             if words.len() > opening.len() && opening.iter().zip(&words).all(|(o, w)| *o == w.as_str()) {
@@ -338,7 +345,7 @@ pub fn init(dir: &Path) {
 /// Save the waiting suggestion under `raw_name`. `Err` is a sentence to say to the user.
 pub fn save_pending(dir: &Path, raw_name: &str) -> Result<RoutineRow, String> {
     let now = now_ts();
-    let steps = pending_steps(now).ok_or_else(|| "There is nothing waiting to be saved, sir.".to_string())?;
+    let steps = pending_steps(now).ok_or_else(|| "There is nothing waiting to be saved, sir. When I see you do the same few things together on several days, I offer to save them.".to_string())?;
     let existing: Vec<String> = super::with_store(dir, |s| s.routines_all().into_iter().map(|r| r.name).collect())
         .unwrap_or_default();
     let name = validate_name(raw_name, &existing)?;

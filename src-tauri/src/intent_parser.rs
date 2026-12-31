@@ -655,7 +655,7 @@ fn strip_wake_prefix(text: &str) -> Option<String> {
 
 pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
     let transcript = &crate::rephrase::stutters(transcript);
-    parse_request(transcript).filter(|r| !crate::rephrase::only_mentions(transcript, &r.intent))
+    parse_request(transcript).filter(|r| !names_no_app(&r.intent) && !crate::rephrase::only_mentions(transcript, &r.intent))
 }
 
 fn parse_request(transcript: &str) -> Option<ParseResult> {
@@ -765,6 +765,12 @@ fn names_nothing_here(result: &ParseResult, alike: bool) -> bool {
     }
 }
 
+/// "Go to sleep", "show me how to add a printer", "show me the invoice from Acme": what follows is no name of an app.
+/// The first is asked about (`unmatched`), the others are something to talk about.
+fn names_no_app(intent: &ParsedIntent) -> bool {
+    matches!(intent, ParsedIntent::OpenApp { target } if matches!(target.as_str(), "sleep" | "bed") || ["me ", "us ", "how to ", "how you ", "how i "].iter().any(|w| target.starts_with(w)) || target.contains(" and i "))
+}
+
 /// Did a grammar match that accepts any words as a name? Then a rule for the whole sentence knows better.
 fn is_loose(intent: &ParsedIntent) -> bool {
     matches!(
@@ -834,8 +840,10 @@ fn parse_desktop_command(transcript: &str) -> Option<ParseResult> {
     if let Some(label) = crate::desktop_keys::min_max_label(transcript) {
         return Some(local_label(label, serde_json::json!({})));
     }
-    let id = crate::desktop_keys::parse(transcript)?;
-    Some(local_label(crate::desktop_keys::LABEL, serde_json::json!({ "id": id })))
+    if crate::desktop_keys::is_new_tab(transcript) {
+        return parse_deterministic_inner("open a new tab");
+    }
+    crate::desktop_keys::slots(transcript).map(|slots| local_label(crate::desktop_keys::LABEL, slots))
 }
 
 /// Spellings Whisper produces for "Nexus" at the start of a command (live log 2026-10-13:
@@ -3086,6 +3094,7 @@ fn parse_youtube_command(text: &str) -> Option<ParseResult> {
 // ─── Search command ──────────────────────────────────────────────────────────
 
 const SEARCH_VERBS: &[&str] = &[
+    "search the web for", "search the internet for", "search the net for", "search online for", "search on google for", "search google for", "look on the web for", "look online for",
     "search for", "search", "google", "look up", "find me", "find", "look for",
     "so it's for", "so its for", "so it is for", "it's for", "its for", "it is for",
     "search that on", "search on",
@@ -7451,6 +7460,22 @@ pub(crate) fn parse_social_block_command(text: &str) -> Option<ParseResult> {
 pub(crate) fn parse_coding_command(text: &str) -> Option<ParseResult> {
     let t = text.trim().to_lowercase().trim_end_matches(['.', '!', '?', ',']).to_string();
 
+    // a download, a copy: nothing here watches those, and a promise would be broken silently
+    if let Some(thing) = regex_captures(
+        &t,
+        r"^(?:can\s+you\s+|could\s+you\s+|please\s+)*(?:nexus\s+)?(?:please\s+)?(?:(?:update|tell|alert|notify|inform|ping|warn)\s+me|let\s+me\s+know)\s+(?:when|once|as\s+soon\s+as|after)\s+(?:the|my|this|that)\s+(?:file\s+)?(downloads?|uploads?|copy|copying|installation|install|installer|updates?|export|render|backup|transfer)\s+(?:has\s+|have\s+|is\s+|are\s+)?(?:finish(?:es|ed)?|done|over|complete[sd]?|ready|through)$",
+    )
+    .and_then(|caps| caps.get(1).map(|m| m.as_str().to_string()))
+    {
+        return Some(ParseResult {
+            intent: ParsedIntent::NeedMoreInfo {
+                prompt: format!("I can't watch the {thing} yet, sir. I can tell you when a coding agent is done, or remind you in ten minutes. Say: remind me in ten minutes."),
+            },
+            confidence: 1.0,
+            source: "deterministic".to_string(),
+        });
+    }
+
     // 0a. Explicit agent watch ("nexus watch over this update me when the response is received and claude has stopped running")
     if let Some(caps) = regex_captures(
         &t,
@@ -7467,7 +7492,10 @@ pub(crate) fn parse_coding_command(text: &str) -> Option<ParseResult> {
     if let Some(caps) = regex_captures(
         &t,
         r"^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+)?(?:nexus\s+)?(?:update\s+me|tell\s+me|alert\s+me|notify\s+me)\s+when\s+(?:the\s+response\s+is\s+received\s+and\s+)?(?:the\s+)?([a-z0-9_-]+)\s+(?:has\s+)?(?:stopped\s+running|finished|is\s+done)$",
-    ) {
+    )
+    // "tell me when the kettle is done" watched an agent called "kettle"
+    .filter(|caps| caps.get(1).is_some_and(|m| crate::coder::is_agent_name(m.as_str())))
+    {
         let agent = caps.get(1).map(|m| m.as_str().trim().to_string());
         return Some(ParseResult {
             intent: ParsedIntent::WatchAgentTask { agent, query: None },
@@ -8757,6 +8785,10 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
     // --- Press key / hotkey ---
     if let Some(rest) = text.strip_prefix("press ") {
         let keys_str = rest.trim();
+        // the same keys behind a filler word ("okay press control z")
+        if let Some(slots) = crate::desktop_keys::slots(text) {
+            return Some(local_label(crate::desktop_keys::LABEL, slots));
+        }
         // "press reporters were waiting outside" names no keys
         if !keys_str.is_empty() && !crate::click_target::tells_a_story(&text) {
             let keys: Vec<&str> = keys_str.split_whitespace().collect();
@@ -8770,7 +8802,7 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
                     confidence: 1.0,
                     source: "deterministic-live".to_string(),
                 });
-            } else {
+            } else if matches!(keys[0], "control" | "ctrl" | "alt" | "shift" | "windows" | "command") {
                 return Some(ParseResult {
                     intent: ParsedIntent::NluResult {
                         intent: "press_hotkey".to_string(),
@@ -10859,8 +10891,8 @@ mod tests {
         let result = parse_deterministic("press enter");
         assert!(result.is_some());
         if let ParsedIntent::NluResult { intent, slots, .. } = result.unwrap().intent {
-            assert_eq!(intent, "press_key");
-            assert_eq!(slots["key"], "enter");
+            assert_eq!(intent, crate::desktop_keys::LABEL, "press_key had no executor");
+            assert_eq!(slots["id"], "press:Enter");
         } else {
             panic!("expected NluResult for press_key");
         }
@@ -10871,9 +10903,8 @@ mod tests {
         let result = parse_deterministic("press ctrl a");
         assert!(result.is_some());
         if let ParsedIntent::NluResult { intent, slots, .. } = result.unwrap().intent {
-            assert_eq!(intent, "press_hotkey");
-            assert_eq!(slots["keys"][0], "ctrl");
-            assert_eq!(slots["keys"][1], "a");
+            assert_eq!(intent, crate::desktop_keys::LABEL);
+            assert_eq!(slots["id"], "press:Ctrl+A");
         } else {
             panic!("expected NluResult for press_hotkey");
         }

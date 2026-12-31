@@ -33,7 +33,8 @@ today's engine, 61.2 % with Parakeet Ultra.
 
 ## The rebuild
 
-The Windows installer of the joined code was started on GitHub (run 53017620329). It was still building when this was written; its result is not known yet.
+The Windows installer of the joined code was started on GitHub (run 53017620329). It succeeded: setup program
+98.3 MB, MSI 118.4 MB, 35 of 35 checks of a silent install and uninstall. It does not contain the repairs of 319.
 
 The copy on the laptop was not touched: no computer was connected to this session.
 
@@ -42,6 +43,8 @@ The copy on the laptop was not touched: no computer was connected to this sessio
 [Table, method and stars](../research/nexus-and-its-rivals-2026-12-31.md). For the first time two rivals were run and not only read.
 
 ## Faults found in NEXUS, not repaired here
+
+**Repaired in [319](319-wrong-commands-repaired.md).** That note also corrects one line below: "Open Spotify and then open Discord" was no fault.
 
 Each sentence was given to the command parser as text. What the running program then says was not seen.
 

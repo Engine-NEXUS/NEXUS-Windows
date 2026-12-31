@@ -61,7 +61,7 @@ fn fixture_rows() -> Vec<(&'static str, &'static str)> {
         ("previous song", "media_previous"),
         // live keyboard/browser x6
         ("type hello world", "type_text"),
-        ("press enter", "press_key"),
+        ("press enter", "system_desktop_key"),
         ("new tab", "browser_new_tab"),
         ("open new tab", "browser_new_tab"),
         ("open a new tab", "browser_new_tab"),

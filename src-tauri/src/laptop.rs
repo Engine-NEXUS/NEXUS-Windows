@@ -165,6 +165,9 @@ pub(crate) fn parse(t: &str) -> Option<Value> {
     if MUTE.is_match(t) {
         return Some(json!({ "ask": "mute", "how": "on" }));
     }
+    if let Some(dark) = theme_asked(t) {
+        return Some(json!({ "ask": "theme", "how": if dark { "dark" } else { "light" } }));
+    }
     if RECYCLE.is_match(t) {
         return Some(json!({ "ask": "recycle" }));
     }
@@ -224,6 +227,7 @@ pub(crate) fn run(slots: &Value) -> String {
         "brightness" => brightness(how, value),
         "minimize" => minimize(slots["app"].as_str().unwrap_or("")),
         "recycle" => recycle_bin(),
+        "theme" => theme(how == "dark"),
         "time" => format!("It's {}, sir.", now.format("%-I:%M %p")),
         "date" => format!("It's {}, sir.", now.format("%A, %-d %B %Y")),
         "battery" => battery(),
@@ -240,6 +244,60 @@ pub(crate) fn run(slots: &Value) -> String {
             .map_or_else(|| unknown("the memory speed"), |mhz| format!("Your memory runs at {mhz} megahertz, sir.")),
         _ => "I couldn't do that, sir.".into(),
     }
+}
+
+/// "Turn on dark mode", "switch to the light theme": is dark wanted? Turning one off asks for the other.
+fn theme_asked(t: &str) -> Option<bool> {
+    static THEME: Lazy<Regex> = Lazy::new(|| {
+        re(&format!(
+            r"^(?:(?:turn|switch) (on|off) (?:the )?(?:windows )?(dark|light) (?:mode|theme)|(?:turn|switch) (?:the )?(?:windows )?(dark|light) (?:mode|theme) (on|off)|(enable|disable|activate|use) (?:the )?(?:windows )?(dark|light) (?:mode|theme)|(?:(?:turn|switch|change|set|go|put) )(?:(?:windows|it|the theme|everything|{LAPTOP}) )?(?:back )?(?:to|into|in) (?:the )?(dark|light) (?:mode|theme)|make windows (dark|light))$"
+        ))
+    });
+    let c = THEME.captures(t)?;
+    let words: Vec<&str> = c.iter().skip(1).flatten().map(|m| m.as_str()).collect();
+    let off = words.iter().any(|w| matches!(*w, "off" | "disable"));
+    Some(words.contains(&"dark") != off)
+}
+
+fn theme_line(dark: bool, after: Option<bool>) -> String {
+    match after {
+        Some(now) if now == dark => format!("Windows is in {} mode, sir. Some apps have their own setting.", if dark { "dark" } else { "light" }),
+        Some(_) => "I tried, sir, but Windows kept its theme.".into(),
+        None => "I can only change the theme of Windows, sir, and I couldn't read it here.".into(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn theme(dark: bool) -> String {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+    let key = winreg::RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", KEY_READ | KEY_SET_VALUE);
+    let Ok(key) = key else { return theme_line(dark, None) };
+    let light = u32::from(!dark);
+    for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+        if let Err(e) = key.set_value(name, &light) {
+            tracing::warn!("theme: {name}: {e}");
+        }
+    }
+    // open windows change when they are told
+    let what: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
+    // SAFETY: the text outlives the call, which waits at most a fifth of a second for a window that hangs.
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, std::ptr::null_mut());
+    }
+    let read = |name: &str| key.get_value::<u32, _>(name).ok().map(|v| v == 0);
+    let after = match (read("AppsUseLightTheme"), read("SystemUsesLightTheme")) {
+        (Some(a), Some(b)) => Some(if a == b { a } else { !dark }),
+        _ => None,
+    };
+    theme_line(dark, after)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn theme(dark: bool) -> String {
+    theme_line(dark, None)
 }
 
 /// "Intel(R) Arc(TM) B390 GPU" without the marks a voice would read out.
@@ -505,6 +563,36 @@ mod tests {
 
     fn asked(said: &str) -> Option<Value> {
         parse(&crate::rephrase::bare(said)) // as `parse_deterministic` asks
+    }
+
+    #[test]
+    fn the_theme_is_changed_and_only_claimed_when_read_back() {
+        for (said, dark) in [
+            ("turn on dark mode", true), ("switch to the light theme", false), ("turn off dark mode", false), ("turn dark mode on", true), ("disable light mode", true),
+            ("switch windows to dark mode", true), ("put my laptop in dark mode", true), ("use dark mode", true),
+        ] {
+            assert_eq!(theme_asked(said), Some(dark), "{said}");
+        }
+        for said in ["dark mode", "the dark mode of this app is nice", "turn on the light", "open dark mode settings", "it was dark"] {
+            assert_eq!(theme_asked(said), None, "{said}");
+        }
+        assert!(theme_line(true, Some(true)).contains("dark mode"));
+        assert!(theme_line(true, Some(false)).contains("kept its theme"));
+        assert!(!theme_line(true, None).contains("is in"));
+    }
+
+    /// Changes the theme of this Windows and puts it back.
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore]
+    fn a_real_theme_is_changed_and_put_back() {
+        let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").expect("theme key");
+        let dark = || key.get_value::<u32, _>("AppsUseLightTheme").expect("theme") == 0;
+        let before = dark();
+        assert!(theme(!before).contains("Windows is in"));
+        assert_eq!(dark(), !before);
+        assert!(theme(before).contains("Windows is in"));
+        assert_eq!(dark(), before);
     }
 
     #[test]

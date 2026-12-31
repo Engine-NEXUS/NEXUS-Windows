@@ -159,6 +159,21 @@ fn wipes_everything(obj: &str) -> bool {
         })
 }
 
+/// A file order with an exception or a second order in it: what to ask instead of doing half of it, or the opposite.
+pub(crate) fn more_than_one_order(t: &str) -> Option<&'static str> {
+    static ORDER: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:delete|remove|trash|erase|move|copy|transfer|rename) ").unwrap());
+    static BUT: Lazy<Regex> = Lazy::new(|| Regex::new(r" (?:but )?(?:not|except|except for|without) (?:the|my|any|these|those|from) ").unwrap());
+    static SECOND: Lazy<Regex> = Lazy::new(|| Regex::new(r" and (?:then )?(?:move|copy|delete|rename|open|send|put) (?:it|them|that|the|my) ?").unwrap());
+    let files = |t: &str| t.split_whitespace().any(|w| matches!(w, "file" | "files" | "folder" | "folders" | "screenshot" | "screenshots" | "document" | "documents" | "pdf" | "pdfs" | "photo" | "photos" | "picture" | "pictures" | "video" | "videos" | "download" | "downloads"));
+    if !ORDER.is_match(t) || !files(t) {
+        return None;
+    }
+    if BUT.is_match(t) {
+        return Some("I can't leave some files out yet, sir, so I did nothing. Tell me only what I should take, and where it goes.");
+    }
+    SECOND.is_match(t).then_some("Those are two file orders, sir, so I did nothing. Please give me the first one alone.")
+}
+
 /// The voice grammar. `None` = not a file command (the rest of the parser chain gets the phrase).
 pub fn parse(transcript: &str) -> Option<ParsedIntent> {
     let t = clean(transcript);
@@ -167,6 +182,10 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
     }
     if RE_UNDO.is_match(&t) {
         return Some(ParsedIntent::FileUndo);
+    }
+    // "move the screenshots, not the videos" moved them into Videos; "rename it to Holiday and move it" was one long name
+    if let Some(why) = more_than_one_order(&t) {
+        return Some(ParsedIntent::NeedMoreInfo { prompt: why.into() });
     }
     if let Some(c) = RE_DELETE.captures(&t) {
         let obj = c[1].to_string();
@@ -251,7 +270,8 @@ pub fn parse(transcript: &str) -> Option<ParsedIntent> {
         return Some(ParsedIntent::FileAction { verb: "list".into(), object: strip_articles(&object), folder, dest: None });
     }
     // a file by its name, wherever it is (`rephrase`)
-    if let Some(name) = t.strip_prefix("find file ") {
+    // "without downloading it" is no part of a name
+    if let Some(name) = t.strip_prefix("find file ").filter(|n| !n.contains(" without ")) {
         return Some(ParsedIntent::FileAction { verb: "find".into(), object: name.trim().to_string(), folder: None, dest: None });
     }
     if let Some(c) = RE_FIND.captures(&t) {
@@ -455,6 +475,14 @@ pub fn decline(ctx: &Ctx) -> String {
 }
 
 /// "Undo that".
+/// Is "undo that" about what the app in front did? NEXUS changed no file in the last minutes, so Ctrl+Z is meant and not
+/// a file moved this morning. "Undo the last delete", "restore them" always mean the files.
+pub(crate) fn means_the_app(dir: &Path, phrase: &str, now: i64) -> bool {
+    const RECENT_SECS: i64 = 10 * 60;
+    let t = clean(phrase);
+    matches!(t.as_str(), "undo that" | "undo it" | "undo this") && !crate::action_kernel::journal::load(dir).last_undoable().is_some_and(|b| now - b.at < RECENT_SECS)
+}
+
 pub fn undo(ctx: &Ctx) -> String {
     files::undo_last(ctx).spoken
 }
@@ -475,6 +503,33 @@ mod tests {
             Some(ParsedIntent::FileAction { verb, object, folder, dest }) => Some((verb, object, folder, dest)),
             _ => None,
         }
+    }
+
+    #[test]
+    fn an_exception_or_a_second_order_moves_nothing() {
+        for t in [
+            "Move the screenshots, not the videos", "delete the pdfs in downloads except the invoices from acme", "copy the photos to documents without the videos",
+            "Rename the folder to Holiday plans and move it to the desktop",
+        ] {
+            assert!(matches!(parse(t), Some(ParsedIntent::NeedMoreInfo { .. })), "{t}");
+        }
+        for t in ["move the pdfs from downloads to documents", "rename notes.txt to not the plan.txt", "delete the text files in downloads"] {
+            assert!(matches!(parse(t), Some(ParsedIntent::FileAction { .. })), "{t}");
+        }
+    }
+
+    #[test]
+    fn undo_that_means_the_app_unless_a_file_was_just_changed() {
+        let dir = test_dir("undo-app");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(means_the_app(&dir, "Undo that.", 10_000));
+        assert!(!means_the_app(&dir, "undo the last delete", 10_000), "names the files");
+        let mut j = crate::action_kernel::journal::load(&dir);
+        j.batches.push(crate::action_kernel::journal::Batch { id: "1".into(), tool: "move".into(), at: 9_900, phrase: String::new(), ops: vec![], undone: false });
+        crate::action_kernel::journal::save(&dir, &j).unwrap();
+        assert!(!means_the_app(&dir, "undo that", 10_000), "a file was moved just now");
+        assert!(means_the_app(&dir, "undo that", 20_000), "that was hours ago");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

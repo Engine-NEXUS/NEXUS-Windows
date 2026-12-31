@@ -10820,7 +10820,10 @@ async fn type_into<R: Runtime>(
     text: String,
     target: Option<String>,
 ) -> Result<ProcessResult, String> {
+    // "type my name then press enter": the key is pressed, not typed
+    let (text, then) = crate::spoken_keys::text_then_key(&text);
     let (request_id, cancel_flag) = install_new_request(Subsystem::LocalCommand);
+    let stop = cancel_flag.clone();
     let just_opened = target.is_some();
     if let Some(target) = target {
         if !open_target_in_front(target.clone(), cancel_flag.clone()).await {
@@ -10860,7 +10863,14 @@ async fn type_into<R: Runtime>(
         match outcome {
             crate::dictation::Outcome::Refused{why,keep}=>speak_line(&app,crate::typing::refusal_line(&app,&words,&why,keep),&request_id),
             crate::dictation::Outcome::Unconfirmed=>speak_line(&app,"Text was sent once, but I couldn't verify it in the intended field. Please check it before repeating, sir.".into(),&request_id),
-            _=>{},
+            // only once the words are in: a key pressed after a refusal would act on something else
+            _ => {
+                if let Some(chord) = then {
+                    let id = format!("{}{chord}", crate::spoken_keys::PREFIX);
+                    let line = tokio::task::spawn_blocking(move || crate::desktop_keys::run(&id, None, &stop)).await.map_err(|e| e.to_string())?;
+                    speak_line(&app, line, &request_id);
+                }
+            }
         }
     }
     clear_active_request(&request_id);
@@ -11784,8 +11794,12 @@ async fn run_file_undo<R: Runtime>(
     phrase: &str,
     origin: crate::action_kernel::Origin,
 ) -> Result<ProcessResult, String> {
+    let dir = app.path().app_data_dir();
+    if dir.as_ref().is_ok_and(|d| crate::action_kernel::voice::means_the_app(d, phrase, chrono::Utc::now().timestamp())) {
+        return run_desktop_key(app, &serde_json::json!({ "id": "undo" })).await;
+    }
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    let Ok(dir) = app.path().app_data_dir() else {
+    let Ok(dir) = dir else {
         return say_and_finish(&app, request_id, "I couldn't open my data folder, sir.".into());
     };
     let phrase = phrase.to_string();

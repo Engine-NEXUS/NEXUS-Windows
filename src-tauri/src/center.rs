@@ -49,6 +49,8 @@ pub fn action_spec(intent: &ParsedIntent) -> ActionSpec {
         | ParsedIntent::WhatsappChat { .. }
         | ParsedIntent::MediaPlayPause | ParsedIntent::MediaNext
         | ParsedIntent::MediaPrevious | ParsedIntent::MediaStop
+        // "open spotify" is this, and no more than opening any other app
+        | ParsedIntent::OpenMusicPlayer { .. }
         | ParsedIntent::Greeting { .. } | ParsedIntent::Search { .. }
         | ParsedIntent::AnalyseRepo { .. } | ParsedIntent::AnalysePr { .. }
         | ParsedIntent::AnalyseLatestPr { .. } | ParsedIntent::CheckBranch { .. }

@@ -381,7 +381,6 @@ static RULES: Lazy<Vec<Rule>> = Lazy::new(|| {
         // ── settings pages Windows keeps to itself: NEXUS opens the page ──
         (r"(?:turn|switch) (?:on|off) (?:the |my )?(wifi|bluetooth)|(?:turn|switch) (?:the |my )?(wifi|bluetooth) (?:on|off)|(?:connect to|join|find|disconnect from) (?:the |a |my )?(wifi|bluetooth)(?: network)?|(?:enable|disable) (?:the |my )?(wifi|bluetooth)", Any, "open $1 settings"),
         (r"(?:turn|switch) (?:on|off) (?:the )?(night light|airplane mode|flight mode)|(?:enable|disable|start|stop) (?:the )?(night light|airplane mode|flight mode)", Any, "open $1 settings"),
-        (r"(?:(?:turn|switch) (?:on|off|to)|enable|disable|use|go to) (?:the )?(?:windows )?(?:dark|light) (?:mode|theme)", Any, "open colors settings"),
         // ── how NEXUS talks ──
         (r"(?:be|talk|speak|act|sound) (?:a (?:bit|little) )?(?:more )?(?:casual|friendly|relaxed|informal)(?:ly)?", Any, "friend mode"),
         (r"(?:be|talk|speak|act|sound|go) (?:a (?:bit|little) )?(?:more |back to )?(?:formal|formally|butler mode|a butler|professional)(?: again)?", Any, "butler mode"),
@@ -447,7 +446,9 @@ fn as_spelled(text: &str) -> String {
 /// which read some of these as something else ("type as i talk" typed "as i talk"). None for "don't ...".
 pub(crate) fn exact(text: &str) -> Option<String> {
     let n = text.split_whitespace().count();
-    if n == 0 || n > 40 || refused(text) && sent::no_reminder(&bare(text)).is_none() {
+    // "copy the photos to the desktop and delete the folder" must not become one of the two
+    let two_file_orders = crate::action_kernel::voice::more_than_one_order(&bare(text)).is_some();
+    if n == 0 || n > 40 || two_file_orders || refused(text) && sent::no_reminder(&bare(text)).is_none() {
         return None;
     }
     whole(text, &bare(text))
@@ -569,6 +570,11 @@ pub(crate) fn to_remember(text: &str) -> Option<String> {
     });
     static AFTER: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(my .+ is .+?)[,. ]+(?:please )?(?:remember|note|save) (?:that|this|it)\W*$").expect("remember after"));
     let t = text.trim().replace("nexus,", "nexus");
+    // "save that as a skill called morning setup" names no fact (`memcore::routines`)
+    static NO_FACT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(?:that|this|it|these steps) as (?:a |an |my )?(?:new )?(?:skill|routine|shortcut|macro|command|workflow)\b").expect("no fact"));
+    if NO_FACT.is_match(&t) {
+        return None;
+    }
     let c = SAVE.captures(&t).or_else(|| AFTER.captures(&t))?;
     Some(format!("remember that {}", c[1].trim()))
 }
