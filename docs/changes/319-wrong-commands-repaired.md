@@ -45,7 +45,9 @@ Date: 2026-12-31. The owner: "Repair wrong commands". These are the faults that 
   first time. The misses of the first two sets were then repaired, and those sentences are now a fixture (`tests/fixtures/wordings/repaired.txt`).
 - The one miss of the third set is older than this change and stays: "we find peace in this document" looks for a file called "peace".
 - The 100 sentences of 318: 80 done, 17 passed on, 3 answered with a question or "I can't", none wrong. NEXUS was repaired with them in view, so this is no blind score.
-- The full runs on Linux and Windows were still going when this was written.
+- All Rust tests on Linux: 4,722 passed, 0 failed, 67 skipped. The 43 other local checks pass, with the clicking trials in them. Windows: GitHub's result of the last commit
+  of this change.
+- Two mistakes of this repair itself were found by older tests and put right: "address bar" and "tell me when kiro is done" had stopped working.
 
 ## Not tested
 
