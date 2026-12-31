@@ -10,7 +10,10 @@
 //!      cargo test --test phrasing_probe -- --ignored --nocapture
 //! Used by docs/features/103 (command-understanding plan) to measure coverage, not to gate builds.
 
-use nexus_lib::intent_parser::{intent_to_label, parse_deterministic, ParsedIntent};
+mod common;
+
+use common::parse_deterministic;
+use nexus_lib::intent_parser::{intent_to_label, ParsedIntent};
 use std::io::Write;
 
 fn resolved_label(r: &Option<nexus_lib::intent_parser::ParseResult>) -> String {
