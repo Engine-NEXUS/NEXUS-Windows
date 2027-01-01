@@ -209,6 +209,17 @@ impl<'a> Line<'a> {
         Err("a quote that is never closed".into())
     }
 
+    /// `click 10 "Delete" (Pay rent)`: what SCREEN shows beside the name. It has to be the right one.
+    fn beside(&mut self, near: &str) -> Result<(), String> {
+        let Some(rest) = self.rest.trim_start_matches(' ').strip_prefix('(') else { return Ok(()) };
+        let Some(end) = rest.find(") ") else { return Err("a bracket that is never closed".into()) };
+        if rest[..end] != prompt::clean(near, prompt::NAME) {
+            return Err(format!("it does not stand beside {}", &rest[..end]));
+        }
+        self.rest = &rest[end + 1..];
+        Ok(())
+    }
+
     fn number(&mut self) -> Result<u64, String> {
         let w = self.word();
         if w.is_empty() || w.len() > 5 || !w.bytes().all(|b| b.is_ascii_digit()) {
@@ -231,7 +242,7 @@ pub(crate) fn parse(raw: &str, shown: &[u64], view: &View) -> Result<Reply, Stri
     if text.len() > MOST_CHARS * MOST_PLANNED {
         return Err("too long".into());
     }
-    let lines: Vec<&str> = text.split('\n').map(|l| l.trim_matches([' ', '\r'])).filter(|l| !l.is_empty()).collect();
+    let mut lines: Vec<&str> = text.split('\n').map(|l| l.trim_matches([' ', '\r'])).filter(|l| !l.is_empty()).collect();
     if lines.iter().any(|l| l.len() > MOST_CHARS) {
         return Err("too long".into());
     }
@@ -239,6 +250,16 @@ pub(crate) fn parse(raw: &str, shown: &[u64], view: &View) -> Result<Reply, Stri
         return Err("hidden characters".into());
     }
     let numbered = |l: &str| l.starts_with(|c: char| c.is_ascii_digit());
+    // Real models write the steps they expect one below the other, without numbers, and often with "done" at the end. They
+    // were written for the screen as it is now, so only the first one runs; then the model sees what came of it.
+    let verb = |l: &str| ["open ", "click ", "type ", "key ", "scroll ", "wait "].iter().any(|v| l.starts_with(v));
+    if verb(lines[0]) && lines.iter().all(|l| verb(l) || *l == "done") {
+        lines.truncate(1);
+    }
+    // "6 after 5: done": the loop sees that for itself
+    if lines.len() > 1 && numbered(lines[0]) && lines.last().is_some_and(|l| *l == "done" || numbered(l) && l.ends_with(": done")) {
+        lines.pop();
+    }
     if lines.len() == 1 && !numbered(lines[0]) {
         let mut line = Line { rest: lines[0] };
         match line.word() {
@@ -257,7 +278,28 @@ pub(crate) fn parse(raw: &str, shown: &[u64], view: &View) -> Result<Reply, Stri
     if !lines.iter().all(|l| numbered(l)) {
         return Err("several lines, and not every one is a numbered step".into());
     }
-    lines.iter().map(|l| step(head(l)?, false, shown, view)).collect::<Result<_, _>>().map(Reply::Steps)
+    // `2 "Later" -> …` is the number and the name of a button, and only the word "click" is missing
+    if lines.len() == 1 && lines[0].trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(" \"") {
+        let whole = format!("click {}", lines[0]);
+        return step(Step1 { id: 1, line: Line { rest: &whole }, ..Step1::default() }, true, shown, view).map(|s| Reply::Steps(vec![s]));
+    }
+    // A list is run step by step and looked at after each one: what stands before the first bad line is still good.
+    let mut steps = Vec::new();
+    for l in &lines {
+        match head(l).and_then(|h| step(h, false, shown, view)) {
+            Ok(s) => steps.push(s),
+            Err(why) if steps.is_empty() => return Err(why),
+            Err(_) => break,
+        }
+    }
+    // "2 after 1" as the first line goes on counting from the answer before: that step is behind us
+    let first = steps[0].id;
+    for s in &mut steps {
+        s.after.retain(|n| *n >= first);
+    }
+    let ids: Vec<u32> = steps.iter().map(|s| s.id).collect();
+    steps.retain(|s| s.after.iter().all(|n| ids.contains(n)));
+    if steps.is_empty() { Err("a step waits for one that does not exist".into()) } else { Ok(Reply::Steps(steps)) }
 }
 
 /// What stands before the step itself.
@@ -317,7 +359,7 @@ fn step(head: Step1, only: bool, shown: &[u64], view: &View) -> Result<Step, Str
     // Only what runs right now has to be usable right now.
     let now = only || after.is_empty();
     let by_name = |line: &mut Line| -> Result<Option<Target>, String> {
-        if only || !line.rest.trim_start_matches(' ').starts_with('"') {
+        if !line.rest.trim_start_matches(' ').starts_with('"') {
             return Ok(None);
         }
         // `"" at "First name"`: a box without a name of its own.
@@ -346,6 +388,7 @@ fn step(head: Step1, only: bool, shown: &[u64], view: &View) -> Result<Step, Str
                 if line.quoted(MOST_NAME)? != prompt::clean(&c.name, prompt::NAME) {
                     return Err(format!("control {n} has another name"));
                 }
+                line.beside(&c.near)?;
                 if !c.enabled && now {
                     return Err(format!("control {n} is greyed out"));
                 }
@@ -363,14 +406,20 @@ fn step(head: Step1, only: bool, shown: &[u64], view: &View) -> Result<Step, Str
                 }
                 target = Some(on_screen(c));
             }
-            Action::Type(line.quoted(MOST_TYPED)?)
+            let mut text = line.quoted(MOST_TYPED)?;
+            // `type 3 "First name" "Jo"`: the name of the box first, as with a click
+            let named = target.as_ref().is_some_and(|t| t.seen.is_some() && !t.name.is_empty() && prompt::clean(&t.name, prompt::NAME) == text);
+            if named && line.rest.trim_start_matches(' ').starts_with('"') {
+                text = line.quoted(MOST_TYPED)?;
+            }
+            Action::Type(text)
         }
         "key" => {
-            let key = line.word();
-            if !KEYS.contains(&key) {
+            let key = line.word().trim_matches('"').to_lowercase();
+            if !KEYS.contains(&key.as_str()) {
                 return Err("that key is not on the list".into());
             }
-            Action::Key(key.to_string())
+            Action::Key(key)
         }
         "scroll" => match line.word() {
             "down" => Action::Scroll { down: true },
@@ -403,7 +452,10 @@ fn step(head: Step1, only: bool, shown: &[u64], view: &View) -> Result<Step, Str
         "change" => Expect::Change,
         _ => return Err("the expectation is not on the list".into()),
     };
-    line.end()?;
+    // "window "Save" | text "saved"": the first of several guesses is the expectation
+    if !line.rest.trim_start_matches(' ').starts_with("| ") {
+        line.end()?;
+    }
     Ok(Step { id, program: place, target, action, after, risky, expect })
 }
 

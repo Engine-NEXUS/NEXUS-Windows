@@ -807,3 +807,44 @@ fn of_two_files_the_owner_says_which() {
     let asked = go(&[(10, "invoice march", false), (11, "invoice april", false)]);
     assert!(asked.len() == 1 && asked[0].contains("invoice april") && asked[0].contains("invoice march"), "{asked:?}");
 }
+
+/// What real models answered on 2027-01-01, in the form they wrote it.
+/// Forms that real models wrote on 2027-01-01 and that say clearly what is meant.
+#[test]
+fn small_slips_in_the_form_are_read_as_meant() {
+    let mut delete = control(4, Role::Button, "Delete", "");
+    delete.near = "Buy milk".into();
+    let v = view("My list", vec![delete, control(5, Role::Edit, "Title", "")], &[]);
+    let read = |raw: &str| match parse(raw, &[4, 5], &v) {
+        Ok(Reply::Steps(s)) if s.len() == 1 => match s[0].bind(&v) {
+            Ok(plan::Ready::Go(act, _)) => Some(act),
+            _ => None,
+        },
+        _ => None,
+    };
+    for raw in ["click 1 \"Delete\" (Buy milk) -> gone \"Buy milk\"", "1 \"Delete\" -> change", "1: click 1 \"Delete\" (Buy milk) -> change"] {
+        assert_eq!(read(raw), Some(Act::Click { control: 4 }), "{raw}");
+    }
+    assert_eq!(read("type 2 \"Title\" \"Dentist\" -> change"), Some(Act::Type { control: 5, text: "Dentist".into() }));
+    assert_eq!(read("type 2 \"Title\" -> change"), Some(Act::Type { control: 5, text: "Title".into() }));
+    for raw in ["click 1 \"Delete\" (Pay rent) -> change", "click 1 \"Delete\" (Buy milk -> change", "1 \"Title\" -> change"] {
+        assert_eq!(read(raw), None, "{raw}");
+    }
+}
+
+#[test]
+fn a_list_without_numbers_is_its_first_step() {
+    let steps = |raw: &str| match read(raw) {
+        Ok(Reply::Steps(s)) => s.len(),
+        other => panic!("{raw}: {other:?}"),
+    };
+    assert_eq!(steps("open \"Notepad\" -> window \"Notepad\"\ntype \"Call the plumber\" -> value \"Call the plumber\"\ndone"), 1);
+    assert_eq!(steps("1: open \"Notepad\" -> window \"Notepad\"\n2 after 1: key Enter -> change\n3 after 2: done"), 2);
+    assert_eq!(steps("1: key tab -> change\n2 after 1: key enter -> change\ndone"), 2);
+    assert_eq!(steps("2 after 1: key tab -> change\n3 after 2: key enter -> change"), 2, "counts on from the answer before");
+    assert_eq!(steps("1: key tab -> change\n2 after 1: key nonsense -> change\n3 after 2: key enter -> change"), 1, "what stands before the bad line");
+    assert_eq!(steps("1: key \"Tab\" -> window \"A\" | text \"b\""), 1);
+    for raw in ["1: key nonsense -> change\n2 after 1: key enter -> change", "open \"Notepad\" -> change\nSure, here you go", "done\nopen \"Notepad\" -> change", "Here it is:\nopen \"Notepad\" -> change"] {
+        assert!(read(raw).is_err(), "{raw}");
+    }
+}

@@ -31,9 +31,19 @@ fn allowed(keys: ProviderKeys, private: bool) -> Result<ProviderKeys, &'static s
     }
 }
 
+/// Steps on the screen need an exact form more than deep thought. On the same eight simulated tasks this model finished
+/// more than Groq's usual one (docs/changes/320). Only when the owner chose no service. Pure.
+const STEPS_MODEL: &str = "qwen/qwen3.8-27b";
+fn steps_first(mut keys: ProviderKeys) -> ProviderKeys {
+    if keys.own.is_none() {
+        keys.own = crate::thinker::groq_with(STEPS_MODEL, &keys.groq);
+    }
+    keys
+}
+
 impl Thinker {
     pub(crate) fn new<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, &'static str> {
-        let keys = allowed(crate::router::read_provider_keys(app), crate::commands::read_local_stt_only(app))?;
+        let keys = steps_first(allowed(crate::router::read_provider_keys(app), crate::commands::read_local_stt_only(app))?);
         Ok(Self { keys, client: crate::router::shared_client().clone(), within: WITHIN })
     }
 }
@@ -141,6 +151,15 @@ mod tests {
         let begun = Instant::now();
         assert_eq!(model.ask(&request("TASK: open Notepad"), &|| false).unwrap_err(), "no answer in time");
         assert!(begun.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn the_model_for_steps_goes_first_unless_the_owner_chose_one() {
+        let keys = steps_first(ProviderKeys { groq: "k".into(), ..Default::default() });
+        assert_eq!(keys.own.as_ref().map(|o| (o.service.id, o.model)), Some(("groq", STEPS_MODEL)));
+        let own = crate::thinker::test_own("openai", "https://api.openai.com/v1", "m");
+        assert_eq!(steps_first(ProviderKeys { groq: "k".into(), own: Some(own), ..Default::default() }).own.unwrap().service.id, "openai");
+        assert!(steps_first(ProviderKeys { gemini: "k".into(), ..Default::default() }).own.is_none());
     }
 
     #[test]

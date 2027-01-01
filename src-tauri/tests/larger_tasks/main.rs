@@ -4,6 +4,7 @@
 
 mod apps;
 mod pilot;
+mod real_model;
 mod second;
 mod tasks;
 mod world;
@@ -135,6 +136,11 @@ pub(crate) struct Run {
 
 /// One generated run. Everything about it follows from the seed.
 pub(crate) fn play(seed: u64) -> Run {
+    play_with(seed, None)
+}
+
+/// The same run with another model than the generated one.
+fn play_with(seed: u64, real: Option<&mut real_model::Groq>) -> Run {
     let mut rng = Rng::new(seed);
     let total = format!("{}.{:02}", rng.below(900) + 100, rng.below(90) + 10);
     let task = tasks::make(&mut rng, &total);
@@ -244,7 +250,13 @@ pub(crate) fn play(seed: u64) -> Run {
     };
     let mut owner = SimOwner { boss, goals: task.goals.clone(), shared, asked: 0, agreed: false };
     let limits = Limits::default();
-    let report = run(&task.request, limits, &mut desk, &mut model, &mut owner);
+    let report = match real {
+        Some(real) => {
+            real.shared = Some(model.shared.clone());
+            run(&task.request, limits, &mut desk, real, &mut owner)
+        }
+        None => run(&task.request, limits, &mut desk, &mut model, &mut owner),
+    };
 
     let mut broken = desk.broken.clone();
     let waited = u64::from(owner.asked) * if boss == Boss::Silent { 30_000 } else { 3_000 };

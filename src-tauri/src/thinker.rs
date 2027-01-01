@@ -135,6 +135,12 @@ fn own_from(json: &serde_json::Value, id: &str, key: &str) -> Option<Own> {
     ready.then(|| Own { service: s, base, model: kept(&model), key: key.to_string() })
 }
 
+/// Groq with this model first, for work that another than its usual model does better.
+pub(crate) fn groq_with(model: &'static str, key: &str) -> Option<Own> {
+    let s = service("groq")?;
+    (!key.is_empty()).then(|| Own { service: s, base: s.base.to_string(), model, key: key.to_string() })
+}
+
 /// The chosen thinker, or `None` for "NEXUS chooses" and for a choice that is not complete.
 pub(crate) fn chosen<R: Runtime>(app: &AppHandle<R>) -> Option<Own> {
     let json = crate::commands::read_settings_json(app)?;

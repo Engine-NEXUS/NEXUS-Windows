@@ -65,7 +65,7 @@ const ALONE: &[(Risk, &[&str])] = &[
 const TOLD: &[(Risk, &[&str])] = &[
     (Risk::Merge, &["merged", "merging"]),
     (Risk::PowerOff, &["restarted", "restarting", "rebooted", "shutting down", "signed out", "logged out"]),
-    (Risk::Pay, &["paid", "paying", "bought", "buying", "purchased", "purchasing", "charged", "billed", "transferred"]),
+    (Risk::Pay, &["paid", "paying", "bought", "buying", "purchased", "purchasing", "charged", "billed", "transferred", "premium", "a month", "per month", "per year", "free trial"]),
     (Risk::Delete, &["deleted", "deleting", "removed", "removing", "erased", "erasing", "discarded", "replaced", "overwritten", "uninstalled", "wiped", "cleared", "lost"]),
     (Risk::Send, &["sent", "sending", "submitted", "submitting", "posted", "published", "shared", "sharing", "invited"]),
 ];

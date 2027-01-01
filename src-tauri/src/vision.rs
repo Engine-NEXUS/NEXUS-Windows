@@ -9,9 +9,8 @@ use tauri::{Manager, Runtime};
 
 /// Groq vision-capable models, fastest first. IDs churn — fallbacks matter.
 pub const GROQ_VISION_MODELS: &[&str] = &[
-    "meta-llama/llama-4-scout-17b-16e-instruct",
-    "meta-llama/llama-4-maverick-17b-128e-instruct",
-    "qwen-qwq-32b",
+    // the llama-4 and qwq models are gone (404); this one answered a picture on 2027-01-01
+    "qwen/qwen3.8-27b",
 ];
 
 /// Max screenshot width sent to the VLM (token cost control).
@@ -549,11 +548,10 @@ pub fn read_vision_provider(app_data_dir: &std::path::Path) -> String {
 
 /// Provider attempt order for a setting value. Pure.
 ///
-/// 2026-10-01 live finding: Groq decommissioned ALL vision models
-/// (current catalog: text/TTS/ASR only — scout/maverick 404). "auto"
-/// therefore routes to Gemini ONLY; a wasted 404 round-trip per call
-/// helps nobody. GROQ_VISION_MODELS stays for the day Groq re-adds
-/// vision (explicit "groq" setting still attempts it).
+/// "auto" is Gemini ONLY. Groq had no vision model from 2026-10 until
+/// qwen3.8 (seen working on 2027-01-01); how well it finds things on a
+/// screen is not measured, and sending screenshots to one more service is
+/// the owner's choice. The explicit "groq" setting uses it.
 pub fn provider_order(setting: &str) -> Vec<&'static str> {
     match setting.trim().to_lowercase().as_str() {
         "groq" => vec!["groq"],
@@ -962,7 +960,7 @@ async fn locate_gemini_with_image(
 }
 
 /// Is there a key for a provider that the given order will ACTUALLY try?
-/// The gates used to check "any key at all" — but Groq vision is gone, so
+/// The gates used to check "any key at all" — but
 /// `provider_order("auto")` is Gemini-only and a Groq-only user passed the gate,
 /// had the screenshot captured and then heard "my daily vision limits are
 /// spent" (a lie: no call was ever made). Pure.
@@ -1200,7 +1198,7 @@ mod tests {
 
     #[test]
     fn test_provider_order() {
-        // Groq decommissioned all vision models (2026-10-01): auto = Gemini only.
+        // auto = Gemini only, Groq when chosen
         assert_eq!(provider_order("groq"), vec!["groq"]);
         assert_eq!(provider_order("gemini"), vec!["gemini"]);
         assert_eq!(provider_order("auto"), vec!["gemini"]);
@@ -2290,10 +2288,8 @@ impl SpatialError {
 /// so a bad network used to mean a full minute of silence.
 const SPATIAL_TOTAL_TIMEOUT_SECS: u64 = 25;
 
-/// Provider attempt order for SPATIAL analysis. Gemini-only for auto:
-/// Groq decommissioned every vision model (2026-10-01 live check —
-/// scout/maverick 404; catalog is text/TTS/ASR only). Explicit "groq"
-/// setting still attempts it for the day Groq re-adds vision. Pure.
+/// Provider attempt order for SPATIAL analysis. Gemini-only for auto,
+/// for the reasons given at [`provider_order`]. Pure.
 pub fn spatial_provider_order(setting: &str) -> Vec<&'static str> {
     match setting.trim().to_lowercase().as_str() {
         "groq" => vec!["groq"],
@@ -2570,7 +2566,7 @@ pub(crate) async fn gemini_json_with_image<T>(
 
 /// Spatial screen analysis (Feature 86): capture the gridded screenshot,
 /// ask Gemini Flash-Lite (PRIMARY) for normalized 2D boxes + deep cards,
-/// fall back to Groq Llama-4-Scout on 429/quota/miss. Zero local RAM —
+/// Groq only when the owner chose it. Zero local RAM —
 /// pure cloud + the OS-native capture. Uses the same quota ledger as
 /// ghost vision grounding (vision_usage.json).
 pub async fn analyze_screen_spatial<R: Runtime>(
@@ -2728,7 +2724,7 @@ mod spatial_tests {
 
     #[test]
     fn test_has_usable_vision_key_follows_provider_order() {
-        // auto / gemini: only a Gemini key counts (Groq vision is gone).
+        // auto / gemini: only a Gemini key counts (Groq only when chosen).
         assert!(has_usable_vision_key("auto", "", "g-key"));
         assert!(!has_usable_vision_key("auto", "groq-key", ""));
         assert!(!has_usable_vision_key("gemini", "groq-key", ""));
@@ -2924,7 +2920,7 @@ mod spatial_tests {
 
     #[test]
     fn test_spatial_provider_order_gemini_primary() {
-        // Groq vision decommissioned (2026-10-01): auto = Gemini only.
+        // auto = Gemini only, Groq when chosen
         assert_eq!(spatial_provider_order("auto"), vec!["gemini"]);
         assert_eq!(spatial_provider_order(""), vec!["gemini"]);
         assert_eq!(spatial_provider_order("GROQ"), vec!["groq"]);

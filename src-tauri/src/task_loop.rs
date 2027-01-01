@@ -1045,6 +1045,9 @@ impl Run<'_> {
         self.wide = false;
         match verdict {
             Outcome::Nothing if question.is_some() && !(enter && self.never_left()?) => return Err(End::Unsure(what)),
+            Outcome::Nothing if matches!(act, Act::Open { .. }) => {
+                return self.no_effect(signature, what, "no program of that name came up. Open it by the word TASK has for it");
+            }
             Outcome::Nothing => return self.no_effect(signature, what, "no visible change"),
             Outcome::Otherwise => {
                 self.surprises += 1;
