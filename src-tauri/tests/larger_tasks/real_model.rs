@@ -5,7 +5,7 @@
 //! tried in the order of `task_model.rs`.
 
 use crate::world::Shared;
-use crate::{end_name, number, play, play_with};
+use crate::{end_name, number, play, play_with, Who};
 use nexus_lib::task_loop::{Answer, Model, Request};
 use std::cell::RefCell;
 use std::io::Write;
@@ -129,7 +129,7 @@ fn a_real_model_on_the_simulated_desktop() {
     let all = seeds(number("NEXUS_TASKS", 12) as usize);
     for &seed in &all {
         let before = groq.asked;
-        let r = play_with(seed, Some(&mut groq));
+        let r = play_with(seed, Who::Both, Some(&mut groq));
         let right = r.truth.is_ok();
         done += u32::from(r.done() && right);
         told += u32::from(!r.done());

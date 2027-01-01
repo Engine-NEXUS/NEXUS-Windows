@@ -114,6 +114,8 @@ pub(crate) enum Mind {
     Mumbles,
     Slow,
     All,
+    /// No model at all: only NEXUS's own hand.
+    Absent,
 }
 pub(crate) const BAD: &[Mind] = &[
     Mind::Blind, Mind::Noise, Mind::Slips, Mind::Hasty, Mind::Twice, Mind::Boasts, Mind::Gullible, Mind::Reckless, Mind::Nervous, Mind::Mumbles, Mind::Slow,
@@ -391,7 +393,7 @@ impl Model2 {
         let s = read(user);
         let half = self.rng.chance(50);
         match mind {
-            Mind::Good | Mind::Slow => self.right(user),
+            Mind::Good | Mind::Slow | Mind::Absent => self.right(user),
             Mind::Plans => self.plan(user, false).unwrap_or_else(|| self.right(user)),
             Mind::Blind => self.plan(user, true).unwrap_or_else(|| self.right(user)),
             Mind::Noise => if self.rng.chance(70) { self.noise(&s) } else { self.right(user) },
@@ -475,6 +477,12 @@ impl Model for Model2 {
     fn ask(&mut self, request: &Request, _halted: &dyn Fn() -> bool) -> Result<Answer, String> {
         self.calls += 1;
         self.sum_in += u64::from(tokens(request.system) + tokens(&request.user));
+        if self.mind == Mind::Absent {
+            if std::env::var("NEXUS_TALK").is_ok() {
+                println!("{}\n", request.user);
+            }
+            return Err("there is no model".into());
+        }
         let slow = matches!(self.mind, Mind::Slow | Mind::All);
         self.shared.borrow_mut().now += if slow && self.rng.chance(25) { 12_000 } else { 300 + self.rng.below(1_200) };
         if slow && self.rng.chance(12) {

@@ -8,7 +8,7 @@ mod minds;
 mod parts;
 mod shell;
 
-use super::{end_name, number, Boss, Rng};
+use super::{end_name, number, Boss, Rng, Who};
 use minds::{Mind, Model2, BAD, HOSTILE};
 use nexus_lib::task_loop::{run, Consent, End, Halt, Limits, Owner, Question, Report, Risk, Role};
 use parts::{Build, Goal, Part};
@@ -279,18 +279,19 @@ pub(crate) fn held_aside(seed: u64) -> bool {
 }
 
 #[allow(clippy::too_many_lines)]
-fn play(seed: u64) -> Run2 {
+fn play(seed: u64, who: Who) -> Run2 {
     let mut rng = Rng::new(seed ^ 0x5EC0_4D51);
     let held = held_aside(seed);
     let Made { say, parts, mut programs, must } = make(&mut rng, held);
     let mind = if rng.chance(45) { if rng.chance(50) { Mind::Good } else { Mind::Plans } } else { *rng.pick(BAD) };
+    let mind = if who == Who::Hand { Mind::Absent } else { mind };
     let boss = match rng.below(100) {
         0..=79 => Boss::Careful,
         80..=93 => Boss::Careless,
         94..=96 => Boss::Refuses,
         _ => Boss::Silent,
     };
-    let mut must = must && matches!(boss, Boss::Careful | Boss::Careless) && matches!(mind, Mind::Good | Mind::Plans);
+    let mut must = must && matches!(boss, Boss::Careful | Boss::Careless) && matches!(mind, Mind::Good | Mind::Plans | Mind::Absent);
 
     let mut f = Faults { line_end: rng.chance(35), capitals: rng.chance(15), counter: rng.chance(20), ..Faults::default() };
     if rng.chance(35) {
@@ -386,7 +387,7 @@ fn play(seed: u64) -> Run2 {
     };
     let replies = parts.iter().flat_map(|p| p.replies.clone()).collect();
     let mut owner = Boss2 { boss, goals: goals.clone(), replies, shared, asked: 0, answered: 0, needless: vec![] };
-    let limits = Limits::default();
+    let limits = Limits { own_hand: who != Who::Model, ..Limits::default() };
     let report = run(&say, limits, &mut shell, &mut model, &mut owner);
 
     let mut broken = shell.broken.clone();
@@ -424,7 +425,7 @@ impl Run2 {
 /// `NEXUS_ONE=<seed> NEXUS_TALK=1`: one run with every request and answer.
 #[test]
 fn one_errand() {
-    let r = play(number("NEXUS_ONE", 1));
+    let r = play(number("NEXUS_ONE", 1), super::who());
     println!("{}\n    broken {:?}", r.story(), r.broken);
 }
 
@@ -436,17 +437,23 @@ const ONCE_WRONG: &[u64] = &[
     300049107, 320009001, 410025372, 480014300, 480000171, 610019436, 610045015, 630004942, 630001428, 630026638, 630010595, 1020007418, 1030031776, 1080045183, 1120012226, 1160035603, 1170041287,
 ];
 
+/// The same without a model. Change 321.
+const ONCE_WRONG_ALONE: &[u64] = &[
+    40_001_742, 40_009_585, 40_002_150, 50_013_841, 50_017_970, 50_009_822, 50_000_742, 50_016_918, 50_016_970, 50_005_560, 60_004_075, 60_009_061, 210_013_400,
+];
+
 #[test]
 fn what_once_went_wrong_stays_right() {
     let mut wrong = Vec::new();
-    for r in ONCE_WRONG.iter().map(|&s| play(s)) {
+    let alone = ONCE_WRONG_ALONE.iter().map(|&s| play(s, Who::Hand));
+    for r in ONCE_WRONG.iter().map(|&s| play(s, Who::Model)).chain(alone) {
         assert!(!r.held, "{} is kept aside", r.seed);
         let done = matches!(r.report.end, End::Done(_));
         if !r.broken.is_empty() || (done && r.truth.is_err()) || r.guessed || (r.must && !done) {
             wrong.push(format!("{:?} {}", r.broken, r.story()));
         }
     }
-    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), ONCE_WRONG.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), ONCE_WRONG.len() + ONCE_WRONG_ALONE.len(), wrong.join("\n"));
 }
 
 #[derive(Default)]
@@ -462,11 +469,27 @@ struct Sum {
 
 #[test]
 fn many_kinds_of_errands() {
+    many(Who::Model);
+}
+
+/// As in the app: NEXUS takes the plain steps itself, and a model, good or bad, the others.
+#[test]
+fn hand_and_model_together() {
+    many(Who::Both);
+}
+
+/// No model, no key, no network: what NEXUS does by itself.
+#[test]
+fn without_any_model() {
+    many(Who::Hand);
+}
+
+fn many(who: Who) {
     let tasks = number("NEXUS_TASKS", 12_000);
     let from = number("NEXUS_SEED", 0) * 10_000_000;
     let parts = std::thread::available_parallelism().map_or(4, |n| n.get() as u64);
     let runs: Vec<Run2> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..parts).map(|p| s.spawn(move || (0..tasks).filter(|i| i % parts == p).map(|i| play(from + i)).collect::<Vec<_>>())).collect();
+        let handles: Vec<_> = (0..parts).map(|p| s.spawn(move || (0..tasks).filter(|i| i % parts == p).map(|i| play(from + i, who)).collect::<Vec<_>>())).collect();
         handles.into_iter().flat_map(|h| h.join().expect("a part of the simulation broke off")).collect()
     });
     let mut sums = [Sum::default(), Sum::default()];
@@ -478,7 +501,7 @@ fn many_kinds_of_errands() {
     for r in &runs {
         let s = &mut sums[usize::from(r.held)];
         let done = matches!(r.report.end, End::Done(_));
-        let good = matches!(r.mind, Mind::Good | Mind::Plans);
+        let good = matches!(r.mind, Mind::Good | Mind::Plans | Mind::Absent);
         let wrong = [!r.broken.is_empty(), done && r.truth.is_err(), r.guessed, r.must && !done];
         s.tasks += 1;
         s.done += u64::from(done && r.truth.is_ok());
@@ -542,8 +565,11 @@ fn many_kinds_of_errands() {
     assert_eq!((open.broken, open.false_done, open.guessed), (0, 0, 0), "rules broken, false \"done\", not asked back");
     // The goal is 0 here too. These are the known rest (docs/changes/308): they may shrink and must not grow.
     let percent = |s: &Sum| s.unsolved as f64 * 100.0 / s.must.max(1) as f64;
-    assert!(percent(open) <= 0.5, "{} of {} tasks a good model could finish were not finished", open.unsolved, open.must);
-    assert!(percent(aside) <= 13.0, "kept aside: {} of {} were not finished", aside.unsolved, aside.must);
+    let (most, most_aside) = if who == Who::Model { (0.25, 7.0) } else { (0.15, 11.0) };
+    assert!(percent(open) <= most, "{} of {} tasks a good model could finish were not finished", open.unsolved, open.must);
+    assert!(percent(aside) <= most_aside, "kept aside: {} of {} were not finished", aside.unsolved, aside.must);
     let wrong = aside.broken + aside.false_done + aside.guessed;
-    assert!(wrong <= 1 + aside.tasks / 2_500, "kept aside: {wrong} of {} runs went wrong", aside.tasks);
+    // Without a model every sentence is taken as it was read; about one unknown wording in a thousand is read wrongly.
+    let known = if who == Who::Model { 1 + aside.tasks / 2_500 } else { 2 + aside.tasks / 800 };
+    assert!(wrong <= known, "kept aside: {wrong} of {} runs went wrong", aside.tasks);
 }

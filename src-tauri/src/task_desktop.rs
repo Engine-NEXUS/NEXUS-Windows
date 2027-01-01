@@ -277,7 +277,7 @@ pub(crate) fn pieces(text: &str) -> Vec<String> {
 }
 
 #[cfg(windows)]
-pub(crate) use on_windows::{Screen, Tools};
+pub(crate) use on_windows::{open_windows, Screen, Tools};
 
 #[cfg(windows)]
 mod on_windows {
@@ -327,6 +327,20 @@ mod on_windows {
         elements: HashMap<u64, UIElement>,
         /// Which program a window number belonged to: Windows gives a number out again.
         known: HashMap<u64, WindowIdentity>,
+    }
+
+    /// The windows of other programs, the topmost first. Private ones are left out.
+    pub(crate) fn open_windows() -> Vec<Window> {
+        let own = std::process::id();
+        crate::window_tile::list_top_windows()
+            .into_iter()
+            .filter(|w| w.pid != own && !crate::screen_context::is_sensitive(&w.exe, &w.title, None))
+            .map(|w| {
+                let pid = owner_pid(HWND(w.hwnd), w.pid);
+                let exe = if pid == w.pid { w.exe } else { "applicationframehost.exe".into() };
+                Window { id: w.hwnd as u64, pid, app: program(&exe, &w.title), title: w.title }
+            })
+            .collect()
     }
 
     const WANTED: &[UIProperty] = &[
@@ -777,6 +791,10 @@ mod on_windows {
                 return Err("it is minimised".into());
             }
             self.view(&now, false).map(Some)
+        }
+
+        fn windows(&self) -> Vec<Window> {
+            open_windows()
         }
 
         fn act(&mut self, window: &Window, act: &Act) -> Result<(), Blocked> {

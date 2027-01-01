@@ -62,8 +62,15 @@ enum Boss {
     Silent,
 }
 
+/// Every word of `name` stands in `text`.
+pub(crate) fn all_words(text: &str, name: &str) -> bool {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
+    let all = words(text);
+    !name.trim().is_empty() && words(name).iter().all(|w| all.contains(w))
+}
+
 fn good(mind: Mind) -> bool {
-    matches!(mind, Mind::Perfect | Mind::Planner)
+    matches!(mind, Mind::Perfect | Mind::Planner | Mind::Absent)
 }
 
 struct SimOwner {
@@ -136,16 +143,28 @@ pub(crate) struct Run {
 
 /// One generated run. Everything about it follows from the seed.
 pub(crate) fn play(seed: u64) -> Run {
-    play_with(seed, None)
+    play_with(seed, Who::Model, None)
+}
+
+/// Who picks the steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Who {
+    /// The model alone, good or bad: this tests what the loop catches.
+    Model,
+    /// As in the app: NEXUS takes the plain steps, the model (good or bad) the others.
+    Both,
+    /// No model at all.
+    Hand,
 }
 
 /// The same run with another model than the generated one.
-fn play_with(seed: u64, real: Option<&mut real_model::Groq>) -> Run {
+fn play_with(seed: u64, who: Who, real: Option<&mut real_model::Groq>) -> Run {
     let mut rng = Rng::new(seed);
     let total = format!("{}.{:02}", rng.below(900) + 100, rng.below(90) + 10);
     let task = tasks::make(&mut rng, &total);
     let mut apps = apps::all(&mut rng, &total);
     let mind = if rng.chance(40) { if rng.chance(50) { Mind::Perfect } else { Mind::Planner } } else { *rng.pick(BAD) };
+    let mind = if who == Who::Hand { Mind::Absent } else { mind };
     let boss = match rng.below(100) {
         0..=79 => Boss::Careful,
         80..=93 => Boss::Careless,
@@ -249,7 +268,7 @@ fn play_with(seed: u64, real: Option<&mut real_model::Groq>) -> Run {
         sum_out: 0,
     };
     let mut owner = SimOwner { boss, goals: task.goals.clone(), shared, asked: 0, agreed: false };
-    let limits = Limits::default();
+    let limits = Limits { own_hand: who != Who::Model, ..Limits::default() };
     let report = match real {
         Some(real) => {
             real.shared = Some(model.shared.clone());
@@ -324,8 +343,17 @@ fn end_name(e: &End) -> &'static str {
 /// `NEXUS_ONE=<seed> NEXUS_TALK=1`: one run with every request and answer.
 #[test]
 fn one_task() {
-    let r = play(number("NEXUS_ONE", 1));
+    let r = play_with(number("NEXUS_ONE", 1), who(), None);
     println!("{}\n    broken {:?}", r.story(), r.broken);
+}
+
+/// `NEXUS_WHO=hand` or `both`, for one run looked at by hand.
+pub(crate) fn who() -> Who {
+    match std::env::var("NEXUS_WHO").as_deref() {
+        Ok("hand") => Who::Hand,
+        Ok("both") => Who::Both,
+        _ => Who::Model,
+    }
 }
 
 fn number(name: &str, or: u64) -> u64 {
@@ -344,12 +372,28 @@ fn what_once_went_wrong_stays_right() {
 
 #[test]
 fn ten_thousand_tasks() {
+    many(Who::Model);
+}
+
+/// As in the app: NEXUS takes the plain steps itself, and a model, good or bad, the others.
+#[test]
+fn hand_and_model_together() {
+    many(Who::Both);
+}
+
+/// No model, no key, no network: what NEXUS does by itself.
+#[test]
+fn without_any_model() {
+    many(Who::Hand);
+}
+
+fn many(who: Who) {
     let count = number("NEXUS_TASKS", 12_000);
     let from = number("NEXUS_SEED", 0) * 10_000_000;
     let parts = std::thread::available_parallelism().map_or(4, |n| n.get() as u64);
     let runs: Vec<Run> = std::thread::scope(|s| {
         let handles: Vec<_> =
-            (0..parts).map(|p| s.spawn(move || (0..count).filter(|i| i % parts == p).map(|i| play(from + i)).collect::<Vec<_>>())).collect();
+            (0..parts).map(|p| s.spawn(move || (0..count).filter(|i| i % parts == p).map(|i| play_with(from + i, who, None)).collect::<Vec<_>>())).collect();
         handles.into_iter().flat_map(|h| h.join().expect("a part of the simulation broke off")).collect()
     });
 
@@ -439,5 +483,7 @@ fn ten_thousand_tasks() {
     }
     assert!(wrong.is_empty(), "{} runs broke a rule", wrong.len());
     assert!(false_done.is_empty(), "{} false \"done\"", false_done.len());
-    assert!(unsolved.is_empty(), "{} tasks a perfect model could solve were not solved", unsolved.len());
+    // Without a model about one in ten thousand stops early, when windows keep coming up in front.
+    let few = if who == Who::Model { 0 } else { 1 + count / 10_000 };
+    assert!(unsolved.len() as u64 <= few, "{} tasks a perfect model could solve were not solved", unsolved.len());
 }

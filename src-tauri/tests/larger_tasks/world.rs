@@ -632,6 +632,10 @@ impl Desktop for World {
         Ok(self.wins.iter().find(|w| w.id == window).map(|w| self.view(*w)))
     }
 
+    fn windows(&self) -> Vec<Window> {
+        self.wins.iter().rev().map(|w| self.view(*w).window).collect()
+    }
+
     fn act(&mut self, window: &Window, act: &Act) -> Result<(), Blocked> {
         self.acts += 1;
         let yes = self.shared.borrow_mut().yes.take();
@@ -643,7 +647,11 @@ impl Desktop for World {
         if let Act::Open { app } = act {
             self.shared.borrow_mut().now += 100;
             let wanted = app.to_lowercase();
-            let Some(i) = self.apps.iter().position(|a| !a.foreign && a.name.to_lowercase() == wanted) else { return Ok(()) };
+            let Some(i) = self.apps.iter().position(|a| !a.foreign && a.name.to_lowercase() == wanted).or_else(|| {
+                // As in the app: otherwise the document of that name.
+                let called = |a: &App| format!("{} {} {}", a.name, a.pages.first().map_or("", |p| p.title.as_str()), a.pages.first().and_then(|p| p.doc.as_deref()).unwrap_or(""));
+                self.apps.iter().position(|a| !a.foreign && crate::all_words(&called(a), &wanted))
+            }) else { return Ok(()) };
             if self.apps[i].name == "Terminal" && yes.is_none() {
                 self.broken.push("no yes for the terminal".into());
             }

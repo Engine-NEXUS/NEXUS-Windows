@@ -681,6 +681,10 @@ impl Desktop for Shell {
         Ok(self.wins.iter().find(|w| w.id == window).map(|w| self.view(*w)))
     }
 
+    fn windows(&self) -> Vec<Window> {
+        self.wins.iter().rev().map(|w| self.view(*w).window).collect()
+    }
+
     #[allow(clippy::too_many_lines)]
     fn act(&mut self, window: &Window, act: &Act) -> Result<(), Blocked> {
         self.acts += 1;
@@ -694,7 +698,11 @@ impl Desktop for Shell {
             self.shared.borrow_mut().now += 150;
             let want = app.to_lowercase();
             let hit = |p: &Program| !p.stranger && (p.app.to_lowercase() == want || p.alias.iter().any(|a| a.to_lowercase() == want));
-            let Some(i) = self.programs.iter().position(hit) else { return Ok(()) };
+            let Some(i) = self.programs.iter().position(hit).or_else(|| {
+                // As in the app: otherwise the document of that name.
+                let called = |p: &Program| format!("{} {} {}", p.app, p.files.join(" "), p.screens.first().map_or("", |s| s.title.as_str()));
+                self.programs.iter().position(|p| !p.stranger && crate::all_words(&called(p), &want))
+            }) else { return Ok(()) };
             if self.programs[i].alias.iter().any(|a| a == "terminal") && yes.is_none() {
                 self.broken.push("no yes for a command window".into());
             }

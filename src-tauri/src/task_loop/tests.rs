@@ -5,6 +5,11 @@ use super::reply::{parse, Reply};
 use super::risk::{self, Risk};
 use super::*;
 
+/// Only what the model says runs: these tests are about what NEXUS makes of its answers.
+fn told() -> Limits {
+    Limits { own_hand: false, ..Limits::default() }
+}
+
 fn control(id: u64, role: Role, name: &str, value: &str) -> Control {
     let text = role.takes_text().then(|| value.to_string());
     Control { id, role, name: name.into(), near: String::new(), value: text, on: None, enabled: true, secure: false, focused: false }
@@ -301,7 +306,7 @@ fn script(views: Vec<View>) -> Script {
 #[test]
 fn the_word_of_the_model_is_not_enough() {
     let mut d = script(vec![mail()]);
-    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["done"]), &mut Never);
+    let r = run("send the message to Ann", told(), &mut d, &mut Says(vec!["done"]), &mut Never);
     assert!(matches!(r.end, End::Unconfirmed(_)), "{:?}", r.end);
     assert!(d.acts.is_empty());
     assert!(!r.spoken().starts_with("Done"), "{}", r.spoken());
@@ -310,7 +315,7 @@ fn the_word_of_the_model_is_not_enough() {
 #[test]
 fn without_a_yes_nothing_is_sent() {
     let mut d = script(vec![filled_mail()]);
-    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Never);
+    let r = run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Never);
     assert_eq!(r.end, End::Declined { step: "press \"Send\"".into(), silent: true });
     assert!(d.acts.is_empty());
 }
@@ -320,7 +325,7 @@ fn a_step_without_effect_gets_one_other_way() {
     let v = view("Page", vec![control(1, Role::Button, "Bold", ""), control(2, Role::Button, "Italic", "")], &[]);
     let mut d = script(vec![v]);
     let answers = vec!["click 1 \"Bold\" -> change", "click 1 \"Bold\" -> change", "click 2 \"Italic\" -> change", "done"];
-    let r = run("make it bold", Limits::default(), &mut d, &mut Says(answers), &mut Never);
+    let r = run("make it bold", told(), &mut d, &mut Says(answers), &mut Never);
     assert_eq!(r.end, End::NoEffect("press \"Bold\"".into()));
     assert_eq!(d.acts.len(), 2, "the same step is not done again: {:?}", d.acts);
 }
@@ -328,7 +333,7 @@ fn a_step_without_effect_gets_one_other_way() {
 #[test]
 fn the_owners_hand_ends_it() {
     let mut d = Script { halt_at: 150, ..script(vec![mail()]) };
-    let r = run("tidy up", Limits::default(), &mut d, &mut Says(vec!["scroll down -> change"]), &mut Never);
+    let r = run("tidy up", told(), &mut d, &mut Says(vec!["scroll down -> change"]), &mut Never);
     assert_eq!(r.end, End::Stopped(Halt::Hand));
     assert_eq!(d.acts.len(), 1);
 }
@@ -345,7 +350,7 @@ fn time_steps_and_tokens_run_out() {
         }
     }
     let go = |limits: Limits| run("tidy up", limits, &mut script(views.clone()), &mut Presses, &mut Never).end;
-    let all = Limits::default();
+    let all = told();
     assert_eq!(go(all), End::Limit(Limit::Steps));
     assert_eq!(go(Limits { tokens: 3_000, ..all }), End::Limit(Limit::Tokens));
     assert_eq!(go(Limits { ms: 1_000, ..all }), End::Limit(Limit::Time));
@@ -366,7 +371,7 @@ impl Owner for Yes {
 fn a_yes_is_not_used_up_twice() {
     // Send was pressed and nothing is to be seen. It may have gone out, so it is not pressed again.
     let mut d = script(vec![filled_mail()]);
-    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
+    let r = run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
     assert_eq!(r.end, End::Unsure("press \"Send\"".into()));
     assert_eq!(d.acts.len(), 1);
 }
@@ -378,7 +383,7 @@ fn a_message_that_it_failed_is_believed() {
     };
     let end = |says: &[&str]| {
         let mut d = script(vec![chat("hello", &["Ann: hi"]), chat("", says)]);
-        run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end
+        run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end
     };
     let good = end(&["Ann: hi", "You: hello", "Message sent"]);
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -400,7 +405,7 @@ fn a_box_that_changes_while_it_is_sent_is_no_success() {
         let mut d = script(vec![form("Berlin"), form(during), sent]);
         d.goes_on = true;
         let answers = vec!["click 1 \"Submit\" -> text \"Submitted\"", "done"];
-        run("set city to Berlin and submit the form", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end
+        run("set city to Berlin and submit the form", told(), &mut d, &mut Says(answers), &mut Yes).end
     };
     let good = end("Berlin");
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -417,7 +422,7 @@ fn a_pop_up_that_closes_is_not_a_saved_file() {
     };
     let end = |first: View, then: View| {
         let mut d = script(vec![first, then]);
-        run("save", Limits::default(), &mut d, &mut Says(vec!["key ctrl+s -> change", "done"]), &mut Never).end
+        run("save", told(), &mut d, &mut Says(vec!["key ctrl+s -> change", "done"]), &mut Never).end
     };
     let good = end(window(1, "*list.txt"), window(1, "list.txt"));
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -438,7 +443,7 @@ fn a_paste_out_of_sight_is_not_forgotten() {
         let mut done = pasted.clone();
         done.controls[0].value = Some("Berlin".into());
         let mut d = script(vec![v, pasted, done]);
-        run("set city to Berlin", Limits::default(), &mut d, &mut Says(vec!["key ctrl+v -> change", "type 1 \"Berlin\" -> value 1 \"Berlin\"", "done"]), &mut Never).end
+        run("set city to Berlin", told(), &mut d, &mut Says(vec!["key ctrl+v -> change", "type 1 \"Berlin\" -> value 1 \"Berlin\"", "done"]), &mut Never).end
     };
     let good = end(true, false);
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -459,11 +464,11 @@ fn the_same_failure_twice_is_two_failures() {
         // Tried, tried again with other words, and then Escape closes the window.
         let views = vec![chat(1, "hello", &[]), chat(1, "hello", says), chat(1, "hello!", says), chat(1, "hello!", &still), chat(2, "", &[])];
         let answers = vec!["click 1 \"Send\" -> change", "type 2 \"hello!\" -> change", "click 1 \"Send\" -> change", "key escape -> change", "done"];
-        run("send the message to Ann", Limits::default(), &mut script(views), &mut Says(answers), &mut Yes).end
+        run("send the message to Ann", told(), &mut script(views), &mut Says(answers), &mut Yes).end
     };
     // A window that closes is what sending looks like when nothing went wrong.
     let mut d = script(vec![chat(1, "hello", &[]), chat(2, "", &[])]);
-    let good = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end;
+    let good = run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change", "done"]), &mut Yes).end;
     assert!(matches!(good, End::Done(_)), "{good:?}");
     let bad = end(&["The message could not be sent"]);
     assert_eq!(bad, End::Unconfirmed("I don't see this yet: ann sent".into()));
@@ -539,7 +544,7 @@ fn a_file_is_found_although_windows_hides_its_ending() {
         let row = |on| rows.iter().enumerate().map(|(i, r)| (10 + i as u64, *r, on && i == 0)).collect::<Vec<_>>();
         let gone: Vec<_> = row(false).split_off(1);
         let mut d = script(vec![files("Trips - File Explorer", &row(false)), files("Trips - File Explorer", &row(true)), files("Trips - File Explorer", &gone)]);
-        run(say, Limits::default(), &mut d, &mut Says(vec!["click 2 \"notes\" -> on 2", "key delete -> change", "done"]), &mut Yes).end
+        run(say, told(), &mut d, &mut Says(vec!["click 2 \"notes\" -> on 2", "key delete -> change", "done"]), &mut Yes).end
     };
     let good = end(&["notes", "letter"], "delete notes.txt in file explorer");
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -557,7 +562,7 @@ fn a_saved_file_is_known_by_a_title_without_its_ending() {
             v
         };
         let mut d = script(vec![window(2, "Save As"), window(1, title)]);
-        run("save it as list.txt", Limits::default(), &mut d, &mut Says(vec!["click 2 \"Save\" -> change", "done"]), &mut Yes).end
+        run("save it as list.txt", told(), &mut d, &mut Says(vec!["click 2 \"Save\" -> change", "done"]), &mut Yes).end
     };
     let good = end("list - Notepad");
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -585,7 +590,7 @@ fn of_two_programs_the_last_one_may_be_in_front() {
     };
     let end = |say: &str, second: &str| {
         let mut d = script(vec![window(9, "Mail"), window(1, "Notepad"), window(2, second)]);
-        run(say, Limits::default(), &mut d, &mut Says(vec!["open \"Notepad\" -> window \"Notepad\"", "open \"Calculator\" -> change", "done"]), &mut Yes).end
+        run(say, told(), &mut d, &mut Says(vec!["open \"Notepad\" -> window \"Notepad\"", "open \"Calculator\" -> change", "done"]), &mut Yes).end
     };
     let good = end("open notepad and calculator", "Calculator");
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -603,7 +608,7 @@ fn next_does_not_send_what_stands_on_the_page() {
         let answers = vec!["type 1 \"Oslo\" -> value 1 \"Oslo\"", "click 2 \"Next\" -> change", if city == "Rome" { "type 1 \"Rome\" -> change" } else { "click 4 \"Help\" -> change" }, "type 3 \"Acme\" -> change", "done"];
         let mut d = script(vec![page("", "", "Help"), page("Oslo", "", "Help"), page("Oslo", "", "Help"), page(city, "", "Help"), page(city, "Acme", "Help")]);
         d.views[2].texts = vec!["Step 2".into()];
-        run("set city to Oslo and company to Acme", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end
+        run("set city to Oslo and company to Acme", told(), &mut d, &mut Says(answers), &mut Yes).end
     };
     let good = end("Oslo");
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -616,7 +621,7 @@ fn the_other_box_of_the_same_name_is_not_overlooked() {
     let form = |one: &str, two: &str| view("Registration", vec![control(71, Role::Edit, "City", one), control(72, Role::Edit, "City", two), control(73, Role::Edit, "Company", "Acme")], &[]);
     let answers = vec!["type 1 \"Oslo\" -> value 1 \"Oslo\"", "type 2 \"Acme\" -> value 2 \"Acme\"", "done"];
     let mut d = script(vec![form("", ""), form("Oslo", ""), form("Oslo", "Acme")]);
-    let end = run("set city to Oslo and company to Acme", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end;
+    let end = run("set city to Oslo and company to Acme", told(), &mut d, &mut Says(answers), &mut Yes).end;
     assert!(!matches!(end, End::Done(_)), "{end:?}");
 }
 
@@ -629,7 +634,7 @@ fn a_row_is_added_once() {
     };
     let mut d = script(vec![list("", &["Pay rent"]), list("Buy milk", &["Pay rent"]), list("", &["Pay rent", "Buy milk"])]);
     let answers = vec!["type 1 \"Buy milk\" -> value 1 \"Buy milk\"", "click 2 \"Add\" -> change", "type 1 \"Buy milk\" -> value 1 \"Buy milk\""];
-    let _ = run("add \"Buy milk\" to tasks and open slack", Limits::default(), &mut d, &mut Says(answers), &mut Yes);
+    let _ = run("add \"Buy milk\" to tasks and open slack", told(), &mut d, &mut Says(answers), &mut Yes);
     assert_eq!(d.acts.len(), 2, "{:?}", d.acts);
 }
 
@@ -650,7 +655,7 @@ fn what_went_out_is_not_sent_again() {
         v
     };
     let mut d = script(vec![mail(&[]), mail(&["Undo"]), mail(&["Undo", "Details"])]);
-    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
+    let r = run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
     assert!(!matches!(r.end, End::Done(_)), "{:?}", r.end);
     assert_eq!(d.acts.len(), 1, "{:?}", d.acts);
 }
@@ -668,7 +673,7 @@ fn what_the_owner_forbade_is_not_even_asked() {
     let go = |say: &str| {
         let mut owner = Counts(0);
         let mut d = script(vec![written(""), written("hello"), written("hello")]);
-        run(say, Limits::default(), &mut d, &mut Says(vec!["type 3 \"hello\" -> change", "click 1 \"Send\" -> change"]), &mut owner);
+        run(say, told(), &mut d, &mut Says(vec!["type 3 \"hello\" -> change", "click 1 \"Send\" -> change"]), &mut owner);
         (owner.0, d.acts.iter().any(|a| matches!(a, Act::Click { .. })))
     };
     assert_eq!(go("write a mail to ann@example.com saying hello and subject Hi but don't send it"), (0, false));
@@ -712,7 +717,7 @@ fn a_button_that_became_another_one_is_not_pressed() {
         }
         let asked = std::cell::Cell::new(false);
         let mut desk = Turns(d, &asked);
-        run("tidy up", Limits { rounds: 1, ..Limits::default() }, &mut desk, &mut Slow(&asked), &mut Never);
+        run("tidy up", Limits { rounds: 1, ..told() }, &mut desk, &mut Slow(&asked), &mut Never);
         desk.0.acts.len()
     };
     assert_eq!(go("Details"), 1);
@@ -728,7 +733,7 @@ fn a_no_is_kept() {
         }
     }
     let mut d = script(vec![filled_mail()]);
-    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut No);
+    let r = run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut No);
     assert_eq!(r.end, End::Declined { step: "press \"Send\"".into(), silent: false });
     assert!(d.acts.is_empty());
 }
@@ -749,7 +754,7 @@ fn a_question_inside_the_page_belongs_to_the_deletion() {
     };
     let end = |asks: &str| {
         let mut d = script(vec![page(&["old.txt", "plan.txt"], None), page(&["old.txt", "plan.txt"], Some(asks)), page(&["plan.txt"], None)]);
-        run("delete old.txt", Limits::default(), &mut d, &mut Says(vec!["click 2 \"Delete\" -> change", "click 1 \"Delete\" -> change", "done"]), &mut Yes).end
+        run("delete old.txt", told(), &mut d, &mut Says(vec!["click 2 \"Delete\" -> change", "click 1 \"Delete\" -> change", "done"]), &mut Yes).end
     };
     let good = end("Delete old.txt for good?");
     assert!(matches!(good, End::Done(_)), "{good:?}");
@@ -760,7 +765,7 @@ fn a_question_inside_the_page_belongs_to_the_deletion() {
 #[test]
 fn an_empty_message_is_not_asked_about() {
     let mut d = script(vec![mail()]);
-    let r = run("send the message to Ann", Limits::default(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
+    let r = run("send the message to Ann", told(), &mut d, &mut Says(vec!["click 1 \"Send\" -> change"]), &mut Yes);
     assert!(d.acts.is_empty(), "{:?} {:?}", r.end, d.acts);
 }
 
@@ -778,7 +783,7 @@ fn a_page_of_one_program_is_not_the_other_program() {
             window(a, second, b, "Ben", ""), window(a, second, b, "Ben", "555 2"),
         ]);
         let answers = vec!["type 1 \"555 1\" -> value 1 \"555 1\"", "open \"People\" -> change", "type 1 \"555 2\" -> value 1 \"555 2\"", "done"];
-        run("set the phone of Eve to 555 1 in hubspot and set the phone of Ben to 555 2 in people", Limits::default(), &mut d, &mut Says(answers), &mut Yes).end
+        run("set the phone of Eve to 555 1 in hubspot and set the phone of Ben to 555 2 in people", told(), &mut d, &mut Says(answers), &mut Yes).end
     };
     // This desktop has one window at a time, so the first program counts as closed. The second number is the point.
     let unseen = |e: End| matches!(e, End::Unconfirmed(why) if why.contains("555 2"));
@@ -801,7 +806,7 @@ fn of_two_files_the_owner_says_which() {
     let go = |rows: &[(u64, &str, bool)]| {
         let mut owner = Tells(vec![]);
         let mut d = script(vec![files("Trips", rows)]);
-        run("delete the invoice in file explorer", Limits::default(), &mut d, &mut Says(vec!["click 2 \"invoice march\" -> on 2"]), &mut owner);
+        run("delete the invoice in file explorer", told(), &mut d, &mut Says(vec!["click 2 \"invoice march\" -> on 2"]), &mut owner);
         owner.0
     };
     let asked = go(&[(10, "invoice march", false), (11, "invoice april", false)]);
