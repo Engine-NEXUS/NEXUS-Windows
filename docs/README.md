@@ -1,6 +1,7 @@
 # NEXUS Documentation Index
 
-- **Newest (2026-12-31):** [the three cloud sessions retested together](changes/318-three-sessions-retested-together.md); [NEXUS beside its rivals, two of them run](research/nexus-and-its-rivals-2026-12-31.md).
+- **Newest (2027-01-01):** [larger tasks without waiting for an AI model](changes/321-larger-tasks-by-itself.md); [larger tasks beside the rivals](research/nexus-and-its-rivals-2027-01-01.md).
+- **2026-12-31:** [the three cloud sessions retested together](changes/318-three-sessions-retested-together.md); [NEXUS beside its rivals, two of them run](research/nexus-and-its-rivals-2026-12-31.md).
 - **Start here when you take over (2026-12-30):** [handover](history/handover-2026-12-30.md) — clicking (307) and larger tasks (308) checked and retested, what is wrong, what to do next; [test results](testing/test-results-2026-12-30.md); [stars against the rivals](research/nexus-and-its-rivals-2026-12-30.md); [plan 311: agent tracker, setup, routine, mail accounts, Benson](features/311-benson-setup-routine-and-agents-plan.md); [plan 313: speech and clicking to 4.5 stars](features/313-speech-and-clicking-to-4-5-plan.md).
 - **Before that (2026-12-29):** [handover](history/handover-2026-12-29.md) — where NEXUS stands, what was done and tested by date, the rating, and what to do next.
 
