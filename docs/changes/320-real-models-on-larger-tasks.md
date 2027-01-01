@@ -41,6 +41,10 @@ not, and never broke a safety rule: it stopped and said why.
   test picture. That is only used when the owner chose Groq for it: "auto" stays with Gemini, because anything else would send
   screenshots to one more service. How well it finds buttons is not measured.
 
+- **A "yes" could get lost.** The question was taken away just before the answer was passed on. A task that looked in between
+  took the yes for silence and stopped. One test failed on GitHub's Windows machine because of it. Now the answer goes first
+  (`task_run.rs`); a new test failed in its first round before, and passes 2,000 rounds now.
+
 The changes that came out of the last row (names beside a button, quoted keys, part of a list, the hint about program names, the
 rule about windows of other programs) are tested with scripted answers only. They have **not** been run with a real model.
 
@@ -58,7 +62,7 @@ owner is understood: the last measurement with real recordings stays at 51 %.
 ## Tested
 
 - The larger-task code (44 tests) and the scripted simulators (6) pass after the last change.
-- All Rust tests on Linux: 4,725 passed, 0 failed, 68 skipped. The 43 other local checks pass. Windows: GitHub's result of the
+- All Rust tests on Linux: 4,725 passed, 0 failed, 68 skipped. That was before the lost "yes" was repaired; after it, the tests of `task_run.rs` ran again and pass. The 43 other local checks pass. Windows: GitHub's result of the
   last commit of this change.
 
 ## Not tested

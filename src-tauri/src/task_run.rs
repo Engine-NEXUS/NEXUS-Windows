@@ -106,8 +106,12 @@ fn meant(question: &str, yes_no: bool, reply: Reply, text: &str) -> Option<Said>
 pub(crate) fn answered(asked: &Offer, reply: Reply, text: &str) -> bool {
     let Offer::LargerTask { question, yes_no } = asked else { return false };
     let Some(said) = meant(question, *yes_no, reply, text) else { return false };
+    // First the answer, then the question goes: `ask` takes a question without an answer for "the owner went on". The lock
+    // is held over both, so that this cannot take away the next question.
+    let mut to = lock(&ANSWER);
+    let taken = to.take().is_some_and(|to| to.send(said).is_ok());
     offer::clear();
-    lock(&ANSWER).take().is_some_and(|to| to.send(said).is_ok())
+    taken
 }
 
 /// Ask with `say`, and wait for the answer. `None`: no answer, or the owner went on to something else.
@@ -404,6 +408,28 @@ mod tests {
         assert!(stop() && place.0.load(Ordering::SeqCst));
         drop(place);
         assert!(!running());
+    }
+
+    /// The answer used to come after the question was taken away. A task that looked in between took the owner's yes for
+    /// silence. Seen on Windows on 2027-01-01.
+    #[test]
+    fn an_answer_is_never_lost_between_two_looks() {
+        let _g = offer::TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = Offer::LargerTask { question: SEND.to_string(), yes_no: true };
+        for round in 0..2_000 {
+            let (to, from) = mpsc::channel();
+            *lock(&ANSWER) = Some(to);
+            offer::set(asked.clone(), true);
+            let owner = std::thread::spawn({
+                let asked = asked.clone();
+                move || answered(&asked, offer::classify("yes"), "yes")
+            });
+            while offer::peek().is_some() {
+                std::hint::spin_loop();
+            }
+            assert_eq!(from.try_recv().ok(), Some(Said::Yes), "round {round}: the question is gone, so the answer must be here");
+            assert!(owner.join().unwrap());
+        }
     }
 
     #[test]
