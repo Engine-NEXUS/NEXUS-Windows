@@ -58,7 +58,8 @@ owner is understood: the last measurement with real recordings stays at 51 %.
 ## Tested
 
 - The larger-task code (44 tests) and the scripted simulators (6) pass after the last change.
-- The full Rust suite and the other local checks were still running when this was first committed.
+- All Rust tests on Linux: 4,725 passed, 0 failed, 68 skipped. The 43 other local checks pass. Windows: GitHub's result of the
+  last commit of this change.
 
 ## Not tested
 
