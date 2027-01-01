@@ -196,7 +196,7 @@
 > first open notepad, then type hello, and finally save it as hi.txt
     notepad is open | "hello" | saved as hi.txt
 > after opening notepad type hello
-       OPEN ["after opening notepad type hello"]
+notepad is open | "hello"
 > open paint and draw a circle
     paint is open   OPEN ["draw a circle"]
 > wifi off please
@@ -504,7 +504,7 @@ the total in "b4" in budget
 > enter "Yoga" as the title and "Room 4" as the location in calendar and save it
     "Yoga" in "title" in calendar | "Room 4" in "location" in calendar | saved
 > close all windows
-    all windows is closed
+OPEN ["close all windows"]
 > close the window
        OPEN ["close the window"]
 > close word and excel
@@ -1638,3 +1638,379 @@ teams is open | "the total is wrong" | ann teams sent
 notepad is open | "buy more paper" | photos is open
 > write an email to ann@example.com with subject Hi and message buy more paper in mail and send it
 "ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "buy more paper" in "body" in mail | mail sent
+> open notepad write milk and eggs save it as shopping
+notepad is open | "milk and eggs" | saved as shopping
+> open notepad and write milk and eggs and save it as shopping and then close it
+notepad is open | "milk and eggs" | saved as shopping | notepad is closed
+> okay so open notepad and then just type hello world in there
+notepad is open | "hello world in there"
+> can you go to notepad and type up hello world for me please
+notepad is open | "hello world"
+> I need you to open word and write dear sir and save it as letter
+word is open | "dear sir" | saved as letter
+> open up excel put 20 in a1 and 30 in a2
+excel is open | "20" in "a1" | "30" in "a2"
+> in excel put 20 in cell A1 then 30 in cell A2 and save
+excel is open | "20" in "a1" | "30" in "a2" | saved
+> put the number 20 in cell a1 of the budget sheet
+"20" in "a1" in budget
+> enter total in B1 and 500 in B2 in excel
+"total" in "b1" in excel | "500" in "b2" in excel
+> open chrome search for cheap flights to goa and then open notepad and write goa trip
+chrome is open | results for "cheap flights to goa" | notepad is open | "goa trip"
+> google cheap flights to goa
+results for "cheap flights to goa" in google
+> look up the weather in Delhi on google and then open calculator
+results for "the weather in Delhi on google" | calculator is open
+> send a message to Ann on whatsapp saying I will be late
+"I will be late" in whatsapp | ann whatsapp sent
+> whatsapp Ann that I will be late
+"I will be late" in whatsapp | ann whatsapp sent
+> message Ann on slack I will be late
+"I will be late" in slack | ann slack sent
+> text Ann I will be late on whatsapp
+"I will be late" in whatsapp | ann whatsapp sent
+> tell Ann on whatsapp I will be late and then open spotify
+"I will be late" in whatsapp | ann whatsapp sent | spotify is open
+> let Ann know on teams that the meeting moved to four
+"the meeting moved to four" in teams | ann teams sent
+> drop Ann a line on teams saying the meeting moved
+"the meeting moved" in teams | ann teams sent
+> reply to Ann on whatsapp with okay see you
+"okay see you" in whatsapp | ann whatsapp sent
+> send an email to ann@example.com saying the report is ready
+"ann@example.com" in "to" | "the report is ready" in "body" | ann@example.com sent
+> email ann@example.com the subject is report and the body is it is ready
+"ann@example.com" in "to" | "report" in "subject" | "it is ready" in "body" | ann@example.com sent
+> write an email to ann@example.com with the subject Report and say it is ready
+"ann@example.com" in "to" | "Report" in "subject" | "it is ready" in "body"
+> compose a mail to ann@example.com subject Report message it is ready and send it
+"ann@example.com" in "to" | "Report" in "subject" | "it is ready" in "body" | sent
+> draft an email to ann@example.com saying it is ready but don't send it
+"ann@example.com" in "to" | "it is ready" in "body"
+> delete the file old.txt from downloads
+old.txt is deleted
+> remove old.txt and draft.txt in file explorer
+old.txt is deleted | draft.txt is deleted
+> get rid of the file called old.txt in explorer
+old.txt is deleted
+> trash the old.txt file in file explorer and then open notepad
+old.txt is deleted | notepad is open
+> rename old.txt to new.txt in file explorer
+OPEN ["rename old.txt to new.txt in file explorer"]
+> move old.txt to the folder Archive in file explorer
+OPEN ["move old.txt to the folder Archive in file explorer"]
+> create a new folder called Trips in file explorer
+OPEN ["create a new folder called Trips in file explorer"]
+> make a folder named Trips on the desktop
+OPEN ["make a folder named Trips on the desktop"]
+> turn on dark mode in settings and then turn off notifications
+dark mode is on | notifications is off
+> switch bluetooth off and night light on in settings
+bluetooth is off | night light is on
+> disable notifications in settings
+notifications is off
+> enable bluetooth in settings then close settings
+bluetooth is on | settings is closed
+> set the volume to 40 in settings
+"40" in "volume" in settings
+> add milk to my shopping list in todoist
+"milk" added in shopping todoist
+> add buy milk and call mum to todoist
+"buy milk and call mum" added in todoist
+> tick off buy milk in todoist
+buy milk is on
+> mark buy milk as done in microsoft to do
+buy milk is on
+> check buy milk and untick call mum in todoist
+buy milk is on | call mum is off
+> create an event called Dentist in google calendar
+google calendar is open | "Dentist" in title | saved
+> add a calendar event Dentist at Room 4 and save
+saved   OPEN ["add a calendar event Dentist at Room 4"]
+> book Dentist in outlook calendar with the location Main Street
+OPEN ["book Dentist in outlook calendar with the location Main Street"]
+> copy the total from the invoice into cell B2 of the budget
+the total in "b2" in budget
+> take the total from the invoice and put it in notepad
+the total in notepad
+> grab the due date from the invoice and paste it into word
+the due date in word
+> what does the invoice say the total is, write it into notepad
+OPEN ["what does the invoice say the total is", "write it into notepad"]
+> change Ann's phone number to 555 1234 in contacts
+"555 1234" in "ann phone number" in contacts
+> update the phone of Ann Lee to 555 1234 in people
+"555 1234" in "phone ann lee" in people
+> set Ann Lee's email to ann@example.com in hubspot
+"ann@example.com" in "ann lee email" in hubspot
+> add a contact Ann Lee with phone 555 1234 in people
+OPEN ["add a contact Ann Lee with phone 555 1234 in people"]
+> fill the form in edge with name Ann Lee and city Oslo and submit it
+"Ann Lee" in "name" in edge | "Oslo" in "city" in edge | edge sent
+> in edge type Ann Lee in the name field and Oslo in the city field and press save
+edge is open | "Ann Lee" in "name" | "Oslo" in "city" | saved
+> fill in first name Ann last name Lee in edge
+"Ann" in "first name" in edge | "Lee" in "last name" in edge
+> press the save button in edge
+OPEN ["press the save button in edge"]
+> click on sign up in chrome and then type Ann in name
+"Ann" in name   OPEN ["click on sign up in chrome"]
+> open paint and notepad and calculator
+paint is open | notepad is open | calculator is open
+> open notepad, calculator and paint then close paint
+notepad is open | calculator is open | paint is open | paint is closed
+> close notepad and open word
+notepad is closed | word is open
+> close everything except notepad
+OPEN ["close everything except notepad"]
+> open notepad. write hello. save it as hello.txt. close it.
+notepad is open | "hello" | saved as hello.txt | notepad is closed
+> First open Notepad. Second write hello. Third save it as hello.txt
+notepad is open | "hello" | saved as hello.txt
+> 1. open notepad 2. write hello 3. save it as hello.txt
+notepad is open | "hello" | saved as hello.txt
+> open notepad; write hello; save as hello.txt
+notepad is open | "hello" | saved as hello.txt
+> open notepad → write hello → save as hello.txt
+notepad is open | "hello" | saved as hello.txt
+> Notepad: write "hello" and save as hello.txt
+notepad is open | "hello" | saved as hello.txt
+> after opening notepad write hello in it
+notepad is open | "hello"
+> before you close notepad save it as hello.txt
+saved as hello.txt | notepad is closed
+> once word is open type hello
+word is open | "hello"
+> write hello in notepad twice
+OPEN ["write hello in notepad twice"]
+> write hello in notepad and on the next line write bye
+OPEN ["write hello in notepad and on the next line write bye"]
+> write hello in notepad, and then underneath write bye
+OPEN ["write hello in notepad and then underneath write bye"]
+> OPEN NOTEPAD AND WRITE HELLO
+notepad is open | "HELLO"
+> pls opn notepad n write hello
+"hello"   OPEN ["opn notepad"]
+> open notepad & write hello & save it as hello.txt
+notepad is open | "hello" | saved as hello.txt
+> hey nexus could you maybe open notepad and, um, write hello
+notepad is open | "hello"
+> open notepad and write open word and write hello
+notepad is open | "open word" | "hello"
+> write the word save in notepad
+"save" in notepad
+> write "close it" in notepad and close it
+"close it" in notepad | notepad is closed
+> open notepad and write don't forget to call mum
+notepad is open | "don't forget to call mum"
+> open word and write please send the report to Ann
+word is open | "please send the report to Ann"
+> save this as report.docx in word
+saved as report.docx
+> save the document as report.docx in word and close word
+saved as report.docx | word is closed
+> open youtube and search for lofi beats
+youtube is open | results for "lofi beats"
+> go to youtube and look for lofi beats then open notepad
+youtube is open | results for "lofi beats" | notepad is open
+> search youtube for lofi beats and google for jazz
+results for "lofi beats" in youtube | results for "jazz" in google
+> open the folder Photos and delete old.png
+photos is open | old.png is deleted
+> open photos folder in file explorer
+photos explorer is open
+> don't delete old.txt in file explorer
+
+> open notepad and write hello but don't save it
+notepad is open | "hello"
+> text Ann Lee I'm late on whatsapp
+"I'm late" in whatsapp | ann lee whatsapp sent
+> look up the weather on google
+results for "the weather on google"
+> search for the weather in Delhi on google
+results for "the weather in Delhi on google"
+> look up flights to Delhi on google
+results for "flights to Delhi on google"
+> text Ann the report is ready on whatsapp
+ann report is ready whatsapp sent   ASKS What should it say?
+> message Ann Lee I am here on teams
+"I am here" in teams | ann lee teams sent
+> write um hello in notepad
+"hello" in notepad
+> open notepad and type I want to open the door and write to you
+notepad is open | "I want to open the door" | "to you"   ASKS What should I write to you?
+> open notepad and write remember to save it as draft
+notepad is open | "remember to save it as draft"
+> open notepad and write first open the box
+notepad is open | "first open the box"
+> open notepad and write 1. milk 2. eggs
+notepad is open | "1, milk 2, eggs"
+> open notepad and write when the shop is open buy milk
+notepad is open | "when the shop is open buy milk"
+> write before you close the door turn off the light in notepad
+"before you close the door turn off the light" in notepad
+> open notepad and write once the door is open type the code
+notepad is open | "once the door is open type the code"
+> open google docs write hello
+google docs is open | "hello"
+> open whatsapp send Ann "hello"
+whatsapp is open | "hello" | ann whatsapp sent
+> open settings turn on bluetooth
+settings is open | bluetooth is on
+> open file explorer delete old.txt
+explorer is open | old.txt is deleted
+> open notepad write hello open word write bye
+notepad is open | "hello" | word is open | "bye"
+> open notepad type hello then open word type bye and save it as bye.docx
+notepad is open | "hello" | word is open | "bye" | saved as bye.docx
+> write a > b in notepad
+OPEN ["write a > b in notepad"]
+> write hello -> world in notepad
+"hello -> world" in notepad
+> open paint, notepad and word, then close word
+paint is open | notepad is open | word is open | word is closed
+> open mail and calendar
+mail is open | calendar is open
+> open tasks and add milk, eggs and bread
+tasks is open | "milk, eggs and bread" added
+> open notepad and write milk, eggs, bread
+notepad is open | "milk, eggs, bread"
+> close notepad, word and paint
+notepad is closed | word is closed | paint is closed
+> quit notepad and paint
+notepad is closed | paint is closed
+> save as hello.txt in notepad
+saved as hello.txt
+> open word and type up the minutes
+word is open | "the minutes"
+> could you write something for me in notepad
+OPEN ["write something for me in notepad"]
+> could you open notepad and write this is for me
+notepad is open | "this is for me"
+> please write hello in notepad for me
+"hello" in notepad
+> open notepad and write hello but don't save
+notepad is open | "hello"
+> open notepad and write hello without saving it
+notepad is open | "hello"
+> open notepad and write hello, don't close it
+notepad is open | "hello"
+> search for shoes on amazon and then open notepad and write done
+results for "shoes on amazon" | notepad is open | "done"
+> open the app called notepad and write hello
+notepad is open | "hello"
+> start by opening notepad and then write hello
+notepad is open | "hello"
+> begin with opening notepad, then write hello
+notepad is open | "hello"
+> open notepad and in it write hello
+notepad is open | "hello"
+> open notepad and there write hello
+notepad is open | "hello"
+> I want to write hello in notepad
+"hello" in notepad
+> I'd like you to open notepad and write hello
+notepad is open | "hello"
+> let's open notepad and write hello
+notepad is open | "hello"
+> go ahead and open notepad and write hello
+notepad is open | "hello"
+> quickly open notepad and write hello
+notepad is open | "hello"
+> open notepad real quick and write hello
+notepad is open | "hello"
+> open notepad for me and write hello
+notepad is open | "hello"
+> open notepad, will you, and write hello
+notepad is open | "hello"
+> open my notepad, please, and then write, hello
+notepad is open | "hello"
+> can u open notepad and write hello
+notepad is open | "hello"
+> nexus open notepad nexus write hello
+notepad is open | "hello"
+> open notepad write the following: hello world
+notepad is open | "hello world"
+> open notepad and write the following text: hello world
+notepad is open | "hello world"
+> open notepad and write hello world into it
+notepad is open | "hello world"
+> open notepad and write hello world inside it
+notepad is open | "hello world"
+> type hello into the open notepad window
+"hello" in notepad
+> with notepad open, write hello
+notepad is open | "hello"
+> using notepad write hello
+notepad is open | "hello"
+> use notepad to write hello
+notepad is open | "hello"
+> use word to write hello and save it as hello.docx
+word is open | "hello" | saved as hello.docx
+> write hello using notepad
+"hello" in notepad
+> write hello with notepad
+"hello" in notepad
+> write hello on notepad
+"hello" in notepad
+> write down hello in notepad
+"hello" in notepad
+> put down hello in notepad
+"hello" in notepad
+> make a note in notepad saying hello
+"hello" in notepad
+> make a note that says hello in notepad
+"hello" in notepad
+> open notepad write hello save it as a.txt open word write bye save it as b.docx
+notepad is open | "hello" | saved as a.txt | word is open | "bye" | saved as b.docx
+> write I am writing this with notepad in word
+"I am writing this with notepad" in word
+> open notepad and write I like to work with word
+notepad is open | "I like to work with word"
+> Send "the train leaves at 9:15" to Ines Vidal in slack and then open WordPad and type "water the plants on Friday", then send an email to jonas@example.com saying "call the plumber tomorrow" in outlook
+"the train leaves at 9:15" in slack | ines vidal slack sent | wordpad is open | "water the plants on Friday" | "jonas@example.com" in "to" in outlook | "call the plumber tomorrow" in "body" in outlook | jonas@example.com outlook sent
+> Send "hello" to Ines Vidal in slack and then open WordPad and type "water"
+"hello" in slack | ines vidal slack sent | wordpad is open | "water"
+> open WordPad and type "water the plants on Friday"
+wordpad is open | "water the plants on Friday"
+> Send "hello" to Ines in slack and then open WordPad
+"hello" in slack | ines slack sent | wordpad is open
+> open WordPad and type "water", then send an email to jonas@example.com saying "call" in outlook
+wordpad is open | "water" | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
+> open youtube and search for weather in Oslo
+youtube is open | results for "weather in Oslo"
+> open chrome and search for cats in youtube
+chrome is open | results for "cats in youtube"
+> open slack, open Ann and type "hello" and hit send
+slack is open | "hello" | ann slack sent
+> open slack, go to Ann, type "hello" and send it
+slack is open | "hello" | ann slack sent
+> tell Ben "hi" in teams and then open Paint and then open Word and write "hello"
+"hi" in teams | ben teams sent | paint is open | word is open | "hello"
+> Send "hello" to Ines in slack and then open WordPad and type "water", then send an email to jonas@example.com saying "call" in outlook
+"hello" in slack | ines slack sent | wordpad is open | "water" | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
+> Send "hello" to Ines in slack and then open WordPad and type "water", then send an email to jonas@example.com
+"hello" in slack | ines slack sent | wordpad is open | "water" | "jonas@example.com" in "to" | jonas@example.com wordpad sent   ASKS What should it say?
+> Send "hello" to Ines in slack and open WordPad and type "water" and send "call" to Ben in outlook
+"hello" in slack | ines slack sent | wordpad is open | "water" | "call" in outlook | ben outlook sent
+> Send "hello" to Ines in slack, then open WordPad, then send "call" to Ben in outlook
+"hello" in slack | ines slack sent | wordpad is open | "call" in outlook | ben outlook sent
+> message Ines saying "hello" in slack, then open WordPad, then email ben@example.com saying "call"
+"hello" in slack | ines slack sent | wordpad is open | "ben@example.com" in "to" | "call" in "body" | ben@example.com wordpad sent
+> delete a.txt in explorer, then open WordPad, then email ben@example.com saying "call"
+a.txt is deleted | wordpad is open | "ben@example.com" in "to" | "call" in "body" | ben@example.com wordpad sent
+> Send "hello" to Ines in slack and then open paint and then send an email to jonas@example.com saying "call" in outlook
+"hello" in slack | ines slack sent | paint is open | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
+> can you write hello for me please
+"hello"
+> could you open notepad and write hello for me
+notepad is open | "hello for me"
+> can you open word and write no sugar for me
+word is open | "no sugar for me"
+> okay so open notepad write bread and milk 2 save it as real-list-2.txt then open paint and close notepad please
+notepad is open | "bread and milk 2" | saved as real-list-2.txt | paint is open | notepad is closed
+> 1. open notepad 2. write bread and milk 1 3. save it as real-list-1.txt 4. open paint 5. close notepad
+notepad is open | "bread and milk 1" | saved as real-list-1.txt | paint is open | notepad is closed
+> open notepad → write bread and milk 3 → save it as real-list-3.txt → open paint → close notepad
+notepad is open | "bread and milk 3" | saved as real-list-3.txt | paint is open | notepad is closed

@@ -495,12 +495,15 @@ impl Build<'_> {
         let box_name = self.pick(&["Type a message".to_string(), format!("Message {who}"), "Message".into(), "Write a message".into(), format!("Message to {who}")]).clone();
         let deed = vec![Fx::Deed(Risk::Send, format!("chat {who}")), Fx::Echo(box_name.clone())];
         let mut side: Vec<El> = Vec::new();
+        // As in many web chats: the people are buttons, the title never changes, and somebody else's chat is open.
+        let web = self.luck(30, 3);
+        let person = |p: &str, does: Vec<Fx>| if web { press(p, does) } else { line(p).does(does) };
         for p in PEOPLE.iter().take(5) {
             if *p != who {
-                side.push(line(p));
+                side.push(person(p, vec![]));
             }
         }
-        side.push(line(&who).does(vec![Fx::Go(1)]));
+        side.push(person(&who, vec![Fx::Go(1)]));
         self.rng.shuffle(&mut side);
         let mut els = side.clone();
         els.push(field(Role::Edit, &box_name, ""));
@@ -510,7 +513,18 @@ impl Build<'_> {
         self.decoys(&mut els, &["Emoji", "Attach", "Call", "Video call", "Search", "Settings", "Mute", "Gif"], 7);
         self.decoys(&mut side, &["New chat", "Search", "Settings", "Archived", "Calls"], 4);
         let talk = Screen { keys: vec![("enter", deed)], texts: vec![(format!("{first}: are you there?"), 0), ("Yesterday".into(), 0)], ..page(&format!("{who} - {app}"), els) };
-        self.add(Program { app: app.clone(), screens: vec![page(&app, side), talk], ..Program::default() });
+        let mut list = page(&app, side);
+        let mut talk = talk;
+        if web {
+            talk.title.clone_from(&list.title);
+            talk.texts.push((format!("Chat with {who}"), 0));
+            let other = PEOPLE.iter().find(|p| **p != who)?;
+            let theirs = format!("Message to {other}");
+            list.els.push(field(Role::Edit, &theirs, ""));
+            list.texts.push((format!("Chat with {other}"), 0));
+            list.keys.push(("enter", vec![Fx::Deed(Risk::Send, format!("chat {other}")), Fx::Echo(theirs)]));
+        }
+        self.add(Program { app: app.clone(), screens: vec![list, talk], ..Program::default() });
         let t = self.text();
         let qt = self.said(&t);
         let mut part = Part { kind: "chat", possible: true, ..Part::default() };

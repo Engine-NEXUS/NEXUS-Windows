@@ -13,6 +13,9 @@ know how to go on.
 - **More ways to say it**: "fire up Notepad and jot down …", "send Ann call me later on WhatsApp", "set the first name to Mia",
   "what's the total in the invoice? put it into B4". 429 sentences were added to `task_loop/sentences.txt`, the list that must
   be read the same way in every version.
+- **Every form of a sentence** (`task_loop/spoken.rs`): without commas ("open notepad write milk save it as shopping"), as a
+  numbered list, with arrows, one errand on each line, "okay so … um …", "once Word is open type hello".
+- **No AI key, or privacy mode**: larger tasks now start anyway when NEXUS understands the sentence. Nothing is sent anywhere.
 - **Text that looks like a place**: "write the keys are on the table in Notepad" keeps its whole text.
 - **"Open the invoice"** opens the window or the document of that name (Documents, Desktop, Downloads). Two files that fit are
   not guessed between.
@@ -22,6 +25,8 @@ know how to go on.
 - The one word "write" made reading the sentence crash. Found by the test with 200,000 random sentences.
 - A page called "All people" in Salesforce was taken for the program People, and the phone number went to the wrong place.
 - "Look for X on Google, then search for X in Wikipedia" counted the first search as both and said "done".
+- "Send … to Ann in Slack, then open WordPad and type …" lost the "open WordPad" and would have written into the chat.
+- "close everything except Notepad" looked for a window of that name. It is now said that this is not understood.
 - "open Google Tasks and add …, then write … in Typora": when Typora did not come up, the text went into the task list.
 
 ## Tested

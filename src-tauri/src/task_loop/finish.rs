@@ -70,6 +70,9 @@ fn has_all(text: &str, wanted: &[String]) -> bool {
     !wanted.is_empty() && wanted.iter().all(|w| have.iter().any(|h| same_word(h, w)))
 }
 
+/// Where people search.
+pub(crate) const SITES: &[&str] = &["google", "youtube", "wikipedia", "amazon", "bing", "ebay", "github", "reddit", "netflix", "spotify", "chrome", "edge", "firefox", "opera", "brave", "vivaldi", "duckduckgo"];
+
 /// Does this name mean this window?
 pub(crate) fn names(name: &str, w: &Window) -> bool {
     names_words(&words(name), w)

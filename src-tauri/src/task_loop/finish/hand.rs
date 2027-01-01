@@ -19,6 +19,8 @@ const LEAVE: &[&str] = &[
 ];
 /// Those that are never the "no" to something the owner wanted.
 const NAGS: &[&str] = &["not now", "no thanks", "no thank you", "maybe later", "later", "remind me later", "remind me tomorrow", "ask me later", "skip for now", "got it"];
+/// What shows the rest of a form.
+const MORE: &[&str] = &["more details", "show more", "show details", "more fields", "more options", "see more", "advanced", "more", "details", "expand"];
 const YES: &[&str] = &["yes", "ok", "confirm", "continue"];
 /// The same step at most so often. After that the model may have a better idea.
 const MOST_TRIES: u32 = 3;
@@ -64,7 +66,8 @@ const PAGES: &[(&[&str], &[&str])] = &[
     (&["sound", "volume", "mute"], &["sound", "audio", "system"]),
     (&["notifications", "disturb", "focus", "banners"], &["notifications", "system"]),
     (&["sync", "account", "backup"], &["account", "accounts", "sync"]),
-    (&["magnifier", "narrator", "contrast", "captions", "scrollbars"], &["accessibility", "ease"]),
+    (&["scrollbars", "animation", "animations"], &["visual", "accessibility", "ease"]),
+    (&["magnifier", "narrator", "contrast", "captions"], &["accessibility", "ease"]),
 ];
 
 /// What was tried in this run.
@@ -96,6 +99,8 @@ pub(crate) struct Hand {
     came: HashMap<String, u32>,
     /// Nothing came up for this one the first time.
     slow: Option<String>,
+    /// The row of the person whose chat was opened last, and whether the screen changed then.
+    chat: Option<(String, bool)>,
     /// Names nothing came up for.
     unknown: Vec<String>,
 }
@@ -148,8 +153,6 @@ fn only_words(all: &str) -> bool {
     all[i] == "to" || (all[i] != "into" && all.get(i + 1).is_some_and(|w| ["the", "a", "an", "my", "your", "our", "his", "her", "their", "this", "that"].contains(&w.as_str())))
 }
 
-const SITES: &[&str] = &["google", "youtube", "wikipedia", "amazon", "bing", "ebay", "github", "reddit", "netflix", "spotify", "chrome", "edge", "firefox", "opera", "brave", "vivaldi", "duckduckgo"];
-
 /// Which page this is, whatever counts or blinks on it.
 fn page_shown(view: &View) -> String {
     let names = view.controls.iter().filter(|c| c.role == Role::Check).map(|c| c.name.as_str());
@@ -195,6 +198,10 @@ impl Finish {
             return (hand.loading < MOST_LOADING).then_some((Act::Wait { ms: 700 }, Expect::Change));
         }
         if let Some(b) = self.own_question(view).filter(|_| mine) {
+            return hand.may(click(b)?, view);
+        }
+        // "Get our newsletter?" in the middle of a page: what lies behind it takes nothing.
+        if let Some(b) = button(view, NAGS).filter(|b| mine && b.role == Role::Button && self.asks_nothing(view) && hand.times(&Act::Click { control: b.id }, view) == 0) {
             return hand.may(click(b)?, view);
         }
         let next = match self.tracks.iter().position(|t| !t.seen) {
@@ -352,6 +359,9 @@ impl Finish {
     fn toward(&self, i: usize, view: &View, mine: bool, hand: &mut Hand) -> Next {
         let t = &self.tracks[i];
         let w = &view.window;
+        if let Some(next) = self.folder(i, view) {
+            return next;
+        }
         let in_place = self.stands_in(i, view, hand);
         if !mine || !in_place {
             if let Some(b) = self.to_keep(view).filter(|_| mine) {
@@ -372,7 +382,16 @@ impl Finish {
             Check::Window { .. } => self.go_to(i, hand),
             Check::Text { label, place, text, whole } => {
                 match self.addressee(i, view) {
-                    Some(Ok(to)) => return click(to),
+                    Some(Ok((to, shown))) => {
+                        let row = mark(&Act::Click { control: to.id }, view);
+                        let changed = hand.chat.as_ref().is_some_and(|(open, changed)| *open == row && *changed);
+                        // Not every chat says in its list or its title who it is open with.
+                        let open = hand.chat.as_ref().is_some_and(|(open, _)| *open == row) && hand.tried.contains_key(&row) && (shown == Some(true) || (shown.is_none() && changed));
+                        if !open {
+                            hand.chat = Some((row, false));
+                            return click(to);
+                        }
+                    }
                     // Nobody of that name is to be seen: never into whatever chat happens to be open.
                     Some(Err(())) if label.is_empty() => return if view.cut { hand.scroll(view) } else if hand.waits < LATE { hand.wait() } else { None },
                     _ => {}
@@ -412,6 +431,20 @@ impl Finish {
         }
     }
 
+    /// "open the folder Trips in File Explorer": a folder that stands in the list in front.
+    fn folder(&self, i: usize, view: &View) -> Option<Next> {
+        let explorer = ["explorer".to_string()];
+        let Check::Window { place } = &self.tracks[i].check else { return None };
+        let before = self.tracks[..i].iter().any(|t| matches!(&t.check, Check::Window { place } if place.contains(&explorer[0])));
+        if !names_words(&explorer, &view.window) || !(place.contains(&explorer[0]) || before) {
+            return None;
+        }
+        let name: Vec<String> = place.iter().filter(|w| **w != explorer[0]).cloned().collect();
+        let rows: Vec<&Control> = view.controls.iter().filter(|c| c.enabled && c.role == Role::Item && !name.is_empty() && words(&c.name) == name).collect();
+        let [row] = rows.as_slice() else { return None };
+        Some(if row.on == Some(true) { key("enter") } else { click(row) })
+    }
+
     /// Is this the window, or at least the program, where errand `i` goes on?
     fn stands_in(&self, i: usize, view: &View, hand: &Hand) -> bool {
         let t = &self.tracks[i];
@@ -443,8 +476,9 @@ impl Finish {
     }
 
     /// Before anything is written to somebody in a chat: the row with their name, when another one is open. `None`: it is
-    /// open already, or this goes to nobody by name. `Err`: there is no such row, or two.
-    fn addressee<'a>(&self, i: usize, view: &'a View) -> Option<Result<&'a Control, ()>> {
+    /// open already, or this goes to nobody by name. `Err`: there is no such row, or two. Beside the row: whether the
+    /// words on the screen say that it is this one ("Chat with Ann") or another one that is open.
+    fn addressee<'a>(&self, i: usize, view: &'a View) -> Option<Result<(&'a Control, Option<bool>), ()>> {
         let app = words(&view.window.app);
         // The next deed, unless it belongs to another program.
         let (risk, about, place) = self.tracks[i..].iter().take_while(|t| !matches!(t.check, Check::Window { .. })).find_map(|t| match &t.check {
@@ -467,7 +501,24 @@ impl Finish {
         let rows: Vec<&Control> = view.controls.iter().filter(|c| c.enabled && matches!(c.role, Role::Item | Role::Link | Role::Button | Role::Tab) && c.on != Some(true) && has_all(&c.name, about)).collect();
         let exact: Vec<&Control> = rows.iter().filter(|c| words(&c.name) == *about).copied().collect();
         Some(match (exact.as_slice(), rows.as_slice()) {
-            ([one], _) | ([], [one]) => Ok(*one),
+            ([one], _) | ([], [one]) => {
+                let texts: Vec<Vec<String>> = view.texts.iter().map(|t| words(t)).collect();
+                // "Chat with Ann" says it. The name alone may be a heading, or only the text of a row.
+                let with = |who: &[String]| texts.iter().any(|t| t.len() > who.len() && t.len() <= who.len() + 3 && ["with", "to"].contains(&t[t.len() - who.len() - 1].as_str()) && t.ends_with(who));
+                let alone = |who: &[String]| texts.iter().any(|t| t == who);
+                let own = words(&one.name);
+                let others: Vec<Vec<String>> = view.controls.iter().filter(|c| c.role == one.role && c.id != one.id).map(|c| words(&c.name)).filter(|n| !n.is_empty() && *n != own).collect();
+                let shown = match (with(about) || with(&own), others.iter().any(|n| with(n))) {
+                    (_, true) => Some(false),
+                    (true, _) => Some(true),
+                    _ => match (alone(about) || alone(&own), others.iter().any(|n| alone(n))) {
+                        (true, false) => Some(true),
+                        (false, true) => Some(false),
+                        _ => None,
+                    },
+                };
+                Ok((*one, shown))
+            }
             _ => Err(()),
         })
     }
@@ -486,7 +537,14 @@ impl Finish {
             // Several of that name: the first one. The loop sees that too and asks the owner which.
             find_nth(label, self.tracks[i].nth, &all).or_else(|| fitting(label, &all).first().copied())
         };
-        let Some(c) = target else { return self.look_for(i, label, view, hand) };
+        let Some(c) = target else {
+            // The loop gives a password back to the owner; here it is only said that this is the box.
+            let secret: Vec<&Control> = view.controls.iter().filter(|c| c.secure && c.enabled).collect();
+            if let Some(c) = find(label, &secret).filter(|_| !label.is_empty()) {
+                return write(c, text);
+            }
+            return self.look_for(i, label, view, hand);
+        };
         // It stands there and was not accepted as proof: the screen is only late, or something else is wrong.
         if c.role != Role::Document && c.value.as_deref() == Some(text) {
             return hand.wait();
@@ -558,6 +616,13 @@ impl Finish {
             // The program asks once more.
             if asks(view, Risk::Delete) {
                 if let Some(b) = button(view, YES).or_else(|| button(view, deeds(Risk::Delete))) {
+                    return click(b);
+                }
+            }
+            // The same question inside the page, with the list still around it.
+            if view.texts.iter().any(|q| q.contains('?') && risk::named(q) == Some(Risk::Delete) && has_all(q, &words(name))) {
+                let mut yes = view.controls.iter().filter(pressable).filter(|c| risk::named(&c.near) == Some(Risk::Delete) && (YES.contains(&called(c).as_str()) || deeds(Risk::Delete).contains(&called(c).as_str())));
+                if let (Some(b), None) = (yes.next(), yes.next()) {
                     return click(b);
                 }
             }
@@ -736,6 +801,11 @@ impl Finish {
                 return if hand.times(&act, view) > 0 && hand.times(&Act::Key { key: "ctrl+n".into() }, view) == 0 { key("ctrl+n") } else { click(b) };
             }
         }
+        if !label.is_empty() && matches!(t.check, Check::Text { .. } | Check::Copied { .. }) {
+            if let Some(b) = button(view, MORE).filter(|b| hand.times(&Act::Click { control: b.id }, view) == 0) {
+                return click(b);
+            }
+        }
         if let Check::Switched { label, .. } = &t.check {
             if let Some(b) = self.to_keep(view) {
                 return click(b);
@@ -818,6 +888,9 @@ fn mark(act: &Act, view: &View) -> String {
 impl Hand {
     fn look_back(&mut self, view: &View, d: &Did) {
         let nothing = d.result == Outcome::Nothing;
+        if let Some((_, changed)) = self.chat.as_mut().filter(|(row, _)| *row == self.did) {
+            *changed = !nothing;
+        }
         if d.what == "scroll down" && nothing {
             self.bottom = Some(view.window.id);
         }

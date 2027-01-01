@@ -37,7 +37,20 @@ pub(crate) fn tokens(request: &str) -> Vec<Token> {
             out.push(Token { text: part.trim().to_string(), low: norm(part), quoted: true, pause: false, colon: false });
             continue;
         }
-        for w in part.split_whitespace() {
+        // A list, one errand on each line. Its marks say nothing.
+        let mut lines: Vec<String> = part.lines().map(String::from).collect();
+        for l in &mut lines {
+            let first = l.trim_start().trim_start_matches(['-', '•', '*']).trim_start();
+            if l.trim_start().len() > first.len() && first.split_whitespace().next().is_some_and(|w| VERBS.contains(&w.to_lowercase().as_str())) {
+                *l = first.to_string();
+            }
+        }
+        for (w, starts_line) in lines.iter().enumerate().flat_map(|(n, l)| l.split_whitespace().enumerate().map(move |(k, w)| (w, n > 0 && k == 0))) {
+            if starts_line && (VERBS.contains(&w.to_lowercase().as_str()) || w.ends_with(['.', ')']) && w.len() < 4 && w.as_bytes()[0].is_ascii_digit()) {
+                if let Some(last) = out.last_mut() {
+                    last.pause = true;
+                }
+            }
             let bare = w.trim_end_matches([',', ';', '.', '!', '?', ':']);
             let pause = w.len() > bare.len() && !w.ends_with(':');
             if bare.is_empty() {
@@ -121,7 +134,7 @@ pub(crate) const KINDS: &[&str] = &["task", "item", "entry", "row", "line", "rem
 
 /// The errands of a sentence, each beginning with its verb. "In opera, set …" is "open opera and set …".
 pub(crate) fn clauses(tokens: Vec<Token>) -> Vec<Vec<Token>> {
-    let mut tokens = tokens;
+    let mut tokens = super::spoken::plain(tokens);
     // "please" and "thanks" at the very end belong to nobody's text.
     while tokens.len() > 1 && tokens.last().is_some_and(|t| t.is(&["please", "sir", "thanks", "nexus"])) {
         tokens.pop();
@@ -293,7 +306,7 @@ fn known_boxes(tokens: &[Token], place: &[String]) -> Option<Vec<Check>> {
     let mut rest = tokens;
     while !rest.is_empty() {
         let n = label(rest);
-        let next = (n + 1..rest.len()).find(|&i| (rest[i].is(&["and"]) && label(&rest[i + 1..]) > 0) || (rest[i - 1].pause && label(&rest[i..]) > 0));
+        let next = (n + 1..rest.len()).find(|&i| (rest[i].is(&["and"]) && label(&rest[i + 1..]) > 0) || ((rest[i - 1].pause || (n == 2 && rest[i].is(FIRST))) && label(&rest[i..]) > usize::from(!rest[i - 1].pause)));
         if n == 0 {
             return None;
         }
@@ -441,7 +454,10 @@ fn mail(tokens: &[Token], home: bool) -> Option<(Vec<Check>, Vec<String>, Vec<St
         let key = rest[0].low.clone();
         let next = (2..rest.len()).find(|&i| {
             let before = &rest[i - 1];
-            rest[i].is(MAIL_PARTS) && !rest[i].is(&["that"]) && (before.is(&["and", "with", "the"]) || before.pause || before.quoted || rest[i].is(&["saying"]))
+            // "subject Report message it is ready"
+            let content = key == "subject" && !before.is(&["a", "an", "new"]) && !rest[i].quoted && i + 2 < rest.len()
+                && (rest[i].is(&["body"]) || (rest[i].is(&["message"]) && !rest[i + 1].is(&["is", "was", "to", "from", "for", "about"]))) && !rest[i + 1..].iter().any(|t| t.is(&["body", "message", "saying", "text"]));
+            rest[i].is(MAIL_PARTS) && !rest[i].is(&["that"]) && (content || before.is(&["and", "with", "the"]) || before.pause || before.quoted || rest[i].is(&["saying"]))
         });
         let mut part = &rest[1..next.unwrap_or(rest.len())];
         // "… Lunch and the" before "text"
@@ -449,6 +465,9 @@ fn mail(tokens: &[Token], home: bool) -> Option<(Vec<Check>, Vec<String>, Vec<St
             part = &part[..part.len() - 1];
         }
         let part = if part.first().is_some_and(|t| t.is(&["saying"])) { &part[1..] } else { part };
+        // "the subject is Report and the body is …"
+        let is = part.len() > 1 && part[0].is(&["is"]) && matches!(key.as_str(), "subject" | "body" | "message" | "text");
+        let part = if is { &part[1..] } else { part };
         // Behind "text" and "saying" stands the text itself, also when it begins with "a".
         let first = part.first().map(|t| t.low.clone()).unwrap_or_default();
         let told = !part.iter().any(|t| t.quoted) && ["a", "an", "what", "everything", "anything"].contains(&first.as_str()) && !part.iter().any(|t| t.low == "about");
@@ -593,7 +612,11 @@ pub(crate) fn read(request: &str) -> Reading {
     let mut copying: Option<Source> = None;
     // "write "hello" to Jonas and send it"
     let mut addressed: Vec<String> = Vec::new();
-    let mut all = clauses(tokens(request));
+    let said = tokens(request);
+    if let Some(all) = super::spoken::layout(&said) {
+        return Reading { open: vec![all], ..Default::default() };
+    }
+    let mut all = clauses(said);
     for c in &mut all {
         while c.len() > 1 && c[0].is(POLITE) {
             c.remove(0);
@@ -634,6 +657,10 @@ pub(crate) fn read(request: &str) -> Reading {
                     never.push((out.len(), risk));
                     continue;
                 }
+                // NEXUS saves and closes only what it was told to.
+                if matches!(word.as_str(), "save" | "saving") && all.iter().all(|c| !c[0].is(&["save", "close", "quit", "exit"])) || matches!(word.as_str(), "close" | "closing") && all.iter().all(|c| !c[0].is(&["close", "quit", "exit"])) {
+                    continue;
+                }
             }
             "open" | "launch" | "start" | "go" | "switch" | "show" | "bring"
                 if verb != "switch" || on_off.is_none() || body.first().is_some_and(|t| t.is(&["to"])) =>
@@ -651,6 +678,15 @@ pub(crate) fn read(request: &str) -> Reading {
                 if !particle.is_empty() {
                     body = &body[1..];
                 }
+                // "open Notepad, Calculator and Paint"
+                let parts: Vec<&[Token]> = body.split_inclusive(|t| t.pause || t.is(&["and"])).map(|p| p.strip_suffix(&[Token::word("and")][..]).unwrap_or(p)).filter(|p| !p.is_empty()).collect();
+                if parts.len() > 2 && !body.iter().any(|t| t.quoted || t.is(&["with", "for", "to"])) && parts.iter().all(|p| p.len() <= 3 && !strip(p).is_empty()) {
+                    for p in parts {
+                        last_place = strip(p);
+                        add(Check::Window { place: last_place.clone() });
+                    }
+                    continue;
+                }
                 // "open the calculator for me and work out 12 times 7": the second half is not known.
                 let and = position(body, LINKS).unwrap_or(body.len());
                 // "open Word and Excel"
@@ -664,8 +700,10 @@ pub(crate) fn read(request: &str) -> Reading {
                     add(Check::Window { place });
                 }
             }
+            // "close everything except Notepad": no window is called that.
+            "close" | "quit" | "exit" if body.iter().any(|t| t.is(&["everything", "all", "except", "but", "other", "others", "every", "both"])) => {}
             "close" | "quit" | "exit" => {
-                for part in body.split(|t| t.is(&["and"])).filter(|p| !p.is_empty() || !body.iter().any(|t| t.is(&["and"]))) {
+                for part in body.split_inclusive(|t| t.pause || t.is(&["and"])).chain(body.is_empty().then_some(body)).filter(|p| !matches!(p, [t] if t.is(&["and"]))) {
                     let place = strip(part);
                     // "type hello in Word and close it": Word, though nothing was opened by name.
                     let place = if !place.is_empty() { place } else if last_place.is_empty() { home.clone() } else { last_place.clone() };
@@ -703,7 +741,12 @@ pub(crate) fn read(request: &str) -> Reading {
                 if let Some(text) = sought(text).filter(|_| verb != "find" && (verb == "search" || what.is_some())) {
                     // "weather in Oslo": Oslo is no program.
                     let whole = sought(all).filter(|_| named.is_empty() && !place.is_empty() && !all.iter().any(|t| t.quoted));
-                    add(Check::Searched { text, place, whole });
+                    // "open YouTube and search for weather in Oslo": the place was said, so Oslo is none.
+                    let said = opened && !place.iter().any(|w| super::finish::SITES.contains(&w.as_str()));
+                    match whole {
+                        Some(text) if said => add(Check::Searched { text, place: vec![], whole: None }),
+                        whole => add(Check::Searched { text, place, whole }),
+                    }
                 }
             }
             "put" | "paste" | "enter" | "type" | "write" | "add"

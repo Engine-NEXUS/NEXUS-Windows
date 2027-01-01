@@ -505,6 +505,116 @@ fn any_sentence_can_be_read() {
     }
 }
 
+/// Two or three errands in one sentence: each means what it means alone. Each names its own program.
+#[test]
+fn errands_do_not_change_each_other() {
+    const ERRANDS: &[&str] = &[
+        "open notepad and write \"hello\"", "open WordPad and type water the plants", "write milk and eggs in notepad", "open word and write dear Ann and save it as letter.docx",
+        "send \"hello\" to Ann in slack", "tell Ben in teams that lunch is ready", "message Cara on whatsapp saying I'm late", "send Dan the message \"see you\" in discord", "text Eve I will be late on whatsapp",
+        "send an email to ann@example.com saying \"call me\" in outlook", "email ben@example.com with subject \"Lunch\" and message \"at noon\" in gmail",
+        "put 12 in B4 in excel", "type \"7\" into C3 in the budget", "copy the total from the invoice to B2 in the budget", "add buy milk to todoist", "add the task \"call mum\" to microsoft to do", "tick off pay rent in todoist",
+        "delete old.txt in file explorer", "turn on dark mode in settings", "switch off bluetooth in settings", "search for cheap flights on google", "look for lofi beats on youtube", "search wikipedia for tides",
+        "open calculator", "open paint and photos", "close chrome", "change City to \"Oslo\" in edge", "fill in name with \"Ann\" and city with \"Oslo\" in edge", "set the phone of Ann Lee to 555 1234 in hubspot",
+        "merge the pull request in github", "create an event called Dentist in google calendar",
+    ];
+    let read = |l: &str| {
+        let r = super::sentence::read(l);
+        let sees = r.checks.iter().map(|(_, c)| match c {
+            // Where it would go on is only asked when no program was named.
+            super::finish::Check::Did { risk, about, place, by, .. } => format!("Did {risk:?} {about:?} {place:?} {by:?}"),
+            // Whether "in notepad" may belong to the text is asked once a program was opened before.
+            super::finish::Check::Text { label, place, text, .. } => format!("Text {label:?} {place:?} {text:?}"),
+            c => format!("{c:?}"),
+        });
+        (sees.collect::<Vec<_>>(), r.open)
+    };
+    let alone: Vec<_> = ERRANDS.iter().map(|e| read(e)).collect();
+    for (e, (sees, open)) in ERRANDS.iter().zip(&alone) {
+        assert!(!sees.is_empty() && open.is_empty(), "{e}: {sees:?} {open:?}");
+    }
+    let mut wrong = Vec::new();
+    let mut all = 0;
+    let mut join = |which: &[usize], link: &str| {
+        let said = which.iter().map(|&i| ERRANDS[i]).collect::<Vec<_>>().join(link);
+        let is = read(&said);
+        let want: Vec<String> = which.iter().flat_map(|&i| alone[i].0.clone()).collect();
+        all += 1;
+        if is.0 != want || !is.1.is_empty() {
+            wrong.push(format!("{said}\n    is {is:?}\n    not {want:?}"));
+        }
+    };
+    let n = ERRANDS.len();
+    for a in 0..n {
+        for b in 0..n {
+            for link in [", then ", " and then ", ". ", " and ", "; "] {
+                join(&[a, b], link);
+            }
+            for c in (0..n).filter(|c| (a + b + c) % 3 == 0) {
+                join(&[a, b, c], if (a + c) % 2 == 0 { ", then " } else { " and then " });
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {all}\n{}", wrong.len(), wrong.iter().step_by(1 + wrong.len() / 14).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// The same errands, said and pasted in every form: one meaning.
+#[test]
+fn every_form_of_a_sentence_means_the_same() {
+    const APPS: &[&str] = &["notepad", "word", "wordpad", "excel", "google docs", "typora"];
+    const TEXTS: &[&str] = &["hello", "milk and eggs", "call mum at five", "the meeting moved to Friday", "dear Ann", "don't forget the keys", "see you at 8:30", "Grüße aus Köln", "50% off", "3 boxes are left"];
+    const FILES: &[&str] = &["list.txt", "shopping", "draft.docx", "ideas 2.txt"];
+    const FORMS: usize = 16;
+    let read = |l: &str| {
+        let r = super::sentence::read(l);
+        (r.checks.iter().map(|(_, c)| format!("{c:?}")).collect::<Vec<_>>(), r.open)
+    };
+    let mut wrong = Vec::new();
+    let mut all = 0;
+    for app in APPS {
+        for text in TEXTS {
+            for (n, file) in FILES.iter().enumerate() {
+                for quotes in [true, false] {
+                    let q = |t: &str| if quotes { format!("\"{t}\"") } else { t.to_string() };
+                    let mut steps = vec![format!("open {app}"), format!("write {}", q(text)), format!("save it as {file}"), format!("close {app}")];
+                    steps.truncate(4 - n % 3);
+                    let plain = steps.join(", then ");
+                    let want = read(&plain);
+                    assert!(want.1.is_empty() && want.0.len() == steps.len(), "{plain}: {want:?}");
+                    let numbered = |mark: &str| steps.iter().enumerate().map(|(i, s)| format!("{}{mark} {s}", i + 1)).collect::<Vec<_>>();
+                    let big = |s: &String| { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) };
+                    for form in 0..FORMS {
+                        let said = match form {
+                            0 => steps.join(" and "),
+                            1 => steps.join(", "),
+                            2 => steps.join("; "),
+                            3 => format!("{}.", steps.iter().map(big).collect::<Vec<_>>().join(". ")),
+                            4 => steps.join(" → "),
+                            5 => steps.join(" -> "),
+                            6 => steps.join("\n"),
+                            7 => numbered(".").join("\n"),
+                            8 => numbered(")").join(" "),
+                            9 => format!("hey nexus, could you please {}", steps.join(" and then ")),
+                            10 => format!("okay so {}", steps.join(", um, and then ")),
+                            11 => format!("can u {} please", steps.join(" and ")),
+                            12 => format!("First, {}", steps.join(", and after that ")),
+                            13 => steps.iter().map(|s| format!("- {s}")).collect::<Vec<_>>().join("\n"),
+                            14 => format!("I want you to {}", steps.join(" then ")),
+                            _ => steps.join(" & "),
+                        };
+                        all += 1;
+                        let is = read(&said);
+                        if is != want {
+                            wrong.push(format!("{form}: {said:?}\n    is {is:?}\n    not {want:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(all > 7_000);
+    assert!(wrong.is_empty(), "{} of {all}\n{}", wrong.len(), wrong.iter().step_by(1 + wrong.len() / 12).cloned().collect::<Vec<_>>().join("\n"));
+}
+
 #[test]
 fn sentences_are_read_as_before() {
     let read = |l: &str| {

@@ -35,6 +35,7 @@ mod prompt;
 mod reply;
 mod risk;
 mod sentence;
+mod spoken;
 mod steps;
 #[cfg(test)]
 mod tests;

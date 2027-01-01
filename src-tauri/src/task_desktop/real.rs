@@ -731,7 +731,14 @@ fn long(log: &Log) -> Vec<Case> {
         let noted = holds(file, format!("bread and milk {i}"));
         all.push(case(
             "write, save, open, close",
-            format!("open notepad and type bread and milk {i}, save it as real-list-{i}.txt, then open paint and then close notepad"),
+            // The same, as people say or paste it.
+            match i {
+                0 => format!("open notepad and type bread and milk {i}, save it as real-list-{i}.txt, then open paint and then close notepad"),
+                1 => format!("1. open notepad 2. write bread and milk {i} 3. save it as real-list-{i}.txt 4. open paint 5. close notepad"),
+                2 => format!("okay so open notepad write bread and milk {i} save it as real-list-{i}.txt then open paint and close notepad please"),
+                3 => format!("open notepad → write bread and milk {i} → save it as real-list-{i}.txt → open paint → close notepad"),
+                _ => format!("- open notepad\n- write bread and milk {i}\n- save it as real-list-{i}.txt\n- open paint\n- close notepad"),
+            },
             Start::Nothing,
             vec![],
             move || {

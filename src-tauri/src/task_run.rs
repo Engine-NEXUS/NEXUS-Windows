@@ -288,11 +288,11 @@ mod on_windows {
 
     /// Start `sentence`. The line is what NEXUS says right now.
     pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, sentence: String) -> String {
-        let model = crate::task_model::Thinker::new(app);
-        let mut model = match model {
-            Ok(m) => m,
-            Err(why) => return format!("{why}, sir."),
-        };
+        let mut model = crate::task_model::Thinker::new(app);
+        // Without a service only what NEXUS understands by itself.
+        if let Some(why) = model.missing.filter(|_| !crate::task_loop::understands(&sentence)) {
+            return format!("{why}, sir.");
+        }
         let Some(place) = Place::take() else {
             return "I'm still busy with the last one, sir. Say stop to end it.".into();
         };

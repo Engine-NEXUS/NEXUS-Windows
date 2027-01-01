@@ -223,6 +223,7 @@ impl Model2 {
                     if s.steps.ends_with("press delete (no effect)") { return Self::look_on(&s) }
                     "key delete -> change".into()
                 }
+                Move::Press(_, n, _) if user.contains(&format!("Chat with {n}")) => continue,
                 Move::Press(_, n, near) => {
                     let Some(l) = Self::line(&s, n, near).filter(|l| !(l.on == Some(true) && l.role == "item")) else { continue };
                     if failed && l.focused {
@@ -325,6 +326,8 @@ impl Model2 {
                     Move::Press(_, n, _) if n == "Yes" => continue,
                     // The row is chosen already.
                     Move::Press(_, n, near) if app == s.app && Self::line(&s, n, near).is_some_and(|l| l.role == "item" && l.on == Some(true)) => continue,
+                    // A web chat says it only in its heading.
+                    Move::Press(_, n, _) if app == s.app && user.contains(&format!("Chat with {n}")) => continue,
                     Move::Press(_, n, near) => format!("click {} -> change", named(n, near)),
                     Move::Row(_, n) => format!("click {} -> on", named(n, "")),
                     Move::Click(_, n) if lines.last().is_some_and(|(l, _)| l.starts_with("type") && l.contains(&named(n, ""))) => continue,

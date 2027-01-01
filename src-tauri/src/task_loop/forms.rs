@@ -13,6 +13,7 @@ const SAME: &[(&[&str], &[&str])] = &[
     (&["transfer"], &["copy"]),
     (&["grab"], &["take"]),
     (&["flip"], &["turn"]),
+    (&["google", "for"], &["search", "google", "for"]),
     (&["google"], &["search", "google", "for"]),
     (&["mail"], &["email"]),
     (&["type", "out"], &["type"]),
@@ -252,7 +253,7 @@ fn wording(t: &mut Vec<Token>, i: usize) {
             }
         }
         // "message Ann in Teams and say I'm late", "email Ann with the subject Lunch and say see you": one errand
-        "message" | "email" | "send" | "text" | "tell" if at(t, stop, &["and"]) || (i + 2..t.len()).any(|k| at(t, k, &["and"]) && at(t, k + 1, &["say"])) => {
+        "message" | "email" | "send" | "text" | "tell" | "write" | "compose" | "draft" if (!matches!(t[i].low.as_str(), "write" | "compose" | "draft") || super::sentence::letter(&t[i + 1..])) && (at(t, stop, &["and"]) || (i + 2..t.len()).any(|k| at(t, k, &["and"]) && at(t, k + 1, &["say"]))) => {
             if let Some(k) = (i + 2..t.len().min(stop + 1)).find(|&k| at(t, k, &["and"]) && at(t, k + 1, &["say"]) && k + 2 < t.len()) {
                 if !t[i..k].iter().any(|x| x.quoted || x.is(SAYS)) {
                     swap(t, k, k + 2, &["saying"]);
@@ -544,6 +545,12 @@ fn chosen(t: &mut Vec<Token>, i: usize, stop: usize) {
     if !chat || !name {
         return;
     }
+    // "send Ann … in Slack, then open WordPad and type …": a program, unless the chat itself was opened just before.
+    let before = t[..i].iter().rposition(|x| !x.is(LINKS));
+    let in_chat = before.is_some_and(|k| t[k].is(CHATS) && k > 0 && t[k - 1].is(&["open", "launch", "start", "to", "up", "use"]));
+    if !in_chat && (t[i].is(&["open"]) || starts(t, i, &["go", "to"])) && lead <= 2 && !starts(t, i, &["go", "to", "the"]) {
+        return;
+    }
     if t[next].is(&["send", "message", "tell"]) && t.get(next + 1).is_some_and(|x| x.is(&["him", "her", "them"])) {
         t.splice(next + 1..next + 2, what);
         t.drain(i..next);
@@ -672,7 +679,7 @@ fn one(t: &mut Vec<Token>, i: usize) {
         "text" | "ping" | "whatsapp" | "dm" if !mail && t.get(i + 1).is_some_and(|x| !x.quoted && !article(x) && !x.is(VERBS) && !x.is(&["in", "on", "to", "is", "field", "box"])) => {
             let whatsapp = t[i].is(&["whatsapp"]);
             swap(t, i, i + 1, &["message"]);
-            said(t, i);
+            one(t, i);
             let says = (i + 2..end(t, i)).find(|&k| t[k].is(SAYS));
             if let Some(k) = says.filter(|&k| whatsapp && !t[i..k].iter().any(|x| x.is(&["in", "on"]))) {
                 t.splice(k..k, [Token::word("in"), Token::word("whatsapp")]);
@@ -733,6 +740,14 @@ fn one(t: &mut Vec<Token>, i: usize) {
                 let that = usize::from(him) + usize::from(t.get(k + 2 + usize::from(him)).is_some_and(|x| x.is(&["that"])));
                 if (him || t[k + 1].is(&["say"])) && !(i + 1..k).any(|n| t[n].quoted || t[n].is(&["that", "saying", "subject", "text", "body"])) {
                     swap(t, k, k + 2 + that, &["saying"]);
+                    return;
+                }
+            }
+            // "message Ann Lee I am here on Teams"
+            let own = |x: &Token| !x.quoted && x.is(PRONOUNS) && !x.is(&["the", "my", "our"]);
+            if t[i].is(&["message", "tell"]) && find(t, &["that", "saying"]).is_none() {
+                if let Some(k) = (i + 2..stop.min(i + 4)).find(|&k| own(&t[k])).filter(|&k| k + 1 < stop && !t[i + 1..k].iter().any(|x| x.quoted || x.pause || x.is(&["in", "on"]))) {
+                    t.insert(k, Token::word("that"));
                     return;
                 }
             }
