@@ -184,6 +184,8 @@ mod meeting_detect;
 mod mic_permissions;
 #[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake")))]
 mod mic_probe;
+#[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake"), target_os = "windows"))]
+mod mic_stream;
 mod mpris;
 pub(crate) mod media_player;
 mod architect;
