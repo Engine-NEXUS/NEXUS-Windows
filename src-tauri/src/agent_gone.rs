@@ -28,7 +28,7 @@ pub(crate) fn start(app: &tauri::AppHandle) {
 
 /// This session of `agent` is over without a finish: every tracker lets go of it.
 fn session_closed(agent: Agent, session_id: &str, how: &str) {
-    let now = crate::agent_hooks::now_ms();
+    let now = crate::util::unix_ms();
     let others = crate::agent_monitor::drop_closed(agent, session_id, now);
     if !others {
         crate::agent_hooks::note_closed(agent, now);
@@ -341,7 +341,7 @@ mod live {
         }
         // the way back is looked up when a turn starts (the session may have been resumed in another window), and when
         // nothing is known yet; not again for every tool call
-        let now = crate::agent_hooks::now_ms();
+        let now = crate::util::unix_ms();
         let known = lock().iter_mut().filter(|b| b.agent == ev.agent && b.session == ev.session_id).any(|b| {
             b.heard_ms = now;
             b.watch.nearest().is_some_and(|p| p.alive())

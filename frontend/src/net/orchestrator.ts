@@ -27,10 +27,7 @@ import { useSidebar } from "../sidebar/sidebarStore";
 import { clearLongRunningInFlight, isLocalAckGiven, isLongRunningInFlight } from "./wsBridge";
 import { ACK_DELAY_MS, CHAT_ACK_DELAY_MS, DeferredAck } from "./ackDefer";
 import { invoke } from "@tauri-apps/api/core";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 // ─── Ack deadline guard (live log 2026-10-19) ───────────────────────────
 // A dynamic repeat-back ack ("Pulling up PR 11 in windows, sir.") is NOT in

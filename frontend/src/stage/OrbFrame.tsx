@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useOrbRect, type OrbRect } from "./useOrbRect";
 import { Avatar } from "../avatar/Avatar";
 import { useAssistant } from "../store/assistant";
 import { AlertMark } from "./AlertMark";
@@ -11,22 +12,12 @@ import { DODGE_START, stepDodge, type DodgeBox, type DodgeState } from "./orbDod
 import { setOrbFollow } from "./orbFollow";
 import { orbFade, PEBBLE_EXIT_MS, pebbleExitStretch } from "./stageLeave";
 import { isRustTtsPlaying } from "../audio/ttsPlayer";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 async function tauriInvoke(cmd: string, args?: Record<string, unknown>): Promise<any> {
   if (!isTauri()) return;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke(cmd, args);
-}
-
-interface OrbRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
 }
 
 function computeStretch(tau: number, mode: number, k: number): number {
@@ -370,24 +361,7 @@ export function OrbFrame() {
   // the pending value on mount (race-free: an emit before this effect
   // subscribes would otherwise be lost — same pattern as the codebase's
   // other dynamically-created-window pending-content commands).
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    void (async () => {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlisten = await listen<OrbRect>("stage:orb_rect", (event) => {
-        if (event.payload) setRect(event.payload);
-      });
-      try {
-        const pending = await tauriInvoke("get_pending_orb_rect");
-        if (pending) setRect(pending as OrbRect);
-      } catch {
-        /* non-Tauri (tests) — no-op */
-      }
-    })();
-    return () => {
-      unlisten?.();
-    };
-  }, []);
+  useOrbRect(setRect);
 
   // Calibration state → visibility override + target/size mirror (moved
   // from App.tsx's "calibration:state" listener).

@@ -526,7 +526,7 @@ fn lookup_in(
     // 5. Levenshtein fuzzy match (typos: "chroem" -> "chrome"). A GUESS.
     if qlen >= 4 {
         for (name, entry) in cache.iter() {
-            let dist = levenshtein(q, name);
+            let dist = crate::util::levenshtein(q, name);
             if dist <= 2 && dist < qlen / 2 {
                 let score = score_match(q, name, entry);
                 if leads(score, name, &best) {
@@ -1271,13 +1271,7 @@ pub(crate) fn focus_window(hwnd_val: isize) {
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
-            IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
-        };
-        use windows::Win32::System::Threading::{
-            AttachThreadInput, GetCurrentThreadId,
-        };
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_RESTORE};
 
         let hwnd = HWND(hwnd_val);
         unsafe {
@@ -1285,25 +1279,7 @@ pub(crate) fn focus_window(hwnd_val: isize) {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
-
-            // AttachThreadInput trick: attach our input queue to the current
-            // foreground thread's, so the OS treats our SetForegroundWindow
-            // request as coming from the active app.
-            let fg = GetForegroundWindow();
-            let mut fg_pid: u32 = 0;
-            let fg_thread = GetWindowThreadProcessId(fg, &mut fg_pid as *mut u32);
-            let this_thread = GetCurrentThreadId();
-            let attached = fg_thread != 0
-                && fg_thread != this_thread
-                && AttachThreadInput(this_thread, fg_thread, true).as_bool();
-
-            let _ = SetForegroundWindow(hwnd);
-            let _ = BringWindowToTop(hwnd);
-
-            if attached {
-                let _ = AttachThreadInput(this_thread, fg_thread, false);
-            }
-
+            crate::live::commands::window::take_foreground(hwnd);
             tracing::debug!("focused window hwnd={}", hwnd_val);
         }
     }
@@ -1462,34 +1438,6 @@ fn score_match(query: &str, name: &str, entry: &AppEntry) -> usize {
     }
 
     score
-}
-
-fn levenshtein(a: &str, b: &str) -> usize {
-    // Operate on chars throughout. The old version took `len()` (bytes) for
-    // the matrix width but iterated `chars()`, so a key containing `®` (2
-    // bytes) read an unwritten column and returned 0 for odd-length queries.
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let m = a.len();
-    let n = b.len();
-    if m == 0 { return n; }
-    if n == 0 { return m; }
-
-    let mut prev: Vec<usize> = (0..=n).collect();
-    let mut curr = vec![0; n + 1];
-
-    for (i, ca) in a.iter().enumerate() {
-        curr[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let cost = if ca == cb { 0 } else { 1 };
-            curr[j + 1] = (prev[j + 1] + 1)
-                .min(curr[j] + 1)
-                .min(prev[j] + cost);
-        }
-        std::mem::swap(&mut prev, &mut curr);
-    }
-
-    prev[n]
 }
 
 // ─── Disk cache ────────────────────────────────────────────────────────────
@@ -2092,16 +2040,7 @@ fn resolve_lnk_target(lnk_path: &std::path::Path) -> Option<String> {
 /// Capitalize each word in a string.
 #[cfg(target_os = "windows")]
 fn capitalize_words(s: &str) -> String {
-    s.split_whitespace()
-        .map(|w| {
-            let mut chars = w.chars();
-            match chars.next() {
-                Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    s.split_whitespace().map(crate::util::capitalize).collect::<Vec<_>>().join(" ")
 }
 
 // ─── macOS discovery ───────────────────────────────────────────────────────
@@ -2798,14 +2737,14 @@ mod tests {
         // The bug: lengths were taken in BYTES but columns iterated in CHARS,
         // so any key containing a multi-byte char (`®`) read garbage and a
         // 0-distance "match" for odd-length queries.
-        assert_eq!(levenshtein("abc", "abc"), 0);
-        assert_eq!(levenshtein("kitten", "sitting"), 3);
-        assert_eq!(levenshtein("", "abc"), 3);
-        assert_eq!(levenshtein("abc", ""), 3);
-        assert_eq!(levenshtein("intel®", "intel®"), 0);
-        assert_eq!(levenshtein("intel®", "intel"), 1);
-        assert_eq!(levenshtein("intel®", "intelx"), 1);
-        assert!(levenshtein("my chart with mommy and what so", "intel® driver & support assistant") > 10);
+        assert_eq!(crate::util::levenshtein("abc", "abc"), 0);
+        assert_eq!(crate::util::levenshtein("kitten", "sitting"), 3);
+        assert_eq!(crate::util::levenshtein("", "abc"), 3);
+        assert_eq!(crate::util::levenshtein("abc", ""), 3);
+        assert_eq!(crate::util::levenshtein("intel®", "intel®"), 0);
+        assert_eq!(crate::util::levenshtein("intel®", "intel"), 1);
+        assert_eq!(crate::util::levenshtein("intel®", "intelx"), 1);
+        assert!(crate::util::levenshtein("my chart with mommy and what so", "intel® driver & support assistant") > 10);
     }
 
     #[test]

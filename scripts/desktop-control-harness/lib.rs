@@ -5,6 +5,9 @@ pub mod desktop_control;
 #[path = "../../src-tauri/src/desktop_native.rs"]
 pub mod desktop_native;
 pub mod shortcuts;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/util.rs"]
+pub mod util;
 pub mod browser_url {
     pub fn foreground_window_title() -> Option<String> {
         None

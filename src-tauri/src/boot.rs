@@ -153,19 +153,12 @@ fn since_process_start_ms() -> Option<u64> {
         let ticks = ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64;
         // FILETIME counts 100 ns from 1601-01-01; convert to Unix milliseconds.
         let created_unix_ms = ticks.checked_sub(116_444_736_000_000_000)? / 10_000;
-        Some(unix_ms_now().saturating_sub(created_unix_ms))
+        Some(crate::util::unix_ms().saturating_sub(created_unix_ms))
     }
     #[cfg(not(target_os = "windows"))]
     {
         None
     }
-}
-
-fn unix_ms_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 /// One JSON line for the timeline. Pure.
@@ -209,7 +202,7 @@ pub fn mark_with(name: &str, note: &str) {
             }
         }
     });
-    let line = format_mark(unix_ms_now(), std::process::id(), name, since_process_start_ms(), note);
+    let line = format_mark(crate::util::unix_ms(), std::process::id(), name, since_process_start_ms(), note);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "{line}");
     }

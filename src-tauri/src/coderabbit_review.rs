@@ -412,10 +412,6 @@ fn jobs() -> &'static std::sync::Mutex<HashMap<(String, u32), Job>> {
     J.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 /// True while a review of this PR is running.
 pub fn is_running(repo: &str, pr: u32) -> bool {
     jobs().lock().unwrap_or_else(|e| e.into_inner()).get(&(repo.to_lowercase(), pr)).is_some_and(|j| j.state == JobState::Running)
@@ -470,7 +466,7 @@ pub async fn start_review<R: tauri::Runtime>(app: tauri::AppHandle<R>, repo: Str
         Start::AlreadyRunning => return jobs().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned().ok_or_else(|| "No review running.".to_string()),
         Start::Go => {}
     }
-    let job = Job { state: JobState::Running, started_ms: now_ms(), finished_ms: None, report: None };
+    let job = Job { state: JobState::Running, started_ms: crate::util::unix_ms(), finished_ms: None, report: None };
     jobs().lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), job.clone());
     let task_id = format!("coderabbit:{}#{pr}", repo.to_lowercase());
     crate::background_tasks::start(&app, &task_id, "coderabbit", &format!("CodeRabbit is reviewing PR {pr}"));
@@ -483,11 +479,11 @@ pub async fn start_review<R: tauri::Runtime>(app: tauri::AppHandle<R>, repo: Str
             let mut g = jobs().lock().unwrap_or_else(|e| e.into_inner());
             if let Some(j) = g.get_mut(&key) {
                 j.state = state;
-                j.finished_ms = Some(now_ms());
+                j.finished_ms = Some(crate::util::unix_ms());
                 j.report = Some(report);
             }
         }
-        crate::proactive_policy::submit(&app, format!("coderabbit-{}-{pr}-{}", repo.replace('/', "_"), now_ms()), line, crate::google::types::AlertUrgency::Medium);
+        crate::proactive_policy::submit(&app, format!("coderabbit-{}-{pr}-{}", repo.replace('/', "_"), crate::util::unix_ms()), line, crate::google::types::AlertUrgency::Medium);
     });
     Ok(job)
 }

@@ -264,7 +264,7 @@ impl Drop for AutoHandle {
 }
 
 #[cfg(target_os = "windows")]
-fn process_token_elevated(proc: windows::Win32::Foundation::HANDLE) -> bool {
+pub(crate) fn process_token_elevated(proc: windows::Win32::Foundation::HANDLE) -> bool {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::System::Threading::OpenProcessToken;
@@ -288,21 +288,11 @@ fn process_token_elevated(proc: windows::Win32::Foundation::HANDLE) -> bool {
     }
 }
 
+/// The program's file name (empty when Windows does not say) and when it was started.
 #[cfg(target_os = "windows")]
-pub fn get_proc_identity(pid: u32) -> Option<(String, u64)> {
+fn identity_of(proc: windows::Win32::Foundation::HANDLE) -> Option<(String, u64)> {
     use windows::Win32::Foundation::FILETIME;
-    use windows::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    if pid == 0 {
-        return None;
-    }
-    let Ok(proc) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
-        return None;
-    };
-    let _handle = AutoHandle(proc);
-
+    use windows::Win32::System::Threading::{GetProcessTimes, QueryFullProcessImageNameW, PROCESS_NAME_WIN32};
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();
@@ -340,12 +330,21 @@ pub fn get_proc_identity(pid: u32) -> Option<(String, u64)> {
 }
 
 #[cfg(target_os = "windows")]
+pub fn get_proc_identity(pid: u32) -> Option<(String, u64)> {
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    if pid == 0 {
+        return None;
+    }
+    let proc = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let _handle = AutoHandle(proc);
+    identity_of(proc)
+}
+
+#[cfg(target_os = "windows")]
 pub fn lower(pid: u32) -> Option<LoweredProc> {
-    use windows::Win32::Foundation::FILETIME;
     use windows::Win32::System::Threading::{
-        GetPriorityClass, GetProcessInformation, GetProcessTimes, OpenProcess,
-        QueryFullProcessImageNameW, SetPriorityClass, SetProcessInformation,
-        BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, ProcessPowerThrottling, PROCESS_NAME_WIN32,
+        GetPriorityClass, GetProcessInformation, OpenProcess, SetPriorityClass, SetProcessInformation,
+        BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, ProcessPowerThrottling,
         PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
     };
@@ -370,40 +369,10 @@ pub fn lower(pid: u32) -> Option<LoweredProc> {
         return None;
     }
 
-    // Read creation time
-    let mut created = FILETIME::default();
-    let mut exited = FILETIME::default();
-    let mut kernel = FILETIME::default();
-    let mut user = FILETIME::default();
-    let ok = unsafe { GetProcessTimes(proc, &mut created, &mut exited, &mut kernel, &mut user) };
-    if !ok.as_bool() {
+    let (exe, created_u64) = identity_of(proc)?;
+    if exe.is_empty() {
         return None;
     }
-    let created_u64 = ((created.dwHighDateTime as u64) << 32) | (created.dwLowDateTime as u64);
-
-    // Read exe name
-    let mut buf = [0u16; 1024];
-    let mut len = buf.len() as u32;
-    let exe = if unsafe {
-        QueryFullProcessImageNameW(
-            proc,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-    }
-    .as_bool()
-        && len > 0
-    {
-        let full = String::from_utf16_lossy(&buf[..len as usize]);
-        Path::new(&full)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_lowercase())
-            .unwrap_or_default()
-    } else {
-        return None;
-    };
 
     // Read original priority class
     let orig_priority = unsafe { GetPriorityClass(proc) };
@@ -734,6 +703,15 @@ fn is_meeting_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
         .unwrap_or(false)
 }
 
+/// Give every program of `baseline` that still runs its own priority back. Returns how many, without NEXUS itself.
+fn restore_all(baseline: &Baseline) -> usize {
+    let to_restore = plan_restore(baseline, &snapshot_running_for_baseline(baseline));
+    for item in &to_restore {
+        restore(item);
+    }
+    to_restore.iter().filter(|p| Some(p.pid) != baseline.nexus.as_ref().map(|n| n.pid)).count()
+}
+
 /// Startup crash recovery: if a baseline file exists from a previous crash/kill,
 /// restore all still-running processes recorded in it and remove the file.
 pub fn recover_on_start(dir: &Path) {
@@ -743,15 +721,7 @@ pub fn recover_on_start(dir: &Path) {
         return;
     }
     if let Some(baseline) = read_baseline(dir) {
-        let running = snapshot_running_for_baseline(&baseline);
-        let to_restore = plan_restore(&baseline, &running);
-        let count = to_restore
-            .iter()
-            .filter(|p| Some(p.pid) != baseline.nexus.as_ref().map(|n| n.pid))
-            .count();
-        for item in to_restore {
-            restore(&item);
-        }
+        let count = restore_all(&baseline);
         if count > 0 {
             println!("[FOCUS] recovered {} apps from previous run", count);
         }
@@ -781,16 +751,7 @@ pub fn restore_now() {
         return;
     };
 
-    let running = snapshot_running_for_baseline(&baseline);
-    let to_restore = plan_restore(&baseline, &running);
-    let count = to_restore
-        .iter()
-        .filter(|p| Some(p.pid) != baseline.nexus.as_ref().map(|n| n.pid))
-        .count();
-
-    for item in to_restore {
-        restore(&item);
-    }
+    let count = restore_all(&baseline);
 
     clear_baseline(&dir);
     if count > 0 {
@@ -904,16 +865,7 @@ pub fn spawn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     }
                 } else if (!paused || !flag) && engaged {
                     engaged = false;
-                    let running = snapshot_running_for_baseline(&baseline);
-                    let to_restore = plan_restore(&baseline, &running);
-                    let count = to_restore
-                        .iter()
-                        .filter(|p| Some(p.pid) != baseline.nexus.as_ref().map(|n| n.pid))
-                        .count();
-
-                    for item in to_restore {
-                        restore(&item);
-                    }
+                    let count = restore_all(&baseline);
 
                     clear_baseline(&dir);
                     *ACTIVE_BASELINE.lock().unwrap_or_else(|e| e.into_inner()) = None;

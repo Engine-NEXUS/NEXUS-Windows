@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use reqwest::StatusCode;
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::notify_brain::{Fact, Kind, Obs};
@@ -201,73 +202,36 @@ pub fn parse_services_render(json: &str) -> Vec<(String, String)> {
     out
 }
 
-pub fn parse_render(project: &str, json: &str) -> Vec<DeployRun> {
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
-    };
-    let arr = val
-        .get("deploys")
-        .and_then(|v| v.as_array())
-        .or_else(|| val.as_array());
-    let Some(arr) = arr else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let deploy = item.get("deploy").unwrap_or(item);
-        let Some(id) = deploy.get("id").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let proj = if !project.is_empty() {
-            project.to_string()
-        } else {
-            deploy
-                .get("name")
-                .or_else(|| deploy.get("project"))
-                .or_else(|| item.get("name"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string()
-        };
-        let Some(at_ms) = deploy
-            .get("createdAt")
-            .or_else(|| deploy.get("created_at"))
-            .and_then(parse_ts_ms)
-        else {
-            continue;
-        };
-        let status = deploy.get("status").and_then(|v| v.as_str()).unwrap_or("");
-        let obs = obs_of_render(status);
-        let slug = deploy
-            .get("serviceId")
-            .or_else(|| deploy.get("service_id"))
-            .or_else(|| item.get("serviceId"))
-            .or_else(|| item.get("service_id"))
-            .and_then(|v| v.as_str())
-            .unwrap_or_else(|| if project.starts_with("srv-") { project } else { "" })
-            .to_string();
-        let team = deploy
-            .get("team")
-            .or_else(|| item.get("team"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("default")
-            .to_string();
-        let url = deploy
-            .get("url")
-            .or_else(|| item.get("url"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        out.push(DeployRun {
-            project: proj,
-            id: id.to_string(),
-            obs,
-            at_ms,
-            team,
-            slug,
-            url,
-        });
+/// The list of deploys: the answer itself, or its "deploys".
+fn deploys_in(json: &str) -> Vec<serde_json::Value> {
+    match serde_json::from_str(json) {
+        Ok(serde_json::Value::Array(items)) => items,
+        Ok(answer) => answer["deploys"].as_array().cloned().unwrap_or_default(),
+        Err(_) => Vec::new(),
     }
-    out
+}
+
+/// The text under the first of these names that exists in one of these objects.
+fn first_text<'a>(places: &[&'a serde_json::Value], names: &[&str]) -> Option<&'a str> {
+    places.iter().find_map(|place| names.iter().find_map(|name| place.get(name))).and_then(|v| v.as_str())
+}
+
+pub fn parse_render(project: &str, json: &str) -> Vec<DeployRun> {
+    let one = |item: &serde_json::Value| {
+        let deploy = item.get("deploy").unwrap_or(item);
+        let text = |names: &[&str]| first_text(&[deploy, item], names);
+        let of_service = if project.starts_with("srv-") { project } else { "" };
+        Some(DeployRun {
+            project: if project.is_empty() { text(&["name", "project"]).unwrap_or("") } else { project }.to_string(),
+            id: deploy["id"].as_str()?.to_string(),
+            obs: obs_of_render(deploy["status"].as_str().unwrap_or("")),
+            at_ms: deploy.get("createdAt").or_else(|| deploy.get("created_at")).and_then(parse_ts_ms)?,
+            team: text(&["team"]).unwrap_or("default").to_string(),
+            slug: text(&["serviceId", "service_id"]).unwrap_or(of_service).to_string(),
+            url: text(&["url"]).map(str::to_string),
+        })
+    };
+    deploys_in(json).iter().filter_map(one).collect()
 }
 
 fn obs_of_netlify(state: &str) -> Option<Obs> {
@@ -357,72 +321,19 @@ pub fn parse_supabase(json: &str, now_ms: i64) -> Vec<DeployRun> {
 }
 
 pub fn parse_netlify(project: &str, json: &str) -> Vec<DeployRun> {
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
+    let one = |item: &serde_json::Value| {
+        let text = |names: &[&str]| first_text(&[item], names);
+        Some(DeployRun {
+            project: if project.is_empty() { text(&["name", "site_name", "project"]).unwrap_or("") } else { project }.to_string(),
+            id: item["id"].as_str()?.to_string(),
+            obs: obs_of_netlify(item["state"].as_str().unwrap_or("")),
+            at_ms: item.get("created_at").or_else(|| item.get("createdAt")).and_then(parse_ts_ms)?,
+            team: text(&["account_slug", "team"]).unwrap_or("default").to_string(),
+            slug: text(&["site_name", "name", "slug"]).unwrap_or(project).to_string(),
+            url: text(&["admin_url"]).map(str::to_string),
+        })
     };
-    let arr = val
-        .get("deploys")
-        .and_then(|v| v.as_array())
-        .or_else(|| val.as_array());
-    let Some(arr) = arr else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let context = item.get("context").and_then(|v| v.as_str()).unwrap_or("");
-        if context != "production" {
-            continue;
-        }
-        let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let proj = if !project.is_empty() {
-            project.to_string()
-        } else {
-            item.get("name")
-                .or_else(|| item.get("site_name"))
-                .or_else(|| item.get("project"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string()
-        };
-        let Some(at_ms) = item
-            .get("created_at")
-            .or_else(|| item.get("createdAt"))
-            .and_then(parse_ts_ms)
-        else {
-            continue;
-        };
-        let state = item.get("state").and_then(|v| v.as_str()).unwrap_or("");
-        let obs = obs_of_netlify(state);
-        let slug = item
-            .get("site_name")
-            .or_else(|| item.get("name"))
-            .or_else(|| item.get("slug"))
-            .and_then(|v| v.as_str())
-            .unwrap_or(if !project.is_empty() { project } else { "" })
-            .to_string();
-        let team = item
-            .get("account_slug")
-            .or_else(|| item.get("team"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("default")
-            .to_string();
-        let url = item
-            .get("admin_url")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        out.push(DeployRun {
-            project: proj,
-            id: id.to_string(),
-            obs,
-            at_ms,
-            team,
-            slug,
-            url,
-        });
-    }
-    out
+    deploys_in(json).iter().filter(|item| item["context"] == "production").filter_map(one).collect()
 }
 
 pub fn facts_for(service: &'static str, runs: &[DeployRun], now_ms: i64) -> Vec<(Fact, DeployExtras)> {
@@ -494,6 +405,55 @@ fn update_rate_limit(resp: &reqwest::Response, state: &mut WatchState) {
     }
 }
 
+/// Ask `url`: the text, or the status the service answered with. A bad token or a full quota ends the poll.
+async fn ask(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    state: &mut WatchState,
+) -> Result<Result<String, StatusCode>, PollError> {
+    let other = |e: reqwest::Error| PollError::Other(e.to_string());
+    let request = client.get(url).header("User-Agent", "nexus-assistant").header("Authorization", format!("Bearer {token}"));
+    let resp = request.send().await.map_err(other)?;
+    update_rate_limit(&resp, state);
+    let status = resp.status();
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(PollError::Auth);
+    }
+    let retry_after = resp.headers().contains_key("retry-after");
+    if crate::memcore::github_watch::is_rate_limited(status, state.rate_limit_remaining, retry_after) {
+        return Err(PollError::RateLimited);
+    }
+    if !status.is_success() {
+        return Ok(Err(status));
+    }
+    resp.text().await.map(Ok).map_err(other)
+}
+
+fn failed(what: &str, status: StatusCode) -> PollError {
+    PollError::Other(format!("{what} returned {status}"))
+}
+
+/// One project among several. `None`: it may not be read (no access, or gone); the others still can.
+fn one_of_many(answer: Result<String, StatusCode>, what: &str) -> Result<Option<String>, PollError> {
+    match answer {
+        Ok(text) => Ok(Some(text)),
+        Err(status @ (StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::GONE)) => {
+            tracing::debug!("[DEPLOY-WATCH] {what} skipped ({status})");
+            Ok(None)
+        }
+        Err(status) => Err(failed(what, status)),
+    }
+}
+
+/// Runs that do not say their own slug get `slug`.
+fn with_slug(mut runs: Vec<DeployRun>, slug: &str) -> Vec<DeployRun> {
+    for r in runs.iter_mut().filter(|r| r.slug.is_empty()) {
+        r.slug = slug.to_string();
+    }
+    runs
+}
+
 pub async fn poll_service(
     client: &reqwest::Client,
     base: &str,
@@ -507,69 +467,14 @@ pub async fn poll_service(
 
     match service {
         "vercel" => {
-            let teams_url = format!("{base}/v2/teams?limit=5");
-            let teams_req = client
-                .get(&teams_url)
-                .header("User-Agent", "nexus-assistant")
-                .header("Authorization", format!("Bearer {token}"));
-
-            let teams_resp = teams_req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-            update_rate_limit(&teams_resp, state);
-            let status = teams_resp.status();
-            if status == reqwest::StatusCode::UNAUTHORIZED {
-                return Err(PollError::Auth);
-            }
-            if crate::memcore::github_watch::is_rate_limited(
-                status,
-                state.rate_limit_remaining,
-                teams_resp.headers().contains_key("retry-after"),
-            ) {
-                return Err(PollError::RateLimited);
-            }
-
-            let mut team_ids = Vec::new();
-            if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::NOT_FOUND {
-                // Personal-only token
-                tracing::debug!("[DEPLOY-WATCH] vercel teams not accessible ({status}); personal only");
-            } else if status.is_success() {
-                let text = teams_resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
-                team_ids = parse_teams_vercel(&text);
-            }
-
+            // A personal-only token cannot list teams: then only its own deployments are watched.
+            let teams = ask(client, &format!("{base}/v2/teams?limit=5"), token, state).await?;
             let mut endpoints = vec![("me".to_string(), format!("{base}/v6/deployments?limit=20&target=production"))];
-            for tid in team_ids {
+            for tid in parse_teams_vercel(&teams.unwrap_or_default()) {
                 endpoints.push((tid.clone(), format!("{base}/v6/deployments?limit=20&target=production&teamId={tid}")));
             }
-
             for (team_slug, url) in endpoints {
-                let req = client
-                    .get(&url)
-                    .header("User-Agent", "nexus-assistant")
-                    .header("Authorization", format!("Bearer {token}"));
-                let resp = req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-                update_rate_limit(&resp, state);
-                let st = resp.status();
-                if st == reqwest::StatusCode::UNAUTHORIZED {
-                    return Err(PollError::Auth);
-                }
-                if crate::memcore::github_watch::is_rate_limited(
-                    st,
-                    state.rate_limit_remaining,
-                    resp.headers().contains_key("retry-after"),
-                ) {
-                    return Err(PollError::RateLimited);
-                }
-                if matches!(
-                    st,
-                    reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
-                ) {
-                    tracing::debug!("[DEPLOY-WATCH] vercel deployments skipped ({st})");
-                    continue;
-                }
-                if !st.is_success() {
-                    return Err(PollError::Other(format!("vercel deployments returned {st}")));
-                }
-                let text = resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
+                let Some(text) = one_of_many(ask(client, &url, token, state).await?, "vercel deployments")? else { continue };
                 let mut runs = parse_vercel(&text);
                 for r in &mut runs {
                     if r.team == "me" && team_slug != "me" {
@@ -580,156 +485,28 @@ pub async fn poll_service(
             }
         }
         "render" => {
-            let services_url = format!("{base}/v1/services?limit=20");
-            let req = client
-                .get(&services_url)
-                .header("User-Agent", "nexus-assistant")
-                .header("Authorization", format!("Bearer {token}"));
-            let resp = req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-            update_rate_limit(&resp, state);
-            let st = resp.status();
-            if st == reqwest::StatusCode::UNAUTHORIZED {
-                return Err(PollError::Auth);
-            }
-            if crate::memcore::github_watch::is_rate_limited(
-                st,
-                state.rate_limit_remaining,
-                resp.headers().contains_key("retry-after"),
-            ) {
-                return Err(PollError::RateLimited);
-            }
-            if !st.is_success() {
-                return Err(PollError::Other(format!("render services returned {st}")));
-            }
-            let text = resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
-            let services = parse_services_render(&text);
-
-            for (service_id, service_name) in services {
-                let deploys_url = format!("{base}/v1/services/{service_id}/deploys?limit=5");
-                let req = client
-                    .get(&deploys_url)
-                    .header("User-Agent", "nexus-assistant")
-                    .header("Authorization", format!("Bearer {token}"));
-                let resp = req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-                update_rate_limit(&resp, state);
-                let st = resp.status();
-                if st == reqwest::StatusCode::UNAUTHORIZED {
-                    return Err(PollError::Auth);
-                }
-                if crate::memcore::github_watch::is_rate_limited(
-                    st,
-                    state.rate_limit_remaining,
-                    resp.headers().contains_key("retry-after"),
-                ) {
-                    return Err(PollError::RateLimited);
-                }
-                if matches!(
-                    st,
-                    reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
-                ) {
-                    tracing::debug!("[DEPLOY-WATCH] render deploys for {service_name} skipped ({st})");
-                    continue;
-                }
-                if !st.is_success() {
-                    return Err(PollError::Other(format!("render deploys for {service_name} returned {st}")));
-                }
-                let text = resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
-                let mut runs = parse_render(&service_name, &text);
-                for r in &mut runs {
-                    if r.slug.is_empty() {
-                        r.slug = service_id.clone();
-                    }
-                }
-                all_runs.extend(runs);
+            let list = ask(client, &format!("{base}/v1/services?limit=20"), token, state).await?;
+            let text = list.map_err(|status| failed("render services", status))?;
+            for (id, name) in parse_services_render(&text) {
+                let url = format!("{base}/v1/services/{id}/deploys?limit=5");
+                let what = format!("render deploys for {name}");
+                let Some(text) = one_of_many(ask(client, &url, token, state).await?, &what)? else { continue };
+                all_runs.extend(with_slug(parse_render(&name, &text), &id));
             }
         }
         "netlify" => {
-            let sites_url = format!("{base}/sites?per_page=20&filter=all");
-            let req = client
-                .get(&sites_url)
-                .header("User-Agent", "nexus-assistant")
-                .header("Authorization", format!("Bearer {token}"));
-            let resp = req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-            update_rate_limit(&resp, state);
-            let st = resp.status();
-            if st == reqwest::StatusCode::UNAUTHORIZED {
-                return Err(PollError::Auth);
-            }
-            if crate::memcore::github_watch::is_rate_limited(
-                st,
-                state.rate_limit_remaining,
-                resp.headers().contains_key("retry-after"),
-            ) {
-                return Err(PollError::RateLimited);
-            }
-            if !st.is_success() {
-                return Err(PollError::Other(format!("netlify sites returned {st}")));
-            }
-            let text = resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
-            let sites = parse_sites_netlify(&text);
-
-            for (site_id, site_name) in sites {
-                let deploys_url = format!("{base}/sites/{site_id}/deploys?per_page=5");
-                let req = client
-                    .get(&deploys_url)
-                    .header("User-Agent", "nexus-assistant")
-                    .header("Authorization", format!("Bearer {token}"));
-                let resp = req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-                update_rate_limit(&resp, state);
-                let st = resp.status();
-                if st == reqwest::StatusCode::UNAUTHORIZED {
-                    return Err(PollError::Auth);
-                }
-                if crate::memcore::github_watch::is_rate_limited(
-                    st,
-                    state.rate_limit_remaining,
-                    resp.headers().contains_key("retry-after"),
-                ) {
-                    return Err(PollError::RateLimited);
-                }
-                if matches!(
-                    st,
-                    reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
-                ) {
-                    tracing::debug!("[DEPLOY-WATCH] netlify deploys for {site_name} skipped ({st})");
-                    continue;
-                }
-                if !st.is_success() {
-                    return Err(PollError::Other(format!("netlify deploys for {site_name} returned {st}")));
-                }
-                let text = resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
-                let mut runs = parse_netlify(&site_name, &text);
-                for r in &mut runs {
-                    if r.slug.is_empty() {
-                        r.slug = site_name.clone();
-                    }
-                }
-                all_runs.extend(runs);
+            let list = ask(client, &format!("{base}/sites?per_page=20&filter=all"), token, state).await?;
+            let text = list.map_err(|status| failed("netlify sites", status))?;
+            for (id, name) in parse_sites_netlify(&text) {
+                let url = format!("{base}/sites/{id}/deploys?per_page=5");
+                let what = format!("netlify deploys for {name}");
+                let Some(text) = one_of_many(ask(client, &url, token, state).await?, &what)? else { continue };
+                all_runs.extend(with_slug(parse_netlify(&name, &text), &name));
             }
         }
         "supabase" => {
-            let url = format!("{base}/v1/projects");
-            let req = client
-                .get(&url)
-                .header("User-Agent", "nexus-assistant")
-                .header("Authorization", format!("Bearer {token}"));
-            let resp = req.send().await.map_err(|e| PollError::Other(e.to_string()))?;
-            update_rate_limit(&resp, state);
-            let st = resp.status();
-            if st == reqwest::StatusCode::UNAUTHORIZED {
-                return Err(PollError::Auth);
-            }
-            if crate::memcore::github_watch::is_rate_limited(
-                st,
-                state.rate_limit_remaining,
-                resp.headers().contains_key("retry-after"),
-            ) {
-                return Err(PollError::RateLimited);
-            }
-            if !st.is_success() {
-                return Err(PollError::Other(format!("supabase projects returned {st}")));
-            }
-            let text = resp.text().await.map_err(|e| PollError::Other(e.to_string()))?;
+            let list = ask(client, &format!("{base}/v1/projects"), token, state).await?;
+            let text = list.map_err(|status| failed("supabase projects", status))?;
             all_runs.extend(parse_supabase(&text, now_ms));
         }
         _ => return Err(PollError::Other(format!("unknown deploy service: {service}"))),
@@ -756,25 +533,6 @@ pub async fn poll_service(
     Ok(out)
 }
 
-fn speak_address<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
-    let friend = crate::persona::is_friend(&crate::commands::read_persona_mode(app));
-    let name = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .and_then(|d| crate::memory::read_user_profile(&d))
-        .and_then(|p| p.name);
-    crate::persona::address(name.as_deref(), friend)
-}
-
-fn capitalize_service(service: &str) -> String {
-    let mut chars = service.chars();
-    match chars.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
 fn note_auth_state<R: Runtime>(app: &AppHandle<R>, dir: &std::path::Path, service: &str, needs_token: bool) {
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let meta_key = format!("deploy_needs_signin_{service}");
@@ -796,8 +554,8 @@ fn note_auth_state<R: Runtime>(app: &AppHandle<R>, dir: &std::path::Path, servic
     })
     .unwrap_or(false);
     if say {
-        let addr = speak_address(app);
-        let svc_cap = capitalize_service(service);
+        let addr = crate::memcore::wa::speak_address(app);
+        let svc_cap = crate::util::capitalize(service);
         let raw = format!("{svc_cap} needs a new token");
         let text = crate::memcore::mailwording::tail(addr.as_deref(), &raw);
         crate::proactive_policy::submit(
@@ -1481,6 +1239,40 @@ mod tests {
             .await
             .expect_err("should return auth error on 401");
         assert_eq!(err, PollError::Auth);
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    /// The project list itself must be readable, and a failing server is not the same as a refused project.
+    #[tokio::test]
+    async fn a_refused_list_or_a_broken_server_is_an_error_but_refused_teams_are_not() {
+        let (base, _, stop) = start_mock_server(|req| {
+            let json = || vec![("Content-Type", "application/json".to_string())];
+            if req.starts_with("GET /v2/teams") || req.starts_with("GET /v1/projects") {
+                (500, json(), "{}".into())
+            } else if req.starts_with("GET /v6/deployments") {
+                (200, json(), r#"{"deployments":[]}"#.into())
+            } else if req.starts_with("GET /v1/services/") {
+                (502, json(), "{}".into())
+            } else if req.starts_with("GET /v1/services") {
+                (200, json(), r#"[{"service":{"id":"srv-1","name":"zync","type":"web_service"}}]"#.into())
+            } else {
+                (403, json(), "{}".into())
+            }
+        });
+        let client = reqwest::Client::new();
+        let mut state = WatchState::default();
+        let mut errors = Vec::new();
+        for service in ["render", "netlify", "supabase", "heroku"] {
+            errors.push(poll_service(&client, &base, service, "tok", &mut state, 0).await.unwrap_err());
+        }
+        let expected = [
+            "render deploys for zync returned 502 Bad Gateway",
+            "netlify sites returned 403 Forbidden",
+            "supabase projects returned 500 Internal Server Error",
+            "unknown deploy service: heroku",
+        ];
+        assert_eq!(errors, expected.map(|e| PollError::Other(e.into())));
+        assert_eq!(poll_service(&client, &base, "vercel", "tok", &mut state, 0).await.unwrap(), vec![], "personal deployments only");
         stop.store(true, Ordering::Relaxed);
     }
 

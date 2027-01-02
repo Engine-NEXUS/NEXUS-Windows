@@ -2166,38 +2166,10 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
 
     // Pattern 1: "[of|by|from] <author> in <repo>"
     if let Some(caps) = regex_captures(after_pr, r"^(?:of|by|from)\s+(\S+)\s+in\s+(.+)$") {
-        let author = caps[1].trim().to_string();
-        let repo_part = caps[2].trim();
-
-        // Check if repo_part is owner/repo format
-        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
+        if let Some((owner, repo, confidence)) = named_project(&caps[2]) {
             return Some(ParseResult {
-                intent: ParsedIntent::AnalyseLatestPr {
-                    owner: Some(owner),
-                    repo,
-                    author: Some(author),
-                },
-                confidence: 1.0,
-                source: "deterministic".to_string(),
-            });
-        }
-
-        let repo = clean_repo_name(repo_part);
-        if !repo.is_empty() {
-            // Try fuzzy matching for repo name
-            let lower_repo = repo.to_lowercase();
-            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
-                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
-            } else {
-                repo
-            };
-            return Some(ParseResult {
-                intent: ParsedIntent::AnalyseLatestPr {
-                    owner: None,
-                    repo: final_repo,
-                    author: Some(author),
-                },
-                confidence: 0.95,
+                intent: ParsedIntent::AnalyseLatestPr { owner, repo, author: Some(caps[1].trim().to_string()) },
+                confidence,
                 source: "deterministic".to_string(),
             });
         }
@@ -2205,19 +2177,8 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
 
     // Pattern 2: "in <repo>" (no author)
     if let Some(caps) = regex_captures(after_pr, r"^in\s+(.+)$") {
-        let repo_part = caps[1].trim();
-        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
-            return Some(make_result(Some(owner), repo, 1.0, "deterministic"));
-        }
-        let repo = clean_repo_name(repo_part);
-        if !repo.is_empty() {
-            let lower_repo = repo.to_lowercase();
-            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
-                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
-            } else {
-                repo
-            };
-            return Some(make_result(None, final_repo, 0.95, "deterministic"));
+        if let Some((owner, repo, confidence)) = named_project(&caps[1]) {
+            return Some(make_result(owner, repo, confidence, "deterministic"));
         }
     }
 
@@ -2255,6 +2216,22 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
     }
 
     None
+}
+
+/// The project in "in <repo>": owner, name and how sure. "owner/repo" is certain; another name is corrected when it is not
+/// a known project but sounds like one.
+fn named_project(text: &str) -> Option<(Option<String>, String, f32)> {
+    let text = text.trim();
+    if let Some((owner, repo)) = parse_owner_repo(text) {
+        return Some((Some(owner), repo, 1.0));
+    }
+    let repo = clean_repo_name(text);
+    if repo.is_empty() {
+        return None;
+    }
+    let lower = repo.to_lowercase();
+    let corrected = if crate::repo_names::is_known(&lower) { None } else { crate::repo_names::corrected(&lower) };
+    Some((None, corrected.unwrap_or(repo), 0.95))
 }
 
 /// Parse "check branch" / "show branch" / "what is branch" commands.
@@ -2317,125 +2294,20 @@ fn parse_branch_command(text: &str) -> Option<ParseResult> {
     // Strip "created " if present anywhere (user says "of servx created by anita")
     let after_branch = after_branch.replace(" created ", " ");
 
-    // Pattern A: "[of|in] <repo> [by] <author>"
-    // The repo is everything between "of/in" and "by", or the rest if no "by"
-    if let Some(caps) = regex_captures(&after_branch, r"^(?:of|in)\s+(.+?)\s+by\s+(\S+)$") {
-        let repo_part = caps[1].trim();
-        let author = caps[2].trim().to_string();
-
-        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
-            return Some(ParseResult {
-                intent: ParsedIntent::CheckBranch {
-                    owner: Some(owner),
-                    repo,
-                    author: Some(author),
-                },
-                confidence: 1.0,
-                source: "deterministic".to_string(),
-            });
-        }
-
-        let repo = clean_repo_name(repo_part);
-        if !repo.is_empty() {
-            let lower_repo = repo.to_lowercase();
-            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
-                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
-            } else {
-                repo
-            };
-            return Some(ParseResult {
-                intent: ParsedIntent::CheckBranch {
-                    owner: None,
-                    repo: final_repo,
-                    author: Some(author),
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // Pattern B: "[by] <author> [in|of] <repo>"
-    if let Some(caps) = regex_captures(&after_branch, r"^by\s+(\S+)\s+(?:in|of)\s+(.+)$") {
-        let author = caps[1].trim().to_string();
-        let repo_part = caps[2].trim();
-
-        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
-            return Some(ParseResult {
-                intent: ParsedIntent::CheckBranch {
-                    owner: Some(owner),
-                    repo,
-                    author: Some(author),
-                },
-                confidence: 1.0,
-                source: "deterministic".to_string(),
-            });
-        }
-
-        let repo = clean_repo_name(repo_part);
-        if !repo.is_empty() {
-            let lower_repo = repo.to_lowercase();
-            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
-                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
-            } else {
-                repo
-            };
-            return Some(ParseResult {
-                intent: ParsedIntent::CheckBranch {
-                    owner: None,
-                    repo: final_repo,
-                    author: Some(author),
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // Pattern C: "[of|in] <repo>" (no author — just latest branch)
-    if let Some(caps) = regex_captures(&after_branch, r"^(?:of|in)\s+(.+)$") {
-        let repo_part = caps[1].trim();
-
-        // Strip trailing " by <something>" if present (already handled above, but just in case)
-        let repo_part = if let Some(pos) = repo_part.find(" by ") {
-            &repo_part[..pos]
-        } else {
-            repo_part
-        };
-
-        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
-            return Some(ParseResult {
-                intent: ParsedIntent::CheckBranch {
-                    owner: Some(owner),
-                    repo,
-                    author: None,
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        }
-
-        let repo = clean_repo_name(repo_part);
-        if !repo.is_empty() {
-            let lower_repo = repo.to_lowercase();
-            let final_repo = if !crate::repo_names::is_known(&lower_repo) {
-                crate::repo_names::corrected(&lower_repo).unwrap_or(repo)
-            } else {
-                repo
-            };
-            return Some(ParseResult {
-                intent: ParsedIntent::CheckBranch {
-                    owner: None,
-                    repo: final_repo,
-                    author: None,
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    None
+    // A: the repo is everything between "of/in" and "by". B: "[by] <author> [in|of] <repo>". C: no author, the latest branch.
+    let found = |repo: &str, author: Option<&str>| {
+        let (owner, repo, confidence) = named_project(repo)?;
+        Some(ParseResult {
+            intent: ParsedIntent::CheckBranch { owner, repo, author: author.map(|a| a.trim().to_string()) },
+            confidence: if author.is_some() { confidence } else { 0.9 },
+            source: "deterministic".to_string(),
+        })
+    };
+    let pattern = |p: &str| regex_captures(&after_branch, p);
+    pattern(r"^(?:of|in)\s+(.+?)\s+by\s+(\S+)$")
+        .and_then(|caps| found(&caps[1], Some(&caps[2])))
+        .or_else(|| pattern(r"^by\s+(\S+)\s+(?:in|of)\s+(.+)$").and_then(|caps| found(&caps[2], Some(&caps[1]))))
+        .or_else(|| pattern(r"^(?:of|in)\s+(.+)$").and_then(|caps| found(caps[1].split(" by ").next()?, None)))
 }
 
 /// Parse "owner/repo" format.
@@ -7344,58 +7216,6 @@ fn is_architect_fuzzy(text: &str) -> bool {
 
 // ΓöÇΓöÇΓöÇ Browser force ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
-/// URL map for "open <app> in browser" commands.
-const BROWSER_FORCE_URLS: &[(&str, &str)] = &[
-    ("gmail", "https://mail.google.com"),
-    ("google mail", "https://mail.google.com"),
-    ("youtube", "https://www.youtube.com"),
-    ("you tube", "https://www.youtube.com"),
-    ("github", "https://github.com"),
-    ("git hub", "https://github.com"),
-    ("twitter", "https://twitter.com"),
-    ("x", "https://x.com"),
-    ("facebook", "https://facebook.com"),
-    ("instagram", "https://instagram.com"),
-    ("reddit", "https://reddit.com"),
-    ("linkedin", "https://linkedin.com"),
-    ("whatsapp", "https://web.whatsapp.com"),
-    ("whatsapp web", "https://web.whatsapp.com"),
-    ("spotify", "https://open.spotify.com"),
-    ("netflix", "https://netflix.com"),
-    ("amazon", "https://amazon.com"),
-    ("google drive", "https://drive.google.com"),
-    ("google docs", "https://docs.google.com"),
-    ("google sheets", "https://sheets.google.com"),
-    ("google slides", "https://slides.google.com"),
-    ("google maps", "https://maps.google.com"),
-    ("google calendar", "https://calendar.google.com"),
-    ("google translate", "https://translate.google.com"),
-    ("google photos", "https://photos.google.com"),
-    ("google news", "https://news.google.com"),
-    ("google meet", "https://meet.google.com"),
-    ("google chat", "https://chat.google.com"),
-    ("google play", "https://play.google.com"),
-    ("play store", "https://play.google.com"),
-    ("app store", "https://apps.apple.com"),
-    ("chatgpt", "https://chat.openai.com"),
-    ("chat gpt", "https://chat.openai.com"),
-    ("open ai", "https://chat.openai.com"),
-    ("openai", "https://chat.openai.com"),
-    ("claude", "https://claude.ai"),
-    ("figma", "https://figma.com"),
-    ("notion", "https://notion.so"),
-    ("slack", "https://slack.com"),
-    ("discord", "https://discord.com/app"),
-    ("twitch", "https://twitch.tv"),
-    ("stack overflow", "https://stackoverflow.com"),
-    ("stackoverflow", "https://stackoverflow.com"),
-    ("wikipedia", "https://wikipedia.org"),
-    ("chat", "https://chat.google.com"),
-    ("maps", "https://maps.google.com"),
-    ("translate", "https://translate.google.com"),
-    ("calendar", "https://calendar.google.com"),
-];
-
 fn parse_browser_force(text: &str) -> Option<ParseResult> {
     // "open gmail in browser" / "open gmail website" / "open gmail site"
     let patterns: &[&str] = &[
@@ -7410,19 +7230,6 @@ fn parse_browser_force(text: &str) -> Option<ParseResult> {
         if let Some(caps) = regex_captures(text, pat) {
             let raw_name = caps[1].trim();
             let app_name = raw_name.strip_prefix("the ").unwrap_or(raw_name).trim();
-            // Check URL map
-            for (key, url) in BROWSER_FORCE_URLS {
-                if *key == app_name {
-                    return Some(ParseResult {
-                        intent: ParsedIntent::OpenUrl {
-                            target: app_name.to_string(),
-                            url: url.to_string(),
-                        },
-                        confidence: 1.0,
-                        source: "deterministic".to_string(),
-                    });
-                }
-            }
             if let Some(url) = crate::command_executor::url_fallback(app_name) {
                 return Some(ParseResult {
                     intent: ParsedIntent::OpenUrl {
@@ -7930,34 +7737,6 @@ fn strip_trailing_site(s: &str) -> String {
 
 fn is_url_like(s: &str) -> bool {
     s.contains('.') && !s.contains(' ')
-}
-
-/// Levenshtein edit distance.
-pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let m = a.len();
-    let n = b.len();
-    if m == 0 {
-        return n;
-    }
-    if n == 0 {
-        return m;
-    }
-
-    let mut prev: Vec<usize> = (0..=n).collect();
-    let mut curr: Vec<usize> = vec![0; n + 1];
-
-    for i in 1..=m {
-        curr[0] = i;
-        for j in 1..=n {
-            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
-        }
-        std::mem::swap(&mut prev, &mut curr);
-    }
-
-    prev[n]
 }
 
 // ΓöÇΓöÇΓöÇ Regex helper ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -8997,9 +8776,9 @@ mod tests {
 
     #[test]
     fn test_levenshtein() {
-        assert_eq!(levenshtein("chrome", "chrome"), 0);
-        assert_eq!(levenshtein("chroem", "chrome"), 2);
-        assert_eq!(levenshtein("whatsapp", "whatsapp"), 0);
+        assert_eq!(crate::util::levenshtein("chrome", "chrome"), 0);
+        assert_eq!(crate::util::levenshtein("chroem", "chrome"), 2);
+        assert_eq!(crate::util::levenshtein("whatsapp", "whatsapp"), 0);
     }
 
     #[test]

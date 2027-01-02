@@ -92,19 +92,13 @@ pub fn agenda_speech(items: &[AgendaItem], day_word: &str, address: Option<&str>
     )
 }
 
-fn md_escape(s: &str) -> String {
-    s.chars()
-        .flat_map(|c| if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|') { vec!['\\', c] } else { vec![c] })
-        .collect()
-}
-
 pub fn card_markdown(title: &str, items: &[AgendaItem]) -> String {
-    let mut md = format!("## {}\n\n", md_escape(title));
+    let mut md = format!("## {}\n\n", crate::util::md_escape(title));
     if items.is_empty() {
         md.push_str("Nothing scheduled.\n");
     }
     for i in items {
-        md.push_str(&format!("- **{}** — {}\n", md_escape(&i.summary), i.when_label));
+        md.push_str(&format!("- **{}** — {}\n", crate::util::md_escape(&i.summary), i.when_label));
     }
     md
 }

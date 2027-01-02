@@ -100,7 +100,7 @@ for (const f of feFiles) {
 // its first three top-level arguments, and treat the first event-shaped string
 // literal among them as the event name. Window labels ("stage"), payload keys
 // and CSS class names on the same line are therefore never mistaken for events.
-const CALL_RE = /(?:\.|::|\b)(emit[A-Za-z_]*|listen[A-Za-z_]*|once(?:_any)?)\s*(?:<[^()]*?>)?\s*\(/g;
+const CALL_RE = /(?:\.|::|\b)(emit[A-Za-z_]*|listen[A-Za-z_]*|useTauriEvent|once(?:_any)?)\s*(?:<[^()]*?>)?\s*\(/g;
 const EVENT_SHAPE = /^[a-z][a-z0-9]*(?:[:\-_][a-z0-9]+)+(?:[:\-_][a-z0-9_\-]+)*$/;
 const DOM_EVENT = /^(?:resize|click|keydown|keyup|message|error|load|focus|blur|visibilitychange|storage|beforeunload|unload|pointerdown|pointermove|pointerup|wheel|contextmenu)$/;
 
@@ -151,7 +151,7 @@ function scanEvents(files, isRust) {
       if (!name) continue;
       const verb = m[1];
       const where = `${rel}:${lineOf(text, m.index)}`;
-      if (/^(?:listen|once)/.test(verb)) addTo(listeners, name, where);
+      if (/^(?:listen|once|useTauriEvent)/.test(verb)) addTo(listeners, name, where);
       else addTo(emitters, name, where);
     }
   }

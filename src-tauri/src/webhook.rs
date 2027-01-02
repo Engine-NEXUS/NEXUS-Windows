@@ -246,7 +246,7 @@ fn handle_conn(
                 let reply = if crate::agent_monitor::query_value(&req.query, "event") == Some("pretool") {
                     crate::battery_guard::stop_reply_for(
                         crate::agent_monitor::query_value(&req.query, "agent").unwrap_or(""),
-                        crate::agent_hooks::now_ms(),
+                        crate::util::unix_ms(),
                     )
                 } else {
                     None
@@ -283,7 +283,7 @@ fn handle_conn(
                 ev.tail.as_ref().map_or(0, |t| t.len())
             );
             on_agent(&ev);
-            crate::agent_hooks::record_event_at(ev.agent, ev.kind, crate::agent_hooks::now_ms(), ev.tail, ev.info);
+            crate::agent_hooks::record_event_at(ev.agent, ev.kind, crate::util::unix_ms(), ev.tail, ev.info);
         }
         respond(&mut stream, code, reply);
         return None;
@@ -585,7 +585,7 @@ mod agent_event_http_tests {
         let ask = |agent: &str| call(post(&format!("/agent-event?agent={agent}&event=pretool"), "agent-token", r#"{"tool_name":"Bash","session_id":"s1"}"#));
         let (code, body) = ask("claude");
         assert_eq!((code, body.trim()), (200, "{}"), "no order: a neutral answer the agent ignores");
-        crate::battery_guard::set_stop_order("The battery is at 5 percent and the laptop is about to power off.", crate::agent_hooks::now_ms());
+        crate::battery_guard::set_stop_order("The battery is at 5 percent and the laptop is about to power off.", crate::util::unix_ms());
         let (code, body) = ask("claude");
         assert_eq!(code, 200);
         let v: serde_json::Value = serde_json::from_str(body.trim()).expect("the answer is JSON");
@@ -637,7 +637,7 @@ mod agent_event_http_tests {
         let poll_until = |what: &dyn Fn() -> bool, secs: u64| {
             let from = Instant::now();
             while !what() && from.elapsed() < Duration::from_secs(secs) {
-                crate::agent_gone::poll(crate::agent_hooks::now_ms());
+                crate::agent_gone::poll(crate::util::unix_ms());
                 std::thread::sleep(Duration::from_millis(250));
             }
             from.elapsed()
@@ -726,7 +726,7 @@ while ($true) {
         let poll_until = |what: &dyn Fn() -> bool, secs: u64| {
             let from = Instant::now();
             while !what() && from.elapsed() < Duration::from_secs(secs) {
-                crate::agent_gone::poll(crate::agent_hooks::now_ms());
+                crate::agent_gone::poll(crate::util::unix_ms());
                 std::thread::sleep(Duration::from_millis(250));
             }
             from.elapsed()

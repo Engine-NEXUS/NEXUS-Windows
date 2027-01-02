@@ -4,10 +4,7 @@ import { Lens } from "./Lens";
 import { Card, Chip, LogoTile } from "./kit";
 import { SvBar } from "./kit/system";
 import "./spatial-system.css";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 /**
  * Feature 86 — SpatialDashboard: card-by-card deep dive for the spatial

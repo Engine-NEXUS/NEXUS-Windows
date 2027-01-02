@@ -285,21 +285,14 @@ pub fn dictation_active() -> bool {
 static COUNSEL_DEADLINE_MS: AtomicU64 = AtomicU64::new(0);
 const COUNSEL_ARM_TTL_MS: u64 = 120_000;
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 pub fn is_counsel_armed() -> bool {
     let deadline = COUNSEL_DEADLINE_MS.load(Ordering::SeqCst);
-    deadline > 0 && now_ms() < deadline
+    deadline > 0 && crate::util::unix_ms() < deadline
 }
 
 pub fn set_counsel_armed(armed: bool) {
     COUNSEL_DEADLINE_MS.store(
-        if armed { now_ms().saturating_add(COUNSEL_ARM_TTL_MS) } else { 0 },
+        if armed { crate::util::unix_ms().saturating_add(COUNSEL_ARM_TTL_MS) } else { 0 },
         Ordering::SeqCst,
     );
 }
@@ -429,11 +422,7 @@ pub(crate) async fn speak_prompt_and_hold<R: Runtime>(
             timeout_ms: CLARIFICATION_TIMEOUT_MS,
         },
     );
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Butler mode: whatever produced a result (local line, 9Router, Worker), the owner is addressed as "sir", never by
@@ -458,6 +447,48 @@ fn names_not_to_say<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
 /// Emit an orchestrator event to the frontend.
 pub(crate) fn emit<R: Runtime>(app: &AppHandle<R>, event: &OrchestratorEvent) {
     emit_with(app, event, None);
+}
+
+/// The turn is over.
+pub(crate) fn emit_done<R: Runtime>(app: &AppHandle<R>, request_id: &str) {
+    emit(app, &OrchestratorEvent::Done { request_id: request_id.to_string() });
+}
+
+/// An answer that is only text.
+pub(crate) fn emit_text<R: Runtime>(app: &AppHandle<R>, request_id: &str, text: String) {
+    emit(app, &OrchestratorEvent::Result { text, request_id: request_id.to_string(), analysis: None, dialog_state: None });
+}
+
+fn emit_error<R: Runtime>(app: &AppHandle<R>, request_id: &str, message: String) {
+    emit(app, &OrchestratorEvent::Error { message, request_id: request_id.to_string() });
+}
+
+/// "One moment, sir." and the loading animation, for work that takes a while.
+fn start_long_turn<R: Runtime>(app: &AppHandle<R>, request_id: &str) {
+    emit(app, &OrchestratorEvent::Ack { text: pick_ack().to_string(), request_id: request_id.to_string() });
+    emit_loading(app, request_id, true);
+}
+
+/// Tell the brain monitor (admin builds) how a command ended.
+fn report_outcome(intent: &ParsedIntent, transcript: &str, failure: Option<&str>) {
+    #[cfg(feature = "admin-brain")]
+    {
+        let name = crate::intent_parser::intent_to_label(intent);
+        match failure {
+            None => crate::brain_monitor::report_execution_success(transcript, &name),
+            Some(why) => crate::brain_monitor::report_execution_failure(transcript, &name, why),
+        }
+    }
+    #[cfg(not(feature = "admin-brain"))]
+    let _ = (intent, transcript, failure);
+}
+
+/// The loading animation, on or off.
+fn emit_loading<R: Runtime>(app: &AppHandle<R>, request_id: &str, visible: bool) {
+    use crate::center::UiDirective;
+    emit(app, &OrchestratorEvent::Loading { visible, request_id: request_id.to_string() });
+    let shown = if visible { UiDirective::Loading(true) } else { UiDirective::LoadingEnd(request_id.to_string()) };
+    crate::center::direct_ui(app, shown);
 }
 
 /// `emit` with one extra top-level field on the payload (the streamed answer's `stream`, the ack's `chat`).
@@ -1023,8 +1054,7 @@ async fn process_guarded<R: Runtime>(
         None => {
             // The panic text itself is in the log (the hook in lib.rs writes it).
             tracing::error!("orchestrator: this turn panicked; ending it with a reply");
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            say_and_finish(&app, request_id, "Something broke inside me on that one, sir. I can't say whether it was done.".into())
+            reply_now(&app, "Something broke inside me on that one, sir. I can't say whether it was done.".into())
         }
     }
 }
@@ -1053,8 +1083,7 @@ async fn process_transcript_inner<R: Runtime>(
     // Feature 250 P5: the first clause may already have started while the owner was still speaking.
     match crate::early_turn::take_for_final(&transcript) {
         crate::early_turn::FinalPlan::AlreadyDone(message) => {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            return say_and_finish(&app, request_id, message);
+            return reply_now(&app, message);
         }
         crate::early_turn::FinalPlan::Rest(rest) => {
             transcript = rest;
@@ -1223,8 +1252,7 @@ async fn process_transcript_inner<R: Runtime>(
         .and_then(|dir| crate::memcore::routines::interpret_and_apply(&dir, &transcript))
     {
         Some(crate::memcore::routines::Handled::Say(line)) => {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            return say_and_finish(&app, request_id, line);
+            return reply_now(&app, line);
         }
         Some(crate::memcore::routines::Handled::Run(steps)) => {
             tracing::info!("orchestrator: running a routine: {}", steps);
@@ -1242,8 +1270,7 @@ async fn process_transcript_inner<R: Runtime>(
             transcript = said;
         }
         Some(crate::window_actions::Repeat::Nothing) => {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            return say_and_finish(&app, request_id, "There's nothing to do again yet, sir.".into());
+            return reply_now(&app, "There's nothing to do again yet, sir.".into());
         }
         None => {}
     }
@@ -1373,8 +1400,7 @@ async fn process_transcript_inner<R: Runtime>(
             let prev_age_ms = now.saturating_duration_since(last.at).as_millis() as u64;
             if last.executed {
                 if rest.trim().is_empty() {
-                    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                    return say_and_finish(&app, request_id, "That one already ran, sir. What next?".into());
+                    return reply_now(&app, "That one already ran, sir. What next?".into());
                 } else {
                     let merged = crate::turn_continue::merge(&last.text, &rest);
                     tracing::info!("[TURN] continue merged=\"{}\" prev_age_ms={} executed=true", merged, prev_age_ms);
@@ -1392,8 +1418,7 @@ async fn process_transcript_inner<R: Runtime>(
                 }
             }
         } else {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            return say_and_finish(&app, request_id, "Nothing to continue, sir.".into());
+            return reply_now(&app, "Nothing to continue, sir.".into());
         }
     }
 
@@ -1509,8 +1534,7 @@ async fn process_transcript_inner<R: Runtime>(
     // ("shut the laptop"), a phrase taught as shutdown, or the user's own intents.yaml.
     let unmatched = matches!(intent, ParsedIntent::Unknown { .. }).then(|| crate::unmatched::classify(&transcript));
     if let Some(crate::unmatched::Unmatched::TaskAndShutdown(agent)) = &unmatched {
-        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-        return say_and_finish(&app, request_id, crate::unmatched::two_requests_line(agent));
+        return reply_now(&app, crate::unmatched::two_requests_line(agent));
     }
     let unknown_command = unmatched == Some(crate::unmatched::Unmatched::NotUnderstood)
         && !app.path().app_data_dir().is_ok_and(|dir| {
@@ -1542,8 +1566,7 @@ async fn process_transcript_inner<R: Runtime>(
         if turn.ownership != crate::voice_profile::TurnOwnership::Rejected {
             crate::action_chooser::observe(&app, &transcript);
         }
-        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-        return say_and_finish(&app, request_id, crate::unmatched::NOT_UNDERSTOOD.into());
+        return reply_now(&app, crate::unmatched::NOT_UNDERSTOOD.into());
     }
 
     println!(
@@ -1706,14 +1729,7 @@ async fn process_transcript_inner<R: Runtime>(
         let trimmed = transcript.trim();
         if crate::dictation::is_stop_phrase(trimmed) {
             set_dictation_active(false);
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            speak_line(&app, "Done, sir.".to_string(), &request_id);
-            clear_active_request(&request_id);
-            return Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            });
+            return reply_now(&app, "Done, sir.".into());
         }
 
         let (request_id, _) = install_new_request(Subsystem::LocalCommand);
@@ -1734,11 +1750,7 @@ async fn process_transcript_inner<R: Runtime>(
             _=>{},
         }
         clear_active_request(&request_id);
-        return Ok(ProcessResult {
-            request_id,
-            subsystem: Subsystem::LocalCommand,
-            handled_locally: true,
-        });
+        return Ok(local_result(request_id, Subsystem::LocalCommand));
     }
 
     // ─── Ghost cursor-control entry ───────────────────────────────────
@@ -1801,7 +1813,7 @@ async fn process_transcript_inner<R: Runtime>(
     // queue's ordering/superseding rules would never see it.
     let queue_mid_drill = crate::ghost::session_active() && crate::ghost::drill_running();
     if !queue_mid_drill {
-        if let Some(result) = screen_control_turn(app.clone(), &intent, &transcript, origin).await {
+        if let Some(result) = own_command_turn(app.clone(), &intent, &transcript, origin).await {
             return result;
         }
     }
@@ -1865,8 +1877,14 @@ async fn process_transcript_inner<R: Runtime>(
     // the confirm gate still owns that. Stop-words with nothing running
     // inform instead of routing to the Worker. Everything else routes
     // normally (questions, dictation, media).
+    if queue_mid_drill {
+        // The drill ended between the two checks above: NEXUS's own commands were not asked yet.
+        if let Some(result) = own_command_turn(app.clone(), &intent, &transcript, origin).await {
+            return result;
+        }
+    }
     if crate::ghost::session_active() {
-        if let Some(result) = ghost_session_turn(app.clone(), &intent, &transcript, origin).await {
+        if let Some(result) = ghost_session_turn(app.clone(), &intent, &transcript).await {
             return result;
         }
     }
@@ -2042,7 +2060,7 @@ async fn process_transcript_inner<R: Runtime>(
         Subsystem::Mcp => run_mcp_turn(routed).await,
         // Compound tasks already returned through run_command_center(); nothing is left to do for these two.
         Subsystem::CommandCenter | Subsystem::None => {
-            emit(&routed.app, &OrchestratorEvent::Done { request_id: routed.request_id.clone() });
+            emit_done(&routed.app, &routed.request_id);
             clear_active_request(&routed.request_id);
             Ok(ProcessResult { request_id: routed.request_id, subsystem: routed.subsystem, handled_locally: true })
         }
@@ -2078,21 +2096,8 @@ async fn run_local_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResu
     // Result event — same channel the frontend already speaks — so
     // the user hears the question instead of a Worker guess.
     if let ParsedIntent::NeedMoreInfo { prompt } = &intent {
-        emit(
-            &app,
-            &OrchestratorEvent::Result {
-                text: prompt.clone(),
-                request_id: request_id.clone(),
-                analysis: None,
-                dialog_state: None,
-            },
-        );
-        emit(
-            &app,
-            &OrchestratorEvent::Done {
-                request_id: request_id.clone(),
-            },
-        );
+        emit_text(&app, &request_id, prompt.clone());
+        emit_done(&app, &request_id);
         clear_active_request(&request_id);
 
         return Ok(ProcessResult {
@@ -2158,18 +2163,9 @@ async fn run_local_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResu
     }
 
     // Report execution success to the brain monitor (admin-only)
-    #[cfg(feature = "admin-brain")]
-    {
-        let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-        crate::brain_monitor::report_execution_success(&transcript, &intent_name);
-    }
+    report_outcome(&intent, &transcript, None);
 
-    emit(
-        &app,
-        &OrchestratorEvent::Done {
-            request_id: request_id.clone(),
-        },
-    );
+    emit_done(&app, &request_id);
     clear_active_request(&request_id);
 
     Ok(ProcessResult {
@@ -2208,8 +2204,8 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
                     }
                     other @ (PrTarget::Ask { .. } | PrTarget::Say(_)) => {
                         let text = pr_target_text(&app, other).await;
-                        emit(&app, &OrchestratorEvent::Result { text, request_id: request_id.clone(), analysis: None, dialog_state: None });
-                        emit(&app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+                        emit_text(&app, &request_id, text);
+                        emit_done(&app, &request_id);
                         clear_active_request(&request_id);
                         return Ok(ProcessResult { request_id, subsystem, handled_locally: true });
                     }
@@ -2230,8 +2226,8 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
                                 repo_notice = notice;
                             }
                             Pointed::Stop(text) => {
-                                emit(&app, &OrchestratorEvent::Result { text, request_id: request_id.clone(), analysis: None, dialog_state: None });
-                                emit(&app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+                                emit_text(&app, &request_id, text);
+                                emit_done(&app, &request_id);
                                 clear_active_request(&request_id);
                                 return Ok(ProcessResult { request_id, subsystem, handled_locally: true });
                             }
@@ -2258,7 +2254,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
                                 let question = crate::github_repo_index::which_one(&name, &choices);
                                 let then = crate::memcore::offer::ProjectThen::Sentence { question, sentence: "analyse {}".into() };
                                 ask_which_project(&app, &request_id, then, choices);
-                                emit(&app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+                                emit_done(&app, &request_id);
                                 clear_active_request(&request_id);
                                 return Ok(ProcessResult { request_id, subsystem, handled_locally: true });
                             }
@@ -2285,8 +2281,8 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
                 }
                 other => {
                     let text = pr_target_text(&app, other).await;
-                    emit(&app, &OrchestratorEvent::Result { text, request_id: request_id.clone(), analysis: None, dialog_state: None });
-                    emit(&app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+                    emit_text(&app, &request_id, text);
+                    emit_done(&app, &request_id);
                     clear_active_request(&request_id);
                     return Ok(ProcessResult { request_id, subsystem, handled_locally: true });
                 }
@@ -2355,12 +2351,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
                 };
                 let then = crate::memcore::offer::ProjectThen::Sentence { question, sentence };
                 ask_which_project(&app, &request_id, then, choices);
-                emit(
-                    &app,
-                    &OrchestratorEvent::Done {
-                        request_id: request_id.clone(),
-                    },
-                );
+                emit_done(&app, &request_id);
                 clear_active_request(&request_id);
                 return Ok(ProcessResult {
                     request_id,
@@ -2410,14 +2401,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
     );
 
     // Show loading indicator (Rust owns this — no frontend IPC needed)
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: true,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::Loading(true));
+    emit_loading(&app, &request_id, true);
 
     // Dispatch to Worker backend
     println!(
@@ -2457,8 +2441,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
                 return Ok(ProcessResult { request_id, subsystem, handled_locally: false });
             }
             StreamedTurn::Cancelled => {
-                emit(&app, &OrchestratorEvent::Loading { visible: false, request_id: request_id.clone() });
-                crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+                emit_loading(&app, &request_id, false);
                 clear_active_request(&request_id);
                 return Ok(ProcessResult { request_id, subsystem, handled_locally: false });
             }
@@ -2514,14 +2497,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
     }
 
     // Hide loading indicator
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: false,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+    emit_loading(&app, &request_id, false);
 
     // Cancelled while the answer was being fetched (Ctrl+Space, barge-in): drop it. Emitting the
     // Result now would speak the old question's answer after the user stopped it (live 2026-11-26:
@@ -2535,11 +2511,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
     match result {
         Ok((text, analysis, dialog_state)) => {
             // Report execution success to the brain monitor (admin-only)
-            #[cfg(feature = "admin-brain")]
-            {
-                let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-                crate::brain_monitor::report_execution_success(&transcript, &intent_name);
-            }
+            report_outcome(&intent, &transcript, None);
 
             let is_analysis_intent = matches!(
                 &intent,
@@ -2659,28 +2631,9 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
             };
             // Report execution failure to the brain monitor
             // (admin-only, no-op if not admin)
-            #[cfg(feature = "admin-brain")]
-            {
-                let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-                crate::brain_monitor::report_execution_failure(
-                    &transcript,
-                    &intent_name,
-                    &e,
-                );
-            }
-            emit(
-                &app,
-                &OrchestratorEvent::Error {
-                    message: msg,
-                    request_id: request_id.clone(),
-                },
-            );
-            emit(
-                &app,
-                &OrchestratorEvent::Done {
-                    request_id: request_id.clone(),
-                },
-            );
+            report_outcome(&intent, &transcript, Some(&e));
+            emit_error(&app, &request_id, msg);
+            emit_done(&app, &request_id);
             clear_active_request(&request_id);
             Err(e)
         }
@@ -2691,22 +2644,7 @@ async fn run_worker_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessRes
 async fn run_architect_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResult, String> {
     let RoutedTurn { app, request_id, subsystem, .. } = routed;
     // Long-running — emit ack, then show loading indicator.
-    let ack = pick_ack();
-    emit(
-        &app,
-        &OrchestratorEvent::Ack {
-            text: ack.to_string(),
-            request_id: request_id.clone(),
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: true,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::Loading(true));
+    start_long_turn(&app, &request_id);
 
     // The architect subsystem is triggered via the existing
     // `open_architect_window` command. The frontend will call it
@@ -2729,313 +2667,111 @@ async fn run_architect_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<Process
 
 /// A GitHub command.
 async fn run_github_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResult, String> {
-    let RoutedTurn { app, intent, transcript, dialog_context, turn, request_id, cancel_flag, subsystem, .. } = routed;
-    // GitHub sub-command system — typed operations via octocrab.
-    // Long-running (network to GitHub API) — emit ack + loading.
-    let ack = pick_ack();
-    emit(
-        &app,
-        &OrchestratorEvent::Ack {
-            text: ack.to_string(),
-            request_id: request_id.clone(),
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: true,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::Loading(true));
-
-    // Get session info for token fetch
-    let session_info = network::get_session_info()
-        .ok_or("no session open — call open_session first")?;
-    let (worker_url, user_id, _device_id) = session_info;
-
-    // Extract the GitHubCommand from the parsed intent.
-    // The intent parser (Phase 2A-6) produces ParsedIntent::GitHubCommand
-    // for recognized GitHub operations.
-    let gh_cmd = match &intent {
-        ParsedIntent::GitHubCommand { command } => command.clone(),
-        _ => {
-            // If we somehow got here without a GitHubCommand, fall back
-            // to the Worker (backward compatibility).
-            let result = dispatch_to_worker(
-                app.clone(),
-                transcript.clone(),
-                dialog_context,
-                request_id.clone(),
-                cancel_flag.clone(),
-                &turn,
-                crate::intent_parser::intent_to_label(&intent),
-                false,
-                true,
-            )
-            .await;
-
-            emit(
-                &app,
-                &OrchestratorEvent::Loading {
-                    visible: false,
-                    request_id: request_id.clone(),
-                },
-            );
-            crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
-
-            match result {
-                Ok((text, analysis, dialog_state)) => {
-                    emit(
-                        &app,
-                        &OrchestratorEvent::Result {
-                            text,
-                            request_id: request_id.clone(),
-                            analysis,
-                            dialog_state,
-                        },
-                    );
-                    clear_active_request(&request_id);
-                    return Ok(ProcessResult {
-                        request_id,
-                        subsystem,
-                        handled_locally: false,
-                    });
-                }
-                Err(e) => {
-                    crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
-                    emit(
-                        &app,
-                        &OrchestratorEvent::Error {
-                            message: e.clone(),
-                            request_id: request_id.clone(),
-                        },
-                    );
-                    emit(
-                        &app,
-                        &OrchestratorEvent::Done {
-                            request_id: request_id.clone(),
-                        },
-                    );
-                    clear_active_request(&request_id);
-                    return Err(e);
-                }
-            }
-        }
+    let ParsedIntent::GitHubCommand { command } = &routed.intent else {
+        return run_worker_turn(routed).await;
     };
+    // Long-running (network to GitHub API) — emit ack + loading.
+    start_long_turn(&routed.app, &routed.request_id);
+    let (worker_url, user_id, _device_id) =
+        network::get_session_info().ok_or("no session open — call open_session first")?;
+    // Not confirmed yet: a command that changes something comes back as a question.
+    let result = crate::github_cmd::execute_command(&worker_url, &user_id, command, false).await;
+    let RoutedTurn { app, intent, transcript, request_id, subsystem, .. } = routed;
+    emit_loading(&app, &request_id, false);
 
-    // Execute the GitHub command via the typed subsystem
-    let gh_result = crate::github_cmd::execute_command(
-        &worker_url,
-        &user_id,
-        &gh_cmd,
-        false, // not confirmed yet — confirmation flow handled by events
-    )
-    .await;
+    use crate::github_cmd::GitHubResult;
+    match &result {
+        // A question back is a success too: the sentence was understood.
+        GitHubResult::NeedsConfirmation { .. } | GitHubResult::Text { .. } | GitHubResult::PrList { .. } => {
+            report_outcome(&intent, &transcript, None)
+        }
+        GitHubResult::Error { message, .. } => report_outcome(&intent, &transcript, Some(message)),
+        GitHubResult::MergeConflict { .. } | GitHubResult::WhichProject { .. } => {}
+    }
+    show_github_result(&app, &request_id, &transcript, &result).await;
+    finish_github_turn(&app, &request_id, &result);
+    Ok(ProcessResult { request_id, subsystem, handled_locally: false })
+}
 
-    // Hide loading indicator
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: false,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
-
-    // Emit the appropriate event based on the result type
-    match &gh_result {
-        crate::github_cmd::GitHubResult::NeedsConfirmation { prompt, command } => {
-            // Report successful detection (even though it needs confirmation,
-            // the parsing was correct)
-            #[cfg(feature = "admin-brain")]
-            {
-                let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-                crate::brain_monitor::report_execution_success(&transcript, &intent_name);
-            }
-            let cmd_json = serde_json::to_value(command).unwrap_or(serde_json::Value::Null);
-            let _confirm_event = emit(
-                &app,
+/// Say or show what a GitHub command brought back.
+async fn show_github_result<R: Runtime>(app: &AppHandle<R>, request_id: &str, transcript: &str, result: &crate::github_cmd::GitHubResult) {
+    use crate::github_cmd::GitHubResult;
+    let json = |value: serde_json::Result<serde_json::Value>| value.unwrap_or(serde_json::Value::Null);
+    match result {
+        GitHubResult::NeedsConfirmation { prompt, command } => {
+            let command = json(serde_json::to_value(command));
+            emit(
+                app,
                 &OrchestratorEvent::Confirm {
                     prompt: prompt.clone(),
-                    request_id: request_id.clone(),
-                    command: cmd_json.clone(),
+                    request_id: request_id.to_string(),
+                    command: command.clone(),
                 },
             );
-            let confirm_payload = serde_json::json!({
-                "requestId": request_id.clone(),
-                "prompt": prompt.clone(),
-                "command": cmd_json,
-            });
+            let payload = serde_json::json!({ "requestId": request_id, "prompt": prompt, "command": command });
             // Log (never swallow): if the sidebar fails to open, the
             // Confirm event above still fired but PENDING_SIDEBAR was
             // never stored — the user would see no approve/cancel UI.
-            if let Err(e) = crate::commands::show_sidebar_with_confirmation(
-                app.clone(),
-                "GitHub Confirmation".to_string(),
-                prompt.clone(),
-                confirm_payload,
-            ).await {
+            let title = "GitHub Confirmation".to_string();
+            if let Err(e) = crate::commands::show_sidebar_with_confirmation(app.clone(), title, prompt.clone(), payload).await {
                 tracing::warn!("confirm: GitHub sidebar failed to open: {e}");
             }
         }
-        crate::github_cmd::GitHubResult::MergeConflict {
-            pr_number,
-            repo,
-            conflict_files,
-            message,
-        } => {
-            let files_json = serde_json::to_value(conflict_files).unwrap_or(serde_json::Value::Null);
-            emit(
-                &app,
-                &OrchestratorEvent::ConflictReport {
-                    request_id: request_id.clone(),
-                    pr_number: *pr_number,
-                    repo: repo.clone(),
-                    conflict_files: files_json,
-                    message: message.clone(),
-                },
+        GitHubResult::MergeConflict { pr_number, repo, conflict_files, message } => emit(
+            app,
+            &OrchestratorEvent::ConflictReport {
+                request_id: request_id.to_string(),
+                pr_number: *pr_number,
+                repo: repo.clone(),
+                conflict_files: json(serde_json::to_value(conflict_files)),
+                message: message.clone(),
+            },
+        ),
+        GitHubResult::Text { text } => emit_text(app, request_id, text.clone()),
+        GitHubResult::PrList { repo, state, prs } => {
+            emit_text(app, request_id, pr_list_line(transcript, repo, state, prs));
+            // Store the PR list as pending data BEFORE creating the sidebar window. The frontend fetches this on mount
+            // via `get_pending_pr_list`, which is race-free regardless of how long the WebView takes to load.
+            crate::commands::set_pending_pr_list(
+                serde_json::json!({ "type": "pr_list", "repo": repo, "state": state, "prs": prs }),
             );
-        }
-        crate::github_cmd::GitHubResult::Text { text } => {
-            // Report GitHub command success to the brain monitor
-            #[cfg(feature = "admin-brain")]
-            {
-                let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-                crate::brain_monitor::report_execution_success(&transcript, &intent_name);
-            }
-            emit(
-                &app,
-                &OrchestratorEvent::Result {
-                    text: text.clone(),
-                    request_id: request_id.clone(),
-                    analysis: None,
-                    dialog_state: None,
-                },
-            );
-        }
-        crate::github_cmd::GitHubResult::PrList { repo, state, prs } => {
-            // Report GitHub command success to the brain monitor
-            #[cfg(feature = "admin-brain")]
-            {
-                let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-                crate::brain_monitor::report_execution_success(&transcript, &intent_name);
-            }
-            // Emit a short TTS ack + the structured PR list for the sidebar.
-            // The frontend will open the PR list sidebar panel.
-            let count = prs.len();
-            let ack_text = if repo.starts_with("PR #") {
-                // feature 162 find pr
-                let pr_number = repo
-                    .strip_prefix("PR #")
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
-                crate::github_cmd::find_pr_summary(pr_number, &prs)
-            } else if repo == "all repositories" {
-                format!(
-                    "Showing {} {} PR{} across all your repositories.",
-                    count,
-                    state,
-                    if count == 1 { "" } else { "s" },
-                )
-            } else {
-                format!(
-                    "Showing {} {} PR{} in {}.",
-                    count,
-                    state,
-                    if count == 1 { "" } else { "s" },
-                    repo
-                )
-            };
-            // "analyse the pr in zync" names no pull request: the list is the question
-            let t = transcript.to_lowercase();
-            let ack_text = if (t.contains("analy") || t.contains("review")) && !repo.starts_with("PR #") && count > 0 {
-                format!("Which one, sir? {ack_text}")
-            } else {
-                ack_text
-            };
-            emit(
-                &app,
-                &OrchestratorEvent::Result {
-                    text: ack_text,
-                    request_id: request_id.clone(),
-                    analysis: None,
-                    dialog_state: None,
-                },
-            );
-
-            // Store the PR list as pending data BEFORE creating the
-            // sidebar window. The frontend fetches this on mount via
-            // `get_pending_pr_list`, which is race-free regardless of
-            // how long the WebView takes to load. This fixes the bug
-            // where the `github_result` event was emitted before the
-            // sidebar window existed, so the event was lost.
-            let pr_list_json = serde_json::json!({
-                "type": "pr_list",
-                "repo": repo,
-                "state": state,
-                "prs": prs,
-            });
-            crate::commands::set_pending_pr_list(pr_list_json);
-
-            // Create the sidebar window directly from Rust (don't
-            // rely on the frontend to call `show_pr_list_sidebar`,
-            // because the frontend listener that would call it
-            // doesn't exist yet — the window hasn't been created).
-            let app_clone = app.clone();
+            let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = crate::commands::show_pr_list_sidebar(app_clone).await {
+                if let Err(e) = crate::commands::show_pr_list_sidebar(app).await {
                     tracing::error!("orchestrator: failed to show PR list sidebar: {}", e);
                 }
             });
         }
-        crate::github_cmd::GitHubResult::WhichProject { question, command, choices } => {
-            let command = serde_json::to_value(command).unwrap_or(serde_json::Value::Null);
+        GitHubResult::WhichProject { question, command, choices } => {
+            let command = json(serde_json::to_value(command));
             let then = crate::memcore::offer::ProjectThen::Command { question: question.clone(), command };
-            ask_which_project(&app, &request_id, then, choices.clone());
+            ask_which_project(app, request_id, then, choices.clone());
         }
-        crate::github_cmd::GitHubResult::Error { message, .. } => {
-            // Report GitHub command failure to the brain monitor
-            #[cfg(feature = "admin-brain")]
-            {
-                let intent_name = crate::intent_parser::intent_to_label(&intent).to_string();
-                crate::brain_monitor::report_execution_failure(
-                    &transcript,
-                    &intent_name,
-                    message,
-                );
-            }
-            emit(
-                &app,
-                &OrchestratorEvent::Error {
-                    message: message.clone(),
-                    request_id: request_id.clone(),
-                },
-            );
-        }
+        GitHubResult::Error { message, .. } => emit_error(app, request_id, message.clone()),
     }
+}
 
-    // Emit the raw GitHubResult for the frontend to use
-    let result_json = serde_json::to_value(&gh_result).unwrap_or(serde_json::Value::Null);
-    emit(
-        &app,
-        &OrchestratorEvent::GitHubResult {
-            request_id: request_id.clone(),
-            result: result_json,
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Done {
-            request_id: request_id.clone(),
-        },
-    );
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem,
-        handled_locally: false,
-    })
+/// The short line spoken while the list itself opens on screen.
+fn pr_list_line(transcript: &str, repo: &str, state: &str, prs: &[crate::github_cmd::PrSummary]) -> String {
+    if let Some(number) = repo.strip_prefix("PR #") {
+        return crate::github_cmd::find_pr_summary(number.parse().unwrap_or(0), prs);
+    }
+    let count = prs.len();
+    let plural = if count == 1 { "" } else { "s" };
+    let place = if repo == "all repositories" { "across all your repositories".to_string() } else { format!("in {repo}") };
+    // "analyse the pr in zync" names no pull request: the list is the question
+    let said = transcript.to_lowercase();
+    let asks = count > 0 && (said.contains("analy") || said.contains("review"));
+    format!("{}Showing {count} {state} PR{plural} {place}.", if asks { "Which one, sir? " } else { "" })
+}
+
+/// Hand the raw result to the screen and end the turn.
+fn finish_github_turn<R: Runtime>(app: &AppHandle<R>, request_id: &str, result: &crate::github_cmd::GitHubResult) -> serde_json::Value {
+    let result = serde_json::to_value(result).unwrap_or(serde_json::Value::Null);
+    emit(app, &OrchestratorEvent::GitHubResult { request_id: request_id.to_string(), result: result.clone() });
+    emit_done(app, request_id);
+    clear_active_request(request_id);
+    result
 }
 
 /// A connected service (mail, calendar, WhatsApp ...).
@@ -3050,22 +2786,7 @@ async fn run_mcp_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResult
     // Only emit generic long-running Ack/Loading if this is a read operation
     // that executes directly without an immediate confirmation prompt.
     if !is_write_intent {
-        let ack = pick_ack();
-        emit(
-            &app,
-            &OrchestratorEvent::Ack {
-                text: ack.to_string(),
-                request_id: request_id.clone(),
-            },
-        );
-        emit(
-            &app,
-            &OrchestratorEvent::Loading {
-                visible: true,
-                request_id: request_id.clone(),
-            },
-        );
-        crate::center::direct_ui(&app, crate::center::UiDirective::Loading(true));
+        start_long_turn(&app, &request_id);
     }
 
     println!(
@@ -3099,33 +2820,13 @@ async fn run_mcp_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResult
     }
 
     if !is_write_intent {
-        emit(
-            &app,
-            &OrchestratorEvent::Loading {
-                visible: false,
-                request_id: request_id.clone(),
-            },
-        );
-        crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+        emit_loading(&app, &request_id, false);
     }
 
     match mcp_outcome {
         Ok(Some(text)) => {
-            emit(
-                &app,
-                &OrchestratorEvent::Result {
-                    text,
-                    request_id: request_id.clone(),
-                    analysis: None,
-                    dialog_state: None,
-                },
-            );
-            emit(
-                &app,
-                &OrchestratorEvent::Done {
-                    request_id: request_id.clone(),
-                },
-            );
+            emit_text(&app, &request_id, text);
+            emit_done(&app, &request_id);
             clear_active_request(&request_id);
             Ok(ProcessResult {
                 request_id,
@@ -3144,19 +2845,8 @@ async fn run_mcp_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResult
             })
         }
         Err(e) => {
-            emit(
-                &app,
-                &OrchestratorEvent::Error {
-                    message: e.clone(),
-                    request_id: request_id.clone(),
-                },
-            );
-            emit(
-                &app,
-                &OrchestratorEvent::Done {
-                    request_id: request_id.clone(),
-                },
-            );
+            emit_error(&app, &request_id, e.clone());
+            emit_done(&app, &request_id);
             clear_active_request(&request_id);
             // Best-of combine: voice spoke the guidance; open the
             // fix-it card alongside (first failure per session).
@@ -3169,694 +2859,195 @@ async fn run_mcp_turn<R: Runtime>(routed: RoutedTurn<R>) -> Result<ProcessResult
     }
 }
 
-/// What a live Ghost session does itself: leaving it, opening apps, messages on the desktop. `None`: route as usual.
-async fn ghost_session_turn<R: Runtime>(app: AppHandle<R>, intent: &ParsedIntent, transcript: &str, origin: crate::action_kernel::Origin) -> Option<Result<ProcessResult, String>> {
-    // Explicit exit: "exit/close/turn off ghost mode" voice phrase.
-    if matches!(&intent, ParsedIntent::ExitGhostControl) {
-        let _ = crate::ghost::ghost_exit(crate::ghost::ghost_wry::g_wry(app.clone())).await;
-        crate::hand::stop_if_ghost_started(&app);
-        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-        speak_line(&app, GHOST_EXIT_LINE.to_string(), &request_id);
-        clear_active_request(&request_id);
-        return Some(Ok(ProcessResult {
-            request_id,
-            subsystem: Subsystem::LocalCommand,
-            handled_locally: true,
-        }));
-    }
+/// What only a live Ghost session does: leaving it, opening apps, messages on the desktop. `own_command_turn` is asked
+/// first in both modes, so nothing from there is repeated here. `None`: route as usual.
+async fn ghost_session_turn<R: Runtime>(app: AppHandle<R>, intent: &ParsedIntent, transcript: &str) -> Option<Result<ProcessResult, String>> {
+    use ParsedIntent as P;
     // Stop-words with nothing running: inform (never route to the
     // Worker — "stop" mid-idle means "nothing to stop").
-    if crate::ghost::is_stop_phrase(&transcript)
-        || matches!(&intent, ParsedIntent::NluResult { intent, .. } if intent == "cancel_action")
-    {
+    let stop = crate::ghost::is_stop_phrase(transcript)
+        || matches!(intent, P::NluResult { intent, .. } if intent == "cancel_action");
+    if stop && !matches!(intent, P::ExitGhostControl) {
         return Some(run_ghost_stop(&app, false));
     }
-    match &intent {
-        ParsedIntent::GhostAction { task } => {
-            return Some(run_ghost_center_task(app, task.clone()).await);
-        }
-        ParsedIntent::OpenApp { target } => {
-            return Some(run_ghost_open(app, target.clone()).await);
-        }
-        ParsedIntent::SendWhatsAppMessage { contact, message } => {
-            return Some(run_ghost_message(app, contact.clone(), message.clone()).await);
-        }
-        ParsedIntent::WhatsappChat { contact } => {
-            return Some(run_ghost_message(app, contact.clone(), String::new()).await);
-        }
-        // Browser control in ghost mode: real hotkeys on the user's
-        // laptop (visible), never MCP / Worker.
-        ParsedIntent::BrowserCloseTab { index } => {
-            return Some(run_browser_close(app, *index).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "browser_new_tab" => {
-            return Some(run_browser_new_tab(app).await);
-        }
-        ParsedIntent::Search { query } | ParsedIntent::BrowserSearch { query } => {
-            #[cfg(target_os = "windows")]
-            {
-                if crate::live::commands::window::is_foreground_app("whatsapp") {
-                    return Some(run_ghost_message(app, query.clone(), String::new()).await);
-                }
-            }
-            return Some(run_browser_search(app, query.clone()).await);
-        }
-        ParsedIntent::BrowserSearchFocus => {
-            return Some(run_browser_search_focus(app).await);
-        }
-        ParsedIntent::WatchScreenEmail => {
-            return Some(run_watch_screen_email(app).await);
-        }
-        ParsedIntent::ScreenClick { ordinal } => {
-            let els = crate::screen::list_actionables();
-            if let Some(el) = crate::screen::pick_ordinal(&els, *ordinal) {
-                return Some(run_ghost_center_task(app, crate::ghost_center::GhostTask {
-                    steps: vec![crate::ghost_center::GhostStep::AccessibleClick {
-                        name: el.name.clone(),
-                    }],
-                }).await);
-            }
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            return Some(say_and_finish(&app, request_id,
-                format!("I only see {} accessible controls, sir.", els.len())));
-        }
-        ParsedIntent::ScreenRead { ordinal } => {
-            return Some(run_screen_read(app, *ordinal).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "screen_analysis" => {
-            let prompt = slots.get("prompt").and_then(|v| v.as_str()).unwrap_or("analyze the screen").to_string();
-            return Some(run_screen_analysis(app, prompt).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "reverse_engineer" => {
-            let prompt = slots.get("prompt").and_then(|v| v.as_str()).unwrap_or("reverse engineer this website").to_string();
-            return Some(crate::reverse_engineer::run(app, prompt).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "screen_annotation" => {
-            let prompt = slots.get("prompt").and_then(|v| v.as_str()).unwrap_or("annotate the screen").to_string();
-            return Some(run_screen_annotation(app, prompt).await);
-        }
-        ParsedIntent::MemoryAudit => {
-            return Some(run_memory_audit(app).await);
-        }
-        ParsedIntent::Briefing => {
-            return Some(run_briefing(app).await);
-        }
-        ParsedIntent::ImportContacts => {
-            return Some(run_import_contacts(app).await);
-        }
-        ParsedIntent::PowerAction { kind } => {
-            return Some(run_power_action(app, kind.clone()).await);
-        }
-        ParsedIntent::FileAction { verb, object, folder, dest } => {
-            return Some(run_file_action(app, &transcript, origin, verb.clone(), object.clone(), folder.clone(), dest.clone()).await);
-        }
-        ParsedIntent::FileUndo => {
-            return Some(run_file_undo(app, &transcript, origin).await);
-        }
-        ParsedIntent::ReopenSession => {
-            return Some(run_reopen_session(app).await);
-        }
-        ParsedIntent::TimetableAdd { source, section } => {
-            return Some(run_timetable_add(app, source.clone(), *section).await);
-        }
-        ParsedIntent::TimetableShow => {
-            return Some(run_timetable_show(app).await);
-        }
-        ParsedIntent::TimetableClear => {
-            return Some(run_timetable_clear(app).await);
-        }
-        ParsedIntent::TimetableCommit => {
-            return Some(run_timetable_commit(app).await);
-        }
-        ParsedIntent::StudyPref { activity, choice } => {
-            return Some(run_study_pref(app, activity.clone(), choice.clone()).await);
-        }
-        ParsedIntent::MailDigest => {
-            return Some(run_mail_digest(app).await);
-        }
-        ParsedIntent::ScreenTime => {
-            return Some(run_screen_time(app).await);
-        }
-        ParsedIntent::MailMute => {
-            return Some(run_mail_mute(app).await);
-        }
-        ParsedIntent::AlertOpenLast => {
-            return Some(run_alert_open_last(app).await);
-        }
-        ParsedIntent::AlertRead => {
-            return Some(run_alert_read(app).await);
-        }
-        ParsedIntent::AlertDismiss { all } => {
-            return Some(run_alert_dismiss(app, *all).await);
-        }
-        ParsedIntent::AlertMuteSource { provider } => {
-            return Some(run_alert_mute_source(app, provider.as_deref()).await);
-        }
-        ParsedIntent::Directions { destination, origin, mode, question } => {
-            return Some(crate::directions::run(
-                app,
-                crate::directions::Request { destination: destination.clone(), origin: origin.clone(), mode: mode.clone(), question: *question },
-            )
-            .await);
-        }
-        ParsedIntent::RouteFollowUp { change, value } => {
-            return Some(crate::directions::follow_up(app, change.clone(), value.clone()).await);
-        }
-        ParsedIntent::TripReminder { destination, arrive_min } => {
-            return Some(crate::directions::trip_reminder(app, destination.clone(), *arrive_min).await);
-        }
-        ParsedIntent::PlacesSearch { query, near } => {
-            return Some(run_places_search(app, query.clone(), near.clone()).await);
-        }
-        ParsedIntent::PlaceInfo { query, ask } => {
-            return Some(run_place_info(app, query.clone(), ask.clone()).await);
-        }
-        ParsedIntent::AnalyseThisEmail => {
-            return Some(run_analyse_this_email(app).await);
-        }
-        ParsedIntent::WhatsappRead { name } => {
-            return Some(run_whatsapp_read(app, name.clone()).await);
-        }
-        ParsedIntent::PeopleFlag { name, kind, on } => {
-            return Some(run_people_flag(app, name.clone(), kind.clone(), *on).await);
-        }
-        ParsedIntent::PeopleList => {
-            return Some(run_people_list(app).await);
-        }
-        ParsedIntent::CalendarAgenda { day } => {
-            return Some(run_calendar_agenda(app, day.clone()).await);
-        }
-        ParsedIntent::CalendarAdd { text } => {
-            return Some(run_calendar_add(app, text.clone()).await);
-        }
-        ParsedIntent::MemoryForget { key } => {
-            return Some(run_memory_forget(app, key.clone()).await);
-        }
-        ParsedIntent::MemoryForgetAll => {
-            return Some(run_memory_forget_all(app).await);
-        }
-        ParsedIntent::MemoryForgetAllConfirm => {
-            return Some(run_memory_forget_all_confirm(app).await);
-        }
-        ParsedIntent::PersonaFriend => {
-            return Some(run_persona_switch(app, true).await);
-        }
-        ParsedIntent::PersonaButler => {
-            return Some(run_persona_switch(app, false).await);
-        }
-        ParsedIntent::ShareConcern { story } => {
-            return Some(run_share_concern(app, story.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "type_text" => {
-            let text = slots.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            // the grammars read lower case: type it as it was said ("Dear John")
-            let text = crate::agent_request::as_written(&transcript, &text).unwrap_or(text);
-            return Some(run_type_text(app, text).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "confirm_send" => {
-            return Some(run_send_ready(app).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "focus_app" => {
-            let target = slots.get("target").and_then(|v| v.as_str())
-                .or_else(|| slots.get("app").and_then(|v| v.as_str()))
-                .or_else(|| slots.get("title").and_then(|v| v.as_str()))
-                .unwrap_or("").to_string();
-            return Some(run_focus_app(app, target).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "system_minimize_window" => {
-            return Some(run_minimize_window(app).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "system_maximize_window" => {
-            return Some(run_maximize_window(app).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::desktop_keys::LABEL => {
-            return Some(run_desktop_key(app, slots).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::window_actions::LABEL => {
-            return Some(run_window_action(app, slots.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_numbers::LABEL => {
-            return Some(run_screen_numbers(app, slots.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_point::LABEL => {
-            return Some(Box::pin(run_screen_point(app, slots.clone())).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::remembered_steps::LABEL => {
-            return Some(Box::pin(run_remembered_steps(app, slots.clone())).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
-            return Some(run_laptop(app, slots.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
-            return Some(Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(serde_json::from_value(slots["parts"].clone()).unwrap_or_default()))).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
-            return Some(Box::pin(run_click_target(app, slots.clone())).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "system_click_element" || intent == "click_element" => {
-            let name = slots.get("name").and_then(|v| v.as_str())
-                .or_else(|| slots.get("element").and_then(|v| v.as_str()))
-                .unwrap_or("").to_string();
-            return Some(run_ghost_center_task(app, crate::ghost_center::GhostTask {
-                steps: vec![crate::ghost_center::GhostStep::AccessibleClick { name }],
-            }).await);
-        }
-        ParsedIntent::StartDictation => {
-            start_dictation_session(&app);
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            speak_line(&app, "Typing, sir. Say done when you have finished.".to_string(), &request_id);
-            clear_active_request(&request_id);
-            return Some(Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            }));
-        }
-        ParsedIntent::StopDictation => {
-            set_dictation_active(false);
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            speak_line(&app, "Stopped typing, sir.".to_string(), &request_id);
-            clear_active_request(&request_id);
-            return Some(Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            }));
-        }
-        ParsedIntent::BlockContact { target, platform, duration_days } => {
-            return Some(run_block_contact(app, target.clone(), platform.clone(), *duration_days).await);
-        }
-        ParsedIntent::UnblockContact { target, platform } => {
-            return Some(run_unblock_contact(app, target.clone(), platform.clone()).await);
-        }
-        ParsedIntent::ListBlockedContacts => {
-            return Some(run_list_blocked_contacts(app).await);
-        }
-        ParsedIntent::RunOnLocalhost => {
-            return Some(run_localhost_dev(app).await);
-        }
-        ParsedIntent::CodeProject { source, prompt } => {
-            return Some(run_code_project(app, source.clone(), prompt.clone()).await);
-        }
-        ParsedIntent::ReviewForeground => {
-            return Some(run_foreground_review(app).await);
-        }
-        ParsedIntent::RecreateLastReview => {
-            return Some(run_recreate_last_review(app).await);
-        }
-        ParsedIntent::CodingAgentTask { agent, prompt } => {
-            return Some(crate::agent_task::run(app, agent.clone(), prompt.clone(), &transcript).await);
-        }
-        ParsedIntent::WatchAgentTask { agent, query } => {
-            return Some(run_watch_agent_task(app, agent.clone(), query.clone()).await);
-        }
-        ParsedIntent::WatchThenPower { agent, kind, require_clean, deadline_mins, agents, all, track_only, followup } => {
-            return Some(run_watch_then_power(app, agent.clone(), kind.clone(), *require_clean, *deadline_mins, agents.clone(), *all, *track_only, *followup, false).await);
-        }
-        ParsedIntent::WatchPlanCommand { command } => {
-            return Some(run_watch_plan_command(app, command.clone(), &transcript).await);
-        }
-        ParsedIntent::TimedPower { cmd } => {
-            return Some(crate::power_timer::run(app, cmd.clone()).await);
-        }
-        ParsedIntent::BatteryGuardCommand { command } => {
-            return Some(run_battery_guard_command(app, command.clone()).await);
-        }
-        ParsedIntent::AgentHookCommand { hook_action, agent } => {
-            return Some(run_agent_hook_command(app, hook_action.clone(), agent.clone()).await);
-        }
-        ParsedIntent::PlayMusic { query, player } => {
-            return Some(run_play_music(app, query.clone(), player.clone()).await);
-        }
-        ParsedIntent::OpenMusicPlayer { player } => {
-            return Some(run_open_music_player(app, player.clone()).await);
-        }
-        ParsedIntent::ScanInternshipEmails => {
-            return Some(run_scan_internship_emails(app).await);
-        }
-        ParsedIntent::CreateVoiceReminder { task, minutes } => {
-            return Some(run_create_voice_reminder(app, task.clone(), *minutes).await);
-        }
-        ParsedIntent::VoiceReminders { cmd } => {
-            return Some(crate::voice_reminders::run(app, cmd.clone()).await);
-        }
-        ParsedIntent::AnalyseChatDocs { contact } => {
-            return Some(run_analyse_chat_docs(app, contact.clone()).await);
-        }
-        ParsedIntent::OpenSettings => {
-            return Some(run_open_settings(app).await);
-        }
-        ParsedIntent::OpenCodeRabbitHub => {
-            return Some(run_open_coderabbit_hub(app).await);
-        }
-        ParsedIntent::CodeRabbitReviewThis => {
-            return Some(run_coderabbit_review_this(app).await);
-        }
-        ParsedIntent::AiReviewThis => {
-            return Some(run_ai_review_this(app).await);
-        }
-        ParsedIntent::OpenGitHubDashboard { subpage } => {
-            return Some(run_open_github_dashboard(app, subpage.clone()).await);
-        }
-        ParsedIntent::Unknown { .. } => {
+    Some(match intent {
+        // Explicit exit: "exit/close/turn off ghost mode" voice phrase.
+        P::ExitGhostControl => {
+            let _ = crate::ghost::ghost_exit(crate::ghost::ghost_wry::g_wry(app.clone())).await;
+            crate::hand::stop_if_ghost_started(&app);
+            reply_now(&app, GHOST_EXIT_LINE.into())
+        }
+        P::GhostAction { task } => run_ghost_center_task(app, task.clone()).await,
+        P::OpenApp { target } => run_ghost_open(app, target.clone()).await,
+        P::SendWhatsAppMessage { contact, message } => run_ghost_message(app, contact.clone(), message.clone()).await,
+        P::WhatsappChat { contact } => run_ghost_message(app, contact.clone(), String::new()).await,
+        #[cfg(target_os = "windows")]
+        P::Search { query } if crate::live::commands::window::is_foreground_app("whatsapp") => {
+            run_ghost_message(app, query.clone(), String::new()).await
+        }
+        P::Search { query } => run_browser_search(app, query.clone()).await,
+        P::Unknown { .. } => {
             // Ghost-unknown never goes to cloud chat: a slow/hung
             // Worker round trip wedges the hot-mic loop with zero
             // feedback (observed: 29s and 19s dead-air stalls). Memory
             // + custom-spec fallbacks first (same as normal 2a slot),
             // else a short local retry line — speaking re-arms the
             // hot-mic via the normal TTS-onEnd chain.
-            if let Some(handled) = try_unknown_local_fallbacks(&app, &transcript).await {
+            if let Some(handled) = try_unknown_local_fallbacks(&app, transcript).await {
                 return Some(handled);
             }
-            return Some(run_ghost_unknown_retry(app, &transcript).await);
+            run_ghost_unknown_retry(app, transcript).await
         }
-        _ => {}
-    }
-    None
+        _ => return None,
+    })
 }
 
-/// Commands for what is on the screen: click, read, tabs, windows, panels. `None`: not one of them.
-async fn screen_control_turn<R: Runtime>(app: AppHandle<R>, intent: &ParsedIntent, transcript: &str, origin: crate::action_kernel::Origin) -> Option<Result<ProcessResult, String>> {
-    match &intent {
-        ParsedIntent::ScreenClick { ordinal } => {
-            return Some(run_screen_click(app, *ordinal).await);
+/// The commands NEXUS carries out itself, without the network: screen, windows, files, reminders, agents, panels.
+/// Asked first in every turn, in Ghost Mode too. `None`: not one of them.
+async fn own_command_turn<R: Runtime>(app: AppHandle<R>, intent: &ParsedIntent, transcript: &str, origin: crate::action_kernel::Origin) -> Option<Result<ProcessResult, String>> {
+    use ParsedIntent as P;
+    Some(match intent {
+        P::NluResult { intent, slots, .. } => return own_labelled_turn(app, intent, slots, transcript).await,
+        P::ScreenClick { ordinal } => run_screen_click(app, *ordinal).await,
+        P::ScreenRead { ordinal } => run_screen_read(app, *ordinal).await,
+        P::BrowserTab { index } => run_browser_tab(app, *index).await,
+        P::BrowserCloseTab { index } => run_browser_close(app, *index).await,
+        P::BrowserSearch { query } => run_browser_search(app, query.clone()).await,
+        P::BrowserSearchFocus => run_browser_search_focus(app).await,
+        P::WatchScreenEmail => run_watch_screen_email(app).await,
+        P::MemoryAudit => run_memory_audit(app).await,
+        P::Briefing => run_briefing(app).await,
+        P::ImportContacts => run_import_contacts(app).await,
+        P::PowerAction { kind } => run_power_action(app, kind.clone()).await,
+        P::FileAction { verb, object, folder, dest } => {
+            run_file_action(app, transcript, origin, verb.clone(), object.clone(), folder.clone(), dest.clone()).await
         }
-        ParsedIntent::ScreenRead { ordinal } => {
-            return Some(run_screen_read(app, *ordinal).await);
+        P::FileUndo => run_file_undo(app, transcript, origin).await,
+        P::ReopenSession => run_reopen_session(app).await,
+        P::TimetableAdd { source, section } => run_timetable_add(app, source.clone(), *section).await,
+        P::TimetableShow => run_timetable_show(app).await,
+        P::TimetableClear => run_timetable_clear(app).await,
+        P::TimetableCommit => run_timetable_commit(app).await,
+        P::StudyPref { activity, choice } => run_study_pref(app, activity.clone(), choice.clone()).await,
+        P::MailDigest => run_mail_digest(app).await,
+        P::ScreenTime => run_screen_time(app).await,
+        P::MailMute => run_mail_mute(app).await,
+        P::AlertOpenLast => run_alert_open_last(app).await,
+        P::AlertRead => run_alert_read(app).await,
+        P::AlertDismiss { all } => run_alert_dismiss(app, *all).await,
+        P::AlertMuteSource { provider } => run_alert_mute_source(app, provider.as_deref()).await,
+        P::Directions { destination, origin, mode, question } => {
+            let request = crate::directions::Request {
+                destination: destination.clone(),
+                origin: origin.clone(),
+                mode: mode.clone(),
+                question: *question,
+            };
+            crate::directions::run(app, request).await
         }
-        ParsedIntent::BrowserTab { index } => {
-            return Some(run_browser_tab(app, *index).await);
+        P::RouteFollowUp { change, value } => {
+            crate::directions::follow_up(app, change.clone(), value.clone()).await
         }
-        ParsedIntent::BrowserCloseTab { index } => {
-            return Some(run_browser_close(app, *index).await);
+        P::TripReminder { destination, arrive_min } => {
+            crate::directions::trip_reminder(app, destination.clone(), *arrive_min).await
         }
-        ParsedIntent::NluResult { intent, .. } if intent == "browser_new_tab" => {
-            // Live browser hotkeys: local, visible keyboard action. Routing
-            // this to WorkerBackend sent "open a new tab" to the cloud chat
-            // while ctrl+t sat unused in the executor (audit).
-            return Some(run_browser_new_tab(app).await);
-        }
-        ParsedIntent::BrowserSearch { query } => {
-            return Some(run_browser_search(app, query.clone()).await);
-        }
-        ParsedIntent::BrowserSearchFocus => {
-            return Some(run_browser_search_focus(app).await);
-        }
-        ParsedIntent::WatchScreenEmail => {
-            return Some(run_watch_screen_email(app).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "youtube_search" => {
-            let query = slots.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            return Some(run_youtube_search(app, query).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "youtube_journal" => {
-            let url = slots.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            return Some(run_youtube_journal(app, url).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "type_text" => {
-            let text = slots.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            // the grammars read lower case: type it as it was said ("Dear John")
-            let text = crate::agent_request::as_written(&transcript, &text).unwrap_or(text);
-            return Some(run_type_text(app, text).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "confirm_send" => {
-            return Some(run_send_ready(app).await);
-        }
-        // Local system control (doc 07 P2): these previously had no
-        // dispatch arm at all, so a classified "focus_app"/"system_*"
-        // intent silently defaulted to Subsystem::WorkerBackend — the
-        // classifier ran instantly and locally, then its answer was
-        // thrown away for a cloud round-trip that couldn't act on it.
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "focus_app" => {
-            let target = slots.get("target").and_then(|v| v.as_str())
-                .or_else(|| slots.get("app").and_then(|v| v.as_str()))
-                .or_else(|| slots.get("title").and_then(|v| v.as_str()))
-                .unwrap_or("").to_string();
-            return Some(run_focus_app(app, target).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "system_minimize_window" => {
-            return Some(run_minimize_window(app).await);
-        }
-        ParsedIntent::NluResult { intent, .. } if intent == "system_maximize_window" => {
-            return Some(run_maximize_window(app).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::desktop_keys::LABEL => {
-            return Some(run_desktop_key(app, slots).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::window_actions::LABEL => {
-            return Some(run_window_action(app, slots.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_numbers::LABEL => {
-            return Some(run_screen_numbers(app, slots.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::screen_point::LABEL => {
-            return Some(Box::pin(run_screen_point(app, slots.clone())).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::remembered_steps::LABEL => {
-            return Some(Box::pin(run_remembered_steps(app, slots.clone())).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::laptop::LABEL => {
-            return Some(run_laptop(app, slots.clone()).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::hands_run::LABEL => {
-            return Some(Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(serde_json::from_value(slots["parts"].clone()).unwrap_or_default()))).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == crate::click_target::LABEL => {
-            return Some(Box::pin(run_click_target(app, slots.clone())).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "system_click_element" || intent == "click_element" => {
-            let name = slots.get("name").and_then(|v| v.as_str())
-                .or_else(|| slots.get("element").and_then(|v| v.as_str()))
-                .unwrap_or("").to_string();
-            return Some(run_click_element(app, name).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "screen_analysis" => {
-            let prompt = slots.get("prompt").and_then(|v| v.as_str()).unwrap_or("analyze the screen").to_string();
-            return Some(run_screen_analysis(app, prompt).await);
-        }
-        // Normal-mode dispatch for "reverse engineer this website/app". Until
-        // 2026-11-14 this arm existed only in the Ghost-session table below, so
-        // outside Ghost Mode the intent fell through to a no-op LocalCommand
-        // (found in the first live run of build a3d6200b246d9b4a).
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "reverse_engineer" => {
-            let prompt = slots.get("prompt").and_then(|v| v.as_str()).unwrap_or("reverse engineer this website").to_string();
-            return Some(crate::reverse_engineer::run(app, prompt).await);
-        }
-        ParsedIntent::NluResult { intent, slots, .. } if intent == "screen_annotation" => {
-            let prompt = slots.get("prompt").and_then(|v| v.as_str()).unwrap_or("annotate the screen").to_string();
-            return Some(run_screen_annotation(app, prompt).await);
-        }
-        ParsedIntent::MemoryAudit => {
-            return Some(run_memory_audit(app).await);
-        }
-        ParsedIntent::Briefing => {
-            return Some(run_briefing(app).await);
-        }
-        ParsedIntent::ImportContacts => {
-            return Some(run_import_contacts(app).await);
-        }
-        ParsedIntent::PowerAction { kind } => {
-            return Some(run_power_action(app, kind.clone()).await);
-        }
-        ParsedIntent::FileAction { verb, object, folder, dest } => {
-            return Some(run_file_action(app, &transcript, origin, verb.clone(), object.clone(), folder.clone(), dest.clone()).await);
-        }
-        ParsedIntent::FileUndo => {
-            return Some(run_file_undo(app, &transcript, origin).await);
-        }
-        ParsedIntent::ReopenSession => {
-            return Some(run_reopen_session(app).await);
-        }
-        ParsedIntent::TimetableAdd { source, section } => {
-            return Some(run_timetable_add(app, source.clone(), *section).await);
-        }
-        ParsedIntent::TimetableShow => {
-            return Some(run_timetable_show(app).await);
-        }
-        ParsedIntent::TimetableClear => {
-            return Some(run_timetable_clear(app).await);
-        }
-        ParsedIntent::TimetableCommit => {
-            return Some(run_timetable_commit(app).await);
-        }
-        ParsedIntent::StudyPref { activity, choice } => {
-            return Some(run_study_pref(app, activity.clone(), choice.clone()).await);
-        }
-        ParsedIntent::MailDigest => {
-            return Some(run_mail_digest(app).await);
-        }
-        ParsedIntent::ScreenTime => {
-            return Some(run_screen_time(app).await);
-        }
-        ParsedIntent::MailMute => {
-            return Some(run_mail_mute(app).await);
-        }
-        ParsedIntent::AlertOpenLast => {
-            return Some(run_alert_open_last(app).await);
-        }
-        ParsedIntent::AlertRead => {
-            return Some(run_alert_read(app).await);
-        }
-        ParsedIntent::AlertDismiss { all } => {
-            return Some(run_alert_dismiss(app, *all).await);
-        }
-        ParsedIntent::AlertMuteSource { provider } => {
-            return Some(run_alert_mute_source(app, provider.as_deref()).await);
-        }
-        ParsedIntent::Directions { destination, origin, mode, question } => {
-            return Some(crate::directions::run(
-                app,
-                crate::directions::Request { destination: destination.clone(), origin: origin.clone(), mode: mode.clone(), question: *question },
-            )
-            .await);
-        }
-        ParsedIntent::RouteFollowUp { change, value } => {
-            return Some(crate::directions::follow_up(app, change.clone(), value.clone()).await);
-        }
-        ParsedIntent::TripReminder { destination, arrive_min } => {
-            return Some(crate::directions::trip_reminder(app, destination.clone(), *arrive_min).await);
-        }
-        ParsedIntent::PlacesSearch { query, near } => {
-            return Some(run_places_search(app, query.clone(), near.clone()).await);
-        }
-        ParsedIntent::PlaceInfo { query, ask } => {
-            return Some(run_place_info(app, query.clone(), ask.clone()).await);
-        }
-        ParsedIntent::AnalyseThisEmail => {
-            return Some(run_analyse_this_email(app).await);
-        }
-        ParsedIntent::WhatsappRead { name } => {
-            return Some(run_whatsapp_read(app, name.clone()).await);
-        }
-        ParsedIntent::PeopleFlag { name, kind, on } => {
-            return Some(run_people_flag(app, name.clone(), kind.clone(), *on).await);
-        }
-        ParsedIntent::PeopleList => {
-            return Some(run_people_list(app).await);
-        }
-        ParsedIntent::CalendarAgenda { day } => {
-            return Some(run_calendar_agenda(app, day.clone()).await);
-        }
-        ParsedIntent::CalendarAdd { text } => {
-            return Some(run_calendar_add(app, text.clone()).await);
-        }
-        ParsedIntent::MemoryForget { key } => {
-            return Some(run_memory_forget(app, key.clone()).await);
-        }
-        ParsedIntent::MemoryForgetAll => {
-            return Some(run_memory_forget_all(app).await);
-        }
-        ParsedIntent::MemoryForgetAllConfirm => {
-            return Some(run_memory_forget_all_confirm(app).await);
-        }
-        ParsedIntent::PersonaFriend => {
-            return Some(run_persona_switch(app, true).await);
-        }
-        ParsedIntent::PersonaButler => {
-            return Some(run_persona_switch(app, false).await);
-        }
-        ParsedIntent::ShareConcern { story } => {
-            return Some(run_share_concern(app, story.clone()).await);
-        }
-        ParsedIntent::StartDictation => {
+        P::PlacesSearch { query, near } => run_places_search(app, query.clone(), near.clone()).await,
+        P::PlaceInfo { query, ask } => run_place_info(app, query.clone(), ask.clone()).await,
+        P::AnalyseThisEmail => run_analyse_this_email(app).await,
+        P::WhatsappRead { name } => run_whatsapp_read(app, name.clone()).await,
+        P::PeopleFlag { name, kind, on } => run_people_flag(app, name.clone(), kind.clone(), *on).await,
+        P::PeopleList => run_people_list(app).await,
+        P::CalendarAgenda { day } => run_calendar_agenda(app, day.clone()).await,
+        P::CalendarAdd { text } => run_calendar_add(app, text.clone()).await,
+        P::MemoryForget { key } => run_memory_forget(app, key.clone()).await,
+        P::MemoryForgetAll => run_memory_forget_all(app).await,
+        P::MemoryForgetAllConfirm => run_memory_forget_all_confirm(app).await,
+        P::PersonaFriend => run_persona_switch(app, true).await,
+        P::PersonaButler => run_persona_switch(app, false).await,
+        P::ShareConcern { story } => run_share_concern(app, story.clone()).await,
+        P::StartDictation => {
             start_dictation_session(&app);
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
             // Hands-free typing says its own start line when it is ready to listen (typing.rs); this is Ghost Mode's.
-            if crate::ghost::session_active() {
-                speak_line(&app, "Typing, sir. Say done when you have finished.".to_string(), &request_id);
-            }
-            clear_active_request(&request_id);
-            return Some(Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            }));
+            let line = if crate::ghost::session_active() { "Typing, sir. Say done when you have finished." } else { "" };
+            reply_now(&app, line.into())
         }
-        ParsedIntent::StopDictation => {
+        P::StopDictation => {
             set_dictation_active(false);
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            speak_line(&app, "Stopped typing, sir.".to_string(), &request_id);
-            clear_active_request(&request_id);
-            return Some(Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            }));
+            reply_now(&app, "Stopped typing, sir.".into())
         }
-        ParsedIntent::BlockContact { target, platform, duration_days } => {
-            return Some(run_block_contact(app, target.clone(), platform.clone(), *duration_days).await);
+        P::BlockContact { target, platform, duration_days } => {
+            run_block_contact(app, target.clone(), platform.clone(), *duration_days).await
         }
-        ParsedIntent::UnblockContact { target, platform } => {
-            return Some(run_unblock_contact(app, target.clone(), platform.clone()).await);
+        P::UnblockContact { target, platform } => run_unblock_contact(app, target.clone(), platform.clone()).await,
+        P::ListBlockedContacts => run_list_blocked_contacts(app).await,
+        P::RunOnLocalhost => run_localhost_dev(app).await,
+        P::CodeProject { source, prompt } => run_code_project(app, source.clone(), prompt.clone()).await,
+        P::CodingAgentTask { agent, prompt } => {
+            crate::agent_task::run(app, agent.clone(), prompt.clone(), transcript).await
         }
-        ParsedIntent::ListBlockedContacts => {
-            return Some(run_list_blocked_contacts(app).await);
+        P::WatchAgentTask { agent, query } => run_watch_agent_task(app, agent.clone(), query.clone()).await,
+        P::WatchThenPower { agent, kind, require_clean, deadline_mins, agents, all, track_only, followup } => {
+            run_watch_then_power(app, agent.clone(), kind.clone(), *require_clean, *deadline_mins, agents.clone(), *all, *track_only, *followup, false).await
         }
-        ParsedIntent::RunOnLocalhost => {
-            return Some(run_localhost_dev(app).await);
+        P::WatchPlanCommand { command } => run_watch_plan_command(app, command.clone(), transcript).await,
+        P::TimedPower { cmd } => crate::power_timer::run(app, cmd.clone()).await,
+        P::BatteryGuardCommand { command } => run_battery_guard_command(app, command.clone()).await,
+        P::AgentHookCommand { hook_action, agent } => {
+            run_agent_hook_command(app, hook_action.clone(), agent.clone()).await
         }
-        ParsedIntent::CodeProject { source, prompt } => {
-            return Some(run_code_project(app, source.clone(), prompt.clone()).await);
+        P::PlayMusic { query, player } => run_play_music(app, query.clone(), player.clone()).await,
+        P::OpenMusicPlayer { player } => run_open_music_player(app, player.clone()).await,
+        P::ScanInternshipEmails => run_scan_internship_emails(app).await,
+        P::CreateVoiceReminder { task, minutes } => run_create_voice_reminder(app, task.clone(), *minutes).await,
+        P::VoiceReminders { cmd } => crate::voice_reminders::run(app, cmd.clone()).await,
+        P::AnalyseChatDocs { contact } => run_analyse_chat_docs(app, contact.clone()).await,
+        P::OpenSettings => run_open_settings(app).await,
+        P::OpenCodeRabbitHub => run_open_coderabbit_hub(app).await,
+        P::CodeRabbitReviewThis => run_coderabbit_review_this(app).await,
+        P::AiReviewThis => run_ai_review_this(app).await,
+        P::OpenGitHubDashboard { subpage } => run_open_github_dashboard(app, subpage.clone()).await,
+        P::ReviewForeground => run_foreground_review(app).await,
+        P::RecreateLastReview => run_recreate_last_review(app).await,
+        _ => return None,
+    })
+}
+
+/// The same, for the commands that are known by a label.
+async fn own_labelled_turn<R: Runtime>(app: AppHandle<R>, label: &str, slots: &serde_json::Value, transcript: &str) -> Option<Result<ProcessResult, String>> {
+    // The first of these slots that holds a text.
+    let slot = |names: &[&str], default: &str| {
+        names.iter().find_map(|name| slots.get(name)?.as_str()).unwrap_or(default).to_string()
+    };
+    Some(match label {
+        "browser_new_tab" => run_browser_new_tab(app).await,
+        "youtube_search" => run_youtube_search(app, slot(&["query"], "")).await,
+        "youtube_journal" => run_youtube_journal(app, slot(&["url"], "")).await,
+        "type_text" => {
+            // the grammars read lower case: type it as it was said ("Dear John")
+            let text = slot(&["text"], "");
+            run_type_text(app, crate::agent_request::as_written(transcript, &text).unwrap_or(text)).await
         }
-        ParsedIntent::CodingAgentTask { agent, prompt } => {
-            return Some(crate::agent_task::run(app, agent.clone(), prompt.clone(), &transcript).await);
+        "confirm_send" => run_send_ready(app).await,
+        "focus_app" => run_focus_app(app, slot(&["target", "app", "title"], "")).await,
+        "system_minimize_window" => run_minimize_window(app).await,
+        "system_maximize_window" => run_maximize_window(app).await,
+        "system_click_element" | "click_element" => run_click_element(app, slot(&["name", "element"], "")).await,
+        "screen_analysis" => run_screen_analysis(app, slot(&["prompt"], "analyze the screen")).await,
+        "reverse_engineer" => crate::reverse_engineer::run(app, slot(&["prompt"], "reverse engineer this website")).await,
+        "screen_annotation" => run_screen_annotation(app, slot(&["prompt"], "annotate the screen")).await,
+        crate::desktop_keys::LABEL => run_desktop_key(app, slots).await,
+        crate::window_actions::LABEL => run_window_action(app, slots.clone()).await,
+        crate::screen_numbers::LABEL => run_screen_numbers(app, slots.clone()).await,
+        crate::screen_point::LABEL => Box::pin(run_screen_point(app, slots.clone())).await,
+        crate::remembered_steps::LABEL => Box::pin(run_remembered_steps(app, slots.clone())).await,
+        crate::laptop::LABEL => run_laptop(app, slots.clone()).await,
+        crate::hands_run::LABEL => {
+            let parts = serde_json::from_value(slots["parts"].clone()).unwrap_or_default();
+            Box::pin(run_four_cursors(app, crate::hands_run::Said::Parts(parts))).await
         }
-        ParsedIntent::WatchAgentTask { agent, query } => {
-            return Some(run_watch_agent_task(app, agent.clone(), query.clone()).await);
-        }
-        ParsedIntent::WatchThenPower { agent, kind, require_clean, deadline_mins, agents, all, track_only, followup } => {
-            return Some(run_watch_then_power(app, agent.clone(), kind.clone(), *require_clean, *deadline_mins, agents.clone(), *all, *track_only, *followup, false).await);
-        }
-        ParsedIntent::WatchPlanCommand { command } => {
-            return Some(run_watch_plan_command(app, command.clone(), &transcript).await);
-        }
-        ParsedIntent::TimedPower { cmd } => {
-            return Some(crate::power_timer::run(app, cmd.clone()).await);
-        }
-        ParsedIntent::BatteryGuardCommand { command } => {
-            return Some(run_battery_guard_command(app, command.clone()).await);
-        }
-        ParsedIntent::AgentHookCommand { hook_action, agent } => {
-            return Some(run_agent_hook_command(app, hook_action.clone(), agent.clone()).await);
-        }
-        ParsedIntent::PlayMusic { query, player } => {
-            return Some(run_play_music(app, query.clone(), player.clone()).await);
-        }
-        ParsedIntent::OpenMusicPlayer { player } => {
-            return Some(run_open_music_player(app, player.clone()).await);
-        }
-        ParsedIntent::ScanInternshipEmails => {
-            return Some(run_scan_internship_emails(app).await);
-        }
-        ParsedIntent::CreateVoiceReminder { task, minutes } => {
-            return Some(run_create_voice_reminder(app, task.clone(), *minutes).await);
-        }
-        ParsedIntent::VoiceReminders { cmd } => {
-            return Some(crate::voice_reminders::run(app, cmd.clone()).await);
-        }
-        ParsedIntent::AnalyseChatDocs { contact } => {
-            return Some(run_analyse_chat_docs(app, contact.clone()).await);
-        }
-        ParsedIntent::OpenSettings => {
-            return Some(run_open_settings(app).await);
-        }
-        ParsedIntent::OpenCodeRabbitHub => {
-            return Some(run_open_coderabbit_hub(app).await);
-        }
-        ParsedIntent::CodeRabbitReviewThis => {
-            return Some(run_coderabbit_review_this(app).await);
-        }
-        ParsedIntent::AiReviewThis => {
-            return Some(run_ai_review_this(app).await);
-        }
-        // Was only handled inside a Ghost session: outside one, a spoken "list my pull requests" was routed,
-        // logged and then did nothing at all, with no word spoken (live log 2026-11-11 20:47:45).
-        ParsedIntent::OpenGitHubDashboard { subpage } => {
-            return Some(run_open_github_dashboard(app, subpage.clone()).await);
-        }
-        _ => {}
-    }
-    None
+        crate::click_target::LABEL => Box::pin(run_click_target(app, slots.clone())).await,
+        _ => return None,
+    })
 }
 
 /// DAC/room-reverb tail drain after cutting TTS before fresh capture (ms).
@@ -4274,8 +3465,7 @@ pub(crate) async fn try_stream_answer<R: Runtime>(
     let mut limit = crate::howto::SpokenLimit::default();
     limit.allows(&first);
     let first = crate::persona::enforce_address(&first, &not_to_say);
-    emit(app, &OrchestratorEvent::Loading { visible: false, request_id: request_id.to_string() });
-    crate::center::direct_ui(app, crate::center::UiDirective::LoadingEnd(request_id.to_string()));
+    emit_loading(app, request_id, false);
     emit_with(
         app,
         &OrchestratorEvent::Result {
@@ -4378,15 +3568,15 @@ fn worker_client() -> &'static reqwest::Client {
 }
 
 async fn dispatch_to_worker_inner<R: Runtime>(
-app: AppHandle<R>,
-transcript: String,
-dialog_context: Option<serde_json::Value>,
-request_id: String,
-cancel_flag: Arc<AtomicBool>,
-turn: &crate::center::TurnContext,
-intent_label: &str,
-counsel: bool,
-ask_free: bool,
+    app: AppHandle<R>,
+    transcript: String,
+    dialog_context: Option<serde_json::Value>,
+    request_id: String,
+    cancel_flag: Arc<AtomicBool>,
+    turn: &crate::center::TurnContext,
+    intent_label: &str,
+    counsel: bool,
+    ask_free: bool,
 ) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), String> {
     // Redact PII before the transcript leaves the device.
     let transcript = crate::pii_filter::sanitize(&transcript);
@@ -4512,8 +3702,6 @@ ask_free: bool,
     // round trip wedged the ghost hot-mic loop with zero feedback
     // (observed: 29s and 19s dead-air stalls). The frontend additionally
     // races ghost turns at 12s — this is the backstop, not the UX bound.
-    let client = worker_client().clone();
-
     tracing::info!(
         "orchestrator: dispatching to worker: url={} request_id={}",
         worker_url,
@@ -4526,63 +3714,29 @@ ask_free: bool,
     // quick attempt. Total-timeout attempts get NO retry (a second
     // 30s wait past the spoken apology is dead time, not loyalty).
     let mut ai_use = crate::ai_usage::server_call(&payload);
-    let resp = loop {
-        let attempt_started = std::time::Instant::now();
-        let request = client
-            .post(&worker_url)
-            .json(&payload)
-            .headers({
-                let mut h = reqwest::header::HeaderMap::new();
-                if let Some(tok) = &device_token {
-                    if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {tok}")) {
-                        h.insert(reqwest::header::AUTHORIZATION, v);
-                    }
-                }
-                h
-            });
-        match ai_use.send(request).await {
-            Ok(resp) => break Ok(resp),
-            Err(e) if attempt_started.elapsed() < Duration::from_secs(3) && e.is_connect() =>
-            {
-                // Transport blip (elapsed < 3s): retry once, never twice. Connect-only by design:
-                // a `request` error can fire mid-exchange (body/drain), where the worker may have
-                // already acted on the turn and resending would duplicate side effects.
-                let blip = format!("worker transport blip: {e}");
-                tracing::warn!(
-                    "orchestrator: {} (request_id={}), retrying once",
-                    blip,
-                    request_id
-                );
-                if is_cancelled(&cancel_flag) {
-                    break Err("cancelled".to_string());
-                }
-                let retried = client.post(&worker_url).json(&payload).headers({
-                    let mut h = reqwest::header::HeaderMap::new();
-                    if let Some(tok) = &device_token {
-                        if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {tok}"))
-                        {
-                            h.insert(reqwest::header::AUTHORIZATION, v);
-                        }
-                    }
-                    h
-                });
-                break ai_use.send(retried).await.map_err(|e2| {
-                    let message = format!("worker request (retry): {e2}");
-                    record_failure(&message);
-                    message
-                });
-            }
-            Err(e) => {
-                let message = format!("worker request: {e}");
-                record_failure(&message);
-                break Err(message);
-            }
+    let request = || {
+        let request = worker_client().post(&worker_url).json(&payload);
+        let bearer = |token: &String| reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")).ok();
+        match device_token.as_ref().and_then(bearer) {
+            Some(value) => request.header(reqwest::header::AUTHORIZATION, value),
+            None => request,
         }
     };
-    let resp = match resp {
-        Ok(resp) => resp,
-        Err(message) => return Err(message),
+    let started = std::time::Instant::now();
+    let sent = match ai_use.send(request()).await {
+        // Transport blip (elapsed < 3s): retry once, never twice. Connect-only by design:
+        // a `request` error can fire mid-exchange (body/drain), where the worker may have
+        // already acted on the turn and resending would duplicate side effects.
+        Err(e) if started.elapsed() < Duration::from_secs(3) && e.is_connect() => {
+            tracing::warn!("orchestrator: worker transport blip: {e} (request_id={request_id}), retrying once");
+            if is_cancelled(&cancel_flag) {
+                return Err("cancelled".to_string());
+            }
+            ai_use.send(request()).await.map_err(|e| format!("worker request (retry): {e}"))
+        }
+        sent => sent.map_err(|e| format!("worker request: {e}")),
     };
+    let resp = sent.inspect_err(|message| record_failure(message))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -4655,14 +3809,14 @@ ask_free: bool,
 
 /// Public wrapper for `dispatch_to_worker` — used by command_center steps.
 pub(crate) async fn dispatch_to_worker_pub<R: Runtime>(
-app: AppHandle<R>,
-transcript: String,
-dialog_context: Option<serde_json::Value>,
-request_id: String,
-cancel_flag: Arc<AtomicBool>,
-turn: &crate::center::TurnContext,
-intent_label: &str,
-counsel: bool,
+    app: AppHandle<R>,
+    transcript: String,
+    dialog_context: Option<serde_json::Value>,
+    request_id: String,
+    cancel_flag: Arc<AtomicBool>,
+    turn: &crate::center::TurnContext,
+    intent_label: &str,
+    counsel: bool,
 ) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), String> {
     dispatch_to_worker(
         app,
@@ -5229,18 +4383,10 @@ fn spawn_ready_monitor<R: Runtime>(
                         *guard = other;
                     }
                     let rid = new_request_id();
-                    emit(
-                        &app,
-                        &OrchestratorEvent::Result {
-                            text: format!(
+                    emit_text(&app, &rid, format!(
                                 "{} is connected, sir.",
                                 display_server_name(server)
-                            ),
-                            request_id: rid,
-                            analysis: None,
-                            dialog_state: None,
-                        },
-                    );
+                            ));
                     return;
                 }
             };
@@ -5265,15 +4411,7 @@ fn spawn_ready_monitor<R: Runtime>(
             .await;
             let rid = new_request_id();
             let text = mcp_retry_line(server, &result);
-            emit(
-                &app,
-                &OrchestratorEvent::Result {
-                    text,
-                    request_id: rid,
-                    analysis: None,
-                    dialog_state: None,
-                },
-            );
+            emit_text(&app, &rid, text);
             return;
         }
     });
@@ -5462,8 +4600,7 @@ async fn run_project_pick<R: Runtime>(
             match orchestrator_github_execute(app.clone(), command, None).await {
                 Ok(_) => Ok(local_result(new_request_id(), Subsystem::GitHub)),
                 Err(why) => {
-                    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                    say_and_finish(&app, request_id, format!("I couldn't do that, sir: {why}."))
+                    reply_now(&app, format!("I couldn't do that, sir: {why}."))
                 }
             }
         }
@@ -5474,7 +4611,7 @@ async fn run_project_pick<R: Runtime>(
 fn ask_which_project<R: Runtime>(app: &AppHandle<R>, request_id: &str, then: crate::memcore::offer::ProjectThen, choices: Vec<String>) {
     let text = then.question().to_string();
     crate::memcore::offer::set(crate::memcore::offer::Offer::ProjectPick { then, choices }, true);
-    emit(app, &OrchestratorEvent::Result { text, request_id: request_id.to_string(), analysis: None, dialog_state: None });
+    emit_text(app, request_id, text);
 }
 
 async fn run_after_yes<R: Runtime>(app: AppHandle<R>, what: crate::needs_yes::Waiting) -> Result<ProcessResult, String> {
@@ -5514,8 +4651,7 @@ async fn run_screen_click<R: Runtime>(
         let (x, y) = crate::live::commands::mouse::element_center(el);
         match crate::needs_yes::press(&[el.name.as_str()], &crate::desktop_native::names_at(x, y)) {
             Press::Leave { name } => {
-                let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                return say_and_finish(&app, request_id, risky_click_refusal(&name));
+                return reply_now(&app, risky_click_refusal(&name));
             }
             Press::Ask { name, cost } if !crate::ghost::session_active() => {
                 let question = crate::needs_yes::press_question(&name, cost);
@@ -5548,11 +4684,7 @@ async fn run_screen_click<R: Runtime>(
         speak_line(&app, "Screen clicking needs Windows, sir.".to_string(), &request_id);
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Run a user-defined declarative spec (D2): open apps + speak lines.
@@ -5581,13 +4713,7 @@ async fn run_custom_spec<R: Runtime>(
         }
     }
     let reply = said.join(" ");
-    speak_line(&app, reply, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    say_and_finish(&app, request_id, reply)
 }
 
 /// Read back the Nth on-screen actionable (no click).
@@ -5618,11 +4744,7 @@ async fn run_screen_read<R: Runtime>(
         speak_line(&app, "Screen reading needs Windows, sir.".to_string(), &request_id);
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 fn ordinal_word(n: u32) -> String {
@@ -5923,13 +5045,7 @@ async fn run_screen_annotation<R: Runtime>(
     }
     crate::commands::emit_logged(&app, "sidebar:show_annotation", seed);
     // 3. Cached spoken confirmation (<5ms, see tts::CACHED_PHRASES).
-    speak_line(&app, "Annotation ready, sir.".to_string(), &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    say_and_finish(&app, request_id, "Annotation ready, sir.".into())
 }
 
 // ─── Narrated screen tour ──────────────────────────────────────────────
@@ -6012,14 +5128,7 @@ fn apply_tour_actions<R: Runtime>(
 
 pub(crate) fn end_tour_fetch<R: Runtime>(app: &AppHandle<R>, request_id: &str, shown: bool) {
     if shown {
-        emit(
-            app,
-            &OrchestratorEvent::Loading {
-                visible: false,
-                request_id: request_id.to_string(),
-            },
-        );
-        crate::center::direct_ui(app, crate::center::UiDirective::LoadingEnd(request_id.to_string()));
+        emit_loading(app, request_id, false);
     }
 }
 
@@ -6088,11 +5197,7 @@ async fn run_screen_tour<R: Runtime>(
             "screen:tour_phase",
             serde_json::json!({ "phase": "fetching", "request_id": rid }),
         );
-        emit(
-            app,
-            &OrchestratorEvent::Loading { visible: true, request_id: rid.clone() },
-        );
-        crate::center::direct_ui(app, crate::center::UiDirective::Loading(true));
+        emit_loading(app, &rid, true);
         // One burst of rings leaves the orb and covers the screen the moment NEXUS acknowledges (docs/features/195).
         // It plays at once because the context gathering below takes seconds. The picture is never polluted: the stage is
         // capture-excluded for the shot itself. Not in a meeting (the overlay would show in the screen share).
@@ -6117,7 +5222,7 @@ async fn run_screen_tour<R: Runtime>(
         if spoken {
             speak_line(app, reason.to_string(), &rid);
         } else {
-            emit(app, &OrchestratorEvent::Done { request_id: rid.clone() });
+            emit_done(app, &rid);
         }
         clear_active_request(&rid);
         return TourRun::Done(done_result(&rid));
@@ -6134,7 +5239,7 @@ async fn run_screen_tour<R: Runtime>(
         if spoken {
             speak_line(app, "The foreground window changed. Please try again.".to_string(), &rid);
         } else {
-            emit(app, &OrchestratorEvent::Done { request_id: rid.clone() });
+            emit_done(app, &rid);
         }
         clear_active_request(&rid);
         return TourRun::Done(done_result(&rid));
@@ -6245,7 +5350,7 @@ async fn run_screen_tour<R: Runtime>(
         if spoken {
             speak_line(app, "The foreground window changed. Please try again.".to_string(), &rid);
         } else {
-            emit(app, &OrchestratorEvent::Done { request_id: rid.clone() });
+            emit_done(app, &rid);
         }
         clear_active_request(&rid);
         return TourRun::Done(done_result(&rid));
@@ -6257,7 +5362,7 @@ async fn run_screen_tour<R: Runtime>(
     if quiet {
         println!("[TOUR] meeting active — showing the breakdown in the sidebar only");
         show_sidebar_spatial(app, &payload_json).await;
-        emit(app, &OrchestratorEvent::Done { request_id: rid.clone() });
+        emit_done(app, &rid);
         clear_active_request(&rid);
         return TourRun::Done(done_result(&rid));
     }
@@ -6280,7 +5385,7 @@ async fn run_screen_tour<R: Runtime>(
     // 6. detail → sidebar (at the END, so it never covers a target); orb off.
     if reason != st::EndReason::Cancelled {
         show_sidebar_spatial(app, &payload_json).await;
-        emit(app, &OrchestratorEvent::Done { request_id: rid.clone() });
+        emit_done(app, &rid);
     }
     clear_active_request(&rid);
     TourRun::Done(done_result(&rid))
@@ -6411,8 +5516,7 @@ async fn run_screen_quick<R: Runtime>(
         text: crate::screen_tour::screen_ack(crate::network::uuid_v4().as_bytes()[0]).to_string(),
         request_id: rid.clone(),
     });
-    emit(app, &OrchestratorEvent::Loading { visible: true, request_id: rid.clone() });
-    crate::center::direct_ui(app, crate::center::UiDirective::Loading(true));
+    emit_loading(app, &rid, true);
     crate::commands::emit_logged(app, "screen:analyse_wave", serde_json::json!({ "request_id": rid }));
     crate::commands::emit_logged(app, "stage:spatial_annotations", serde_json::json!({ "title": "", "pins": [] }));
 
@@ -6549,8 +5653,7 @@ async fn run_screen_quick<R: Runtime>(
     wave_done(app, &rid); // the ring sweeps out as the first words are spoken
     crate::latency::note_streamed();
     let tts_tx = crate::tts::open_answer_stream(&rid);
-    emit(app, &OrchestratorEvent::Loading { visible: false, request_id: rid.clone() });
-    crate::center::direct_ui(app, crate::center::UiDirective::LoadingEnd(rid.clone()));
+    emit_loading(app, &rid, false);
     emit_with(
         app,
         &OrchestratorEvent::Result { text: first.clone(), request_id: rid.clone(), analysis: None, dialog_state: None },
@@ -6877,10 +5980,16 @@ pub(crate) fn say_and_finish<R: Runtime>(app: &AppHandle<R>, request_id: String,
     Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
+/// A whole turn that is only this reply. An empty line ends the turn in silence.
+fn reply_now<R: Runtime>(app: &AppHandle<R>, text: String) -> Result<ProcessResult, String> {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    say_and_finish(app, request_id, text)
+}
+
 /// End a turn without a word: a running larger task says the next line. `Done` lets the orb go back to rest.
 fn end_quietly<R: Runtime>(app: &AppHandle<R>) -> ProcessResult {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    emit(app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+    emit_done(app, &request_id);
     clear_active_request(&request_id);
     local_result(request_id, Subsystem::LocalCommand)
 }
@@ -7371,7 +6480,7 @@ async fn run_offer_reply<R: Runtime>(
         (Offer::StartTyping, Reply::Yes) => {
             start_dictation_session(&app);
             clear_active_request(&request_id);
-            return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+            return Ok(local_result(request_id, Subsystem::LocalCommand));
         }
         (Offer::StartTyping, _) => "Understood, sir. I won't type.".to_string(),
         // answered by the task that asked (`task_run::answered`)
@@ -9179,7 +8288,7 @@ async fn run_agent_hook_command<R: Runtime>(app: AppHandle<R>, action: String, a
                     "The {} hook is installed, and {} last reported stopping {}.",
                     agent.label(),
                     agent.label(),
-                    crate::agent_hooks::ago(crate::agent_hooks::now_ms(), t)
+                    crate::agent_hooks::ago(crate::util::unix_ms(), t)
                 ),
             }
         }
@@ -9529,7 +8638,7 @@ async fn run_scan_internship_emails<R: Runtime>(app: AppHandle<R>) -> Result<Pro
     });
 
     if let Some(m) = intern_mail {
-        let mail_url = format!("https://mail.google.com/mail/u/0/#search/{}", crate::memcore::mailtriage::pct_encode(&m.subject));
+        let mail_url = format!("https://mail.google.com/mail/u/0/#search/{}", crate::util::url_encode(&m.subject));
         let open_target = mail_url.clone();
         tokio::task::spawn_blocking(move || {
             let _ = open::that(&open_target);
@@ -10198,13 +9307,7 @@ async fn run_screen_analysis<R: Runtime>(
         let (sw, sh) = crate::screen::primary_monitor_size().unwrap_or((1920, 1080));
         let ctx = crate::screen_context::collect_target(sw, sh).await;
         if let Some(reason) = crate::screen_context::capture_block_reason(&ctx) {
-            speak_line(&app, reason.to_string(), &request_id);
-            clear_active_request(&request_id);
-            return Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            });
+            return say_and_finish(&app, request_id, reason.to_string());
         }
         ctx
     };
@@ -10267,13 +9370,7 @@ async fn run_screen_analysis<R: Runtime>(
     {
         let (sw, sh) = crate::screen::primary_monitor_size().unwrap_or((1920, 1080));
         if !crate::screen_context::foreground_still_matches(&capture_target, sw, sh).await {
-            speak_line(&app, "The foreground window changed. Please try again.".to_string(), &request_id);
-            clear_active_request(&request_id);
-            return Ok(ProcessResult {
-                request_id,
-                subsystem: Subsystem::LocalCommand,
-                handled_locally: true,
-            });
+            return say_and_finish(&app, request_id, "The foreground window changed. Please try again.".into());
         }
         // ── Cost pre-filter: queries that ask for the screen's TEXT
         // ("read/scan my screen", "list the text…") go to free local OCR.
@@ -10317,13 +9414,7 @@ async fn run_screen_analysis<R: Runtime>(
         {
             Ok(payload) => {
                 if !crate::screen_context::foreground_still_matches(&capture_target, sw, sh).await {
-                    speak_line(&app, "The foreground window changed. Please try again.".to_string(), &request_id);
-                    clear_active_request(&request_id);
-                    return Ok(ProcessResult {
-                        request_id,
-                        subsystem: Subsystem::LocalCommand,
-                        handled_locally: true,
-                    });
+                    return say_and_finish(&app, request_id, "The foreground window changed. Please try again.".into());
                 }
                 // 1. Ensure the stage overlay is on screen (click-through;
                 //    ghost ring coexists when a session is live).
@@ -10383,13 +9474,7 @@ async fn run_screen_analysis<R: Runtime>(
                         if n == 1 { "element" } else { "elements" }
                     )
                 };
-                speak_line(&app, spoken_line, &request_id);
-                clear_active_request(&request_id);
-                return Ok(ProcessResult {
-                    request_id,
-                    subsystem: Subsystem::LocalCommand,
-                    handled_locally: true,
-                });
+                return say_and_finish(&app, request_id, spoken_line);
             }
             Err(e) => {
                 tracing::warn!("spatial analysis unavailable: {e}");
@@ -10409,13 +9494,7 @@ async fn run_screen_analysis<R: Runtime>(
             // the 30s death spiral).
             let client = crate::vision::shared_vision_client();
             if !crate::screen_context::foreground_still_matches(&capture_target, sw, sh).await {
-                speak_line(&app, "The foreground window changed. Please try again.".to_string(), &request_id);
-                clear_active_request(&request_id);
-                return Ok(ProcessResult {
-                    request_id,
-                    subsystem: Subsystem::LocalCommand,
-                    handled_locally: true,
-                });
+                return say_and_finish(&app, request_id, "The foreground window changed. Please try again.".into());
             }
 
             if let Some(b64) = crate::vision::capture_region_jpeg_base64(
@@ -10445,24 +9524,9 @@ async fn run_screen_analysis<R: Runtime>(
                     if resp.status().is_success() {
                         if let Ok(json) = resp.json::<serde_json::Value>().await {
                             ai_use.reply(&json);
-                            let content: String = json["candidates"][0]["content"]["parts"]
-                                .as_array()
-                                .map(|parts| {
-                                    parts
-                                        .iter()
-                                        .filter_map(|p| p.get("text")?.as_str())
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                })
-                                .unwrap_or_default();
+                            let content: String = crate::vision::gemini_text(&json);
                             if !content.trim().is_empty() {
-                                speak_line(&app, content, &request_id);
-                                clear_active_request(&request_id);
-                                return Ok(ProcessResult {
-                                    request_id,
-                                    subsystem: Subsystem::LocalCommand,
-                                    handled_locally: true,
-                                });
+                                return say_and_finish(&app, request_id, content);
                             }
                         }
                     }
@@ -10517,11 +9581,7 @@ async fn run_screen_analysis<R: Runtime>(
     }
 
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Switch browser tab via hotkey (cross-platform, instant).
@@ -10541,11 +9601,7 @@ async fn run_browser_tab<R: Runtime>(
         }
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Open a new browser tab (Ctrl+T). Ghost-session aware: a requested stop
@@ -10569,11 +9625,7 @@ async fn run_browser_new_tab<R: Runtime>(
         }
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Close a browser tab (Ctrl+W; an index switches there first). Best-effort
@@ -10598,11 +9650,7 @@ async fn run_browser_close<R: Runtime>(
         }
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Search in the active browser tab (Ctrl+L -> type -> Enter).
@@ -10647,11 +9695,7 @@ async fn run_browser_search<R: Runtime>(
     } else {
         crate::ghost::drop_followups();
     }
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Focus the address/search bar in the active browser tab (Ctrl+L).
@@ -10694,11 +9738,7 @@ async fn run_browser_search_focus<R: Runtime>(
     } else {
         crate::ghost::drop_followups();
     }
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Search YouTube for videos and open the top result or search page.
@@ -10748,11 +9788,7 @@ async fn run_youtube_search<R: Runtime>(
         }
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Analyze a YouTube video and append structured notes to local journal (diary.rs).
@@ -10814,11 +9850,7 @@ async fn run_youtube_journal<R: Runtime>(
         }
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Type text into the focused window via keyboard simulation.
@@ -10827,9 +9859,7 @@ async fn run_youtube_journal<R: Runtime>(
 async fn run_send_ready<R: Runtime>(app: AppHandle<R>) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     let line = tokio::task::spawn_blocking(crate::typing::send_ready_now).await.map_err(|e| e.to_string())?;
-    speak_line(&app, line, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    say_and_finish(&app, request_id, line)
 }
 
 /// "open <app> and type <text>": opens the app, and types only once its window is in front.
@@ -10841,12 +9871,10 @@ async fn run_open_then_type<R: Runtime>(app: AppHandle<R>, target: String, text:
     match opened {
         Ok(r) if r.success => type_into(app, text, Some(target)).await,
         Ok(r) => {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            say_and_finish(&app, request_id, r.message)
+            reply_now(&app, r.message)
         }
         Err(e) => {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            say_and_finish(&app, request_id, format!("I couldn't complete that command: {e}"))
+            reply_now(&app, format!("I couldn't complete that command: {e}"))
         }
     }
 }
@@ -10918,11 +9946,7 @@ async fn type_into<R: Runtime>(
         }
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Focus an already-running app/window by (partial, case-insensitive)
@@ -10942,7 +9966,7 @@ async fn run_focus_app<R: Runtime>(app: AppHandle<R>, target: String) -> Result<
         speak_line(&app, reply, &request_id);
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Minimize the foreground window. Local, instant, no network.
@@ -10959,9 +9983,7 @@ async fn run_minimize_window<R: Runtime>(app: AppHandle<R>) -> Result<ProcessRes
         .await
         .unwrap_or(false);
     let reply = if ok { "Minimized, sir." } else { "Nothing to minimize, sir." };
-    speak_line(&app, reply.to_string(), &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    say_and_finish(&app, request_id, reply.to_string())
 }
 
 /// A window or keyboard command for the window in front (`desktop_keys`). Local, no network.
@@ -10972,9 +9994,7 @@ async fn run_desktop_key<R: Runtime>(app: AppHandle<R>, slots: &serde_json::Valu
     let reply = tokio::task::spawn_blocking(move || crate::desktop_keys::run(&id, arg, &cancel_flag))
         .await
         .unwrap_or_else(|_| "I couldn't do that, sir.".to_string());
-    speak_line(&app, reply, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    say_and_finish(&app, request_id, reply)
 }
 
 /// "Close it", "close everything", "undo that", "open it again" (`window_actions`). Local, no network.
@@ -11040,8 +10060,7 @@ async fn run_four_cursors<R: Runtime>(app: AppHandle<R>, said: crate::hands_run:
 async fn run_click_target<R: Runtime>(app: AppHandle<R>, slots: serde_json::Value) -> Result<ProcessResult, String> {
     use crate::click_run::Out;
     let Ok(request) = serde_json::from_value::<crate::click_target::Request>(slots) else {
-        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-        return say_and_finish(&app, request_id, "I didn't get that, sir.".into());
+        return reply_now(&app, "I didn't get that, sir.".into());
     };
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     let asked = request.clone();
@@ -11123,9 +10142,7 @@ async fn run_maximize_window<R: Runtime>(app: AppHandle<R>) -> Result<ProcessRes
         .await
         .unwrap_or(false);
     let reply = if ok { "Maximized, sir." } else { "Nothing to maximize, sir." };
-    speak_line(&app, reply.to_string(), &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    say_and_finish(&app, request_id, reply.to_string())
 }
 
 /// What NEXUS says when it will not send the screen to a cloud model to find a click target.
@@ -11151,9 +10168,7 @@ const VISION_CLICK_WINDOW_CHANGED: &str = "The window changed while I was lookin
 async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     if name.trim().is_empty() {
-        speak_line(&app, "Which button or element should I click, sir?".to_string(), &request_id);
-        clear_active_request(&request_id);
-        return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+        return say_and_finish(&app, request_id, "Which button or element should I click, sir?".into());
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -11166,9 +10181,7 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
         // A button that sends, deletes, pays or signs in is never pressed from a spoken "click X": the same
         // rule Ghost Mode has, which this path skipped (2026-12-16; DeskDive had the same hole for point clicks).
         if crate::ghost_center::is_risky_target(&name) {
-            speak_line(&app, risky_click_refusal(&name), &request_id);
-            clear_active_request(&request_id);
-            return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+            return say_and_finish(&app, request_id, risky_click_refusal(&name));
         }
         // Esc twice stops the glide and the click (ghost_guard), for as long as this runs.
         let _armed = crate::ghost_guard::Armed::new();
@@ -11203,9 +10216,7 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
                     let (sw, sh) = crate::screen::primary_monitor_size().unwrap_or((1920, 1080));
                     let frozen = crate::screen_context::collect_target(sw, sh).await;
                     if let Some(reason) = crate::screen_context::capture_block_reason(&frozen) {
-                        speak_line(&app, vision_click_refusal(reason), &request_id);
-                        clear_active_request(&request_id);
-                        return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+                        return say_and_finish(&app, request_id, vision_click_refusal(reason));
                     }
                     let usage_dir = app
                         .path()
@@ -11225,9 +10236,7 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
                             // The cloud call takes seconds. If the foreground window is no longer the one that was
                             // looked at, these coordinates belong to a different window: do not click.
                             if !crate::screen_context::foreground_still_matches(&frozen, sw, sh).await {
-                                speak_line(&app, VISION_CLICK_WINDOW_CHANGED.to_string(), &request_id);
-                                clear_active_request(&request_id);
-                                return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+                                return say_and_finish(&app, request_id, VISION_CLICK_WINDOW_CHANGED.to_string());
                             }
                             vision_found = true;
                             Some(t.el)
@@ -11252,9 +10261,7 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
                     .find(|n| crate::ghost_center::is_risky_target(n))
                 {
                     tracing::warn!("click element: '{name}' resolved onto risky control '{risky}', not pressed");
-                    speak_line(&app, risky_click_refusal(&risky), &request_id);
-                    clear_active_request(&request_id);
-                    return Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true });
+                    return say_and_finish(&app, request_id, risky_click_refusal(&risky));
                 }
                 match crate::needs_yes::press(&[name.as_str(), el.name.as_str()], &[]) {
                     crate::needs_yes::Press::Go => {}
@@ -11302,7 +10309,7 @@ async fn run_click_element<R: Runtime>(app: AppHandle<R>, name: String) -> Resul
     }
 
     clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Open the NEXUS Command Hub sidebar.
@@ -11318,11 +10325,7 @@ async fn run_open_settings<R: Runtime>(
         }
     });
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Open the CodeRabbit active pull requests hub in a centered 1340x920 workstation window.
@@ -11338,11 +10341,7 @@ async fn run_open_coderabbit_hub<R: Runtime>(
         }
     });
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// "Give me the CodeRabbit review": resolves the open PR, then ASKS (with the free-review count) before spending
@@ -11414,11 +10413,7 @@ async fn run_open_github_dashboard<R: Runtime>(
         }
     });
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// A short notice that is nobody's reply (hands-free typing).
@@ -11469,15 +10464,7 @@ pub fn speak_line<R: Runtime>(app: &AppHandle<R>, text: String, request_id: &str
             }
         }
     }
-    emit(
-        app,
-        &OrchestratorEvent::Result {
-            text,
-            request_id: request_id.to_string(),
-            analysis: None,
-            dialog_state: None,
-        },
-    );
+    emit_text(app, request_id, text);
 }
 
 /// Speak a proactive alert generated in the background by sentinel — through the proactive-speech
@@ -11592,11 +10579,7 @@ async fn run_watch_screen_email<R: Runtime>(
     // 4. Trigger proactive sentinel check
     crate::google::sentinel::trigger_proactive_check(app.clone());
 
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Enter cursor-control Ghost Mode: ghost session + spoken reply.
@@ -11608,23 +10591,11 @@ async fn run_ghost_control_enter<R: Runtime>(
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     if let Err(e) = crate::ghost::ghost_enter(crate::ghost::ghost_wry::g_wry(app.clone())).await {
         let reply = format!("Couldn't start Ghost Mode, sir: {e}");
-        speak_line(&app, reply, &request_id);
-        clear_active_request(&request_id);
-        return Ok(ProcessResult {
-            request_id,
-            subsystem: Subsystem::LocalCommand,
-            handled_locally: true,
-        });
+        return say_and_finish(&app, request_id, reply);
     }
     crate::hand::start_with_ghost(&app);
     let reply = "Ghost mode initialized, sir. Tell me what to do".to_string();
-    speak_line(&app, reply, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    say_and_finish(&app, request_id, reply)
 }
 
 /// HandCenter: voice control of hand mode. Honest lines: what is on, and whether the mouse is live.
@@ -11682,11 +10653,7 @@ async fn run_hand_mode<R: Runtime>(
         speak_line(&app, reply, &request_id);
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Unknown-transcript local fallbacks shared by the normal pipeline (2a
@@ -11716,35 +10683,17 @@ async fn try_unknown_local_fallbacks<R: Runtime>(
             if crate::memory::remember(&dir, &key, &value) {
                 let reply = format!("Remembered {} as {}.", key.replace('_', " "), value);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                emit(
-                    app,
-                    &OrchestratorEvent::Result {
-                        text: reply,
-                        request_id: request_id.clone(),
-                        analysis: None,
-                        dialog_state: None,
-                    },
-                );
-                emit(
-                    app,
-                    &OrchestratorEvent::Done {
-                        request_id: request_id.clone(),
-                    },
-                );
+                emit_text(app, &request_id, reply);
+                emit_done(app, &request_id);
                 clear_active_request(&request_id);
-                return Some(Ok(ProcessResult {
-                    request_id,
-                    subsystem: Subsystem::LocalCommand,
-                    handled_locally: true,
-                }));
+                return Some(Ok(local_result(request_id, Subsystem::LocalCommand)));
             }
         }
     }
     // "What is my locker number": what was saved is read from this laptop, not asked from the chat model.
     if let (Some(asked), Ok(dir)) = (crate::rephrase::to_recall(transcript), app.path().app_data_dir()) {
         if let Some(value) = crate::memory::core_value_spoken(&dir, &asked) {
-            let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            return Some(say_and_finish(app, request_id, format!("Your {asked} is {value}, sir.")));
+            return Some(reply_now(app, format!("Your {asked} is {value}, sir.")));
         }
     }
     if let Some(handled) = try_power_and_howto(app, transcript).await {
@@ -11832,6 +10781,30 @@ async fn run_file_action<R: Runtime>(
     }
 }
 
+/// Let `act` work on files off the async threads, under the owner's rules and folders.
+async fn with_file_context(
+    dir: std::path::PathBuf,
+    phrase: &str,
+    origin: crate::action_kernel::Origin,
+    act: fn(&crate::action_kernel::files::Ctx) -> String,
+) -> Result<String, String> {
+    let phrase = phrase.to_string();
+    tokio::task::spawn_blocking(move || {
+        let (policy, env, roots) = kernel_world(&dir);
+        act(&crate::action_kernel::files::Ctx {
+            dir: &dir,
+            policy: &policy,
+            env: &env,
+            roots: &roots,
+            now: chrono::Utc::now().timestamp(),
+            phrase: &phrase,
+            origin,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// "Undo that".
 async fn run_file_undo<R: Runtime>(
     app: AppHandle<R>,
@@ -11846,22 +10819,7 @@ async fn run_file_undo<R: Runtime>(
     let Ok(dir) = dir else {
         return say_and_finish(&app, request_id, "I couldn't open my data folder, sir.".into());
     };
-    let phrase = phrase.to_string();
-    let line = tokio::task::spawn_blocking(move || {
-        let (policy, env, roots) = kernel_world(&dir);
-        let ctx = crate::action_kernel::files::Ctx {
-            dir: &dir,
-            policy: &policy,
-            env: &env,
-            roots: &roots,
-            now: chrono::Utc::now().timestamp(),
-            phrase: &phrase,
-            origin,
-        };
-        crate::action_kernel::voice::undo(&ctx)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let line = with_file_context(dir, phrase, origin, crate::action_kernel::voice::undo).await?;
     say_and_finish(&app, request_id, line)
 }
 
@@ -11880,26 +10838,8 @@ async fn run_file_confirm<R: Runtime>(
         return say_and_finish(&app, request_id, "I couldn't open my data folder, sir.".into());
     };
     let yes = reply == crate::memcore::offer::Reply::Yes;
-    let phrase = phrase.to_string();
-    let line = tokio::task::spawn_blocking(move || {
-        let (policy, env, roots) = kernel_world(&dir);
-        let ctx = crate::action_kernel::files::Ctx {
-            dir: &dir,
-            policy: &policy,
-            env: &env,
-            roots: &roots,
-            now: chrono::Utc::now().timestamp(),
-            phrase: &phrase,
-            origin,
-        };
-        if yes {
-            crate::action_kernel::voice::confirm(&ctx)
-        } else {
-            crate::action_kernel::voice::decline(&ctx)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let answer = if yes { crate::action_kernel::voice::confirm } else { crate::action_kernel::voice::decline };
+    let line = with_file_context(dir, phrase, origin, answer).await?;
     say_and_finish(&app, request_id, line)
 }
 
@@ -11916,8 +10856,7 @@ async fn try_power_and_howto<R: Runtime>(
         if let Ok(dir) = app.path().app_data_dir() {
             crate::memcore::account_seed::seed(&dir); // the account may have been connected since boot
             if let Some(line) = crate::memcore::account_seed::name_answer(&dir) {
-                let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                return Some(say_and_finish(app, request_id, line));
+                return Some(reply_now(app, line));
             }
         }
     }
@@ -11940,8 +10879,7 @@ async fn try_power_and_howto<R: Runtime>(
         && matches!(what, Unmatched::AskPower(_) | Unmatched::AskBarePower(_) | Unmatched::AskWatch(_))
     {
         // the chat model would explain how to do it by hand
-        let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-        return Some(say_and_finish(app, request_id, "Power commands are switched off, sir.".to_string()));
+        return Some(reply_now(app, "Power commands are switched off, sir.".to_string()));
     }
     if power_allowed && crate::power_cmd::is_learned_shutdown(&dir, transcript) {
         return Some(run_power_action(app.clone(), "shutdown".to_string()).await);
@@ -12057,7 +10995,7 @@ async fn replay_remembered_steps<R: Runtime>(app: &AppHandle<R>, transcript: &st
     }
     speak_line(app, reply, &request_id);
     clear_active_request(&request_id);
-    Some(Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true }))
+    Some(Ok(local_result(request_id, Subsystem::LocalCommand)))
 }
 
 /// Plan a Ghost request with the cloud model and run each streamed line as it arrives (ghost_planner, feature 250 P4).
@@ -12166,9 +11104,7 @@ async fn run_ghost_planner<R: Runtime>(app: AppHandle<R>, transcript: String) ->
     } else {
         crate::ghost_planner::spoken(&report)
     };
-    speak_line(&app, reply, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult { request_id, subsystem: Subsystem::LocalCommand, handled_locally: true })
+    say_and_finish(&app, request_id, reply)
 }
 
 async fn run_ghost_center_task<R: Runtime>(
@@ -12215,11 +11151,7 @@ async fn run_ghost_center_task<R: Runtime>(
     } else {
         crate::ghost::drop_followups();
     }
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// Ghost-unknown retry: an unparseable turn inside a live ghost session
@@ -12232,18 +11164,7 @@ async fn run_ghost_unknown_retry<R: Runtime>(
     transcript: &str,
 ) -> Result<ProcessResult, String> {
     crate::missed_intent_logger::log_missed_intent(transcript, "ghost", "unknown_in_session");
-    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    speak_line(
-        &app,
-        "Didn't catch that, sir — say it again.".to_string(),
-        &request_id,
-    );
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    reply_now(&app, "Didn't catch that, sir — say it again.".into())
 }
 
 /// Ghost open flow: OpenApp while a ghost session is live. Registry fast
@@ -12312,23 +11233,11 @@ fn run_ghost_stop<R: Runtime>(app: &AppHandle<R>, drill: bool) -> Result<Process
         crate::live::state::context().reset();
         speak_line(app, "Stopped, sir. Ghost mode is still on.".to_string(), &request_id);
     } else {
-        emit(
-            app,
-            &OrchestratorEvent::Result {
-                text: "Nothing running, sir.".to_string(),
-                request_id: request_id.clone(),
-                analysis: None,
-                dialog_state: None,
-            },
-        );
-        emit(app, &OrchestratorEvent::Done { request_id: request_id.clone() });
+        emit_text(app, &request_id, "Nothing running, sir.".to_string());
+        emit_done(app, &request_id);
     }
     clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    Ok(local_result(request_id, Subsystem::LocalCommand))
 }
 
 /// What to say after an open: only claim success when the app is actually in front.
@@ -12378,13 +11287,7 @@ async fn run_ghost_open<R: Runtime>(
     target: String,
 ) -> Result<ProcessResult, String> {
     let finish = |app: &AppHandle<R>, request_id: String, text: String| {
-        speak_line(app, text, &request_id);
-        clear_active_request(&request_id);
-        Ok(ProcessResult {
-            request_id,
-            subsystem: Subsystem::LocalCommand,
-            handled_locally: true,
-        })
+        say_and_finish(app, request_id, text)
     };
     // Safety screen identical to the manual open path.
     if let crate::live::safety::SafetyVerdict::Blocked(msg) =
@@ -12447,13 +11350,7 @@ async fn run_ghost_message<R: Runtime>(
     if let crate::live::safety::SafetyVerdict::Blocked(msg) =
         crate::live::safety::safety_check("whatsapp_search", Some(&contact))
     {
-        speak_line(&app, msg, &request_id);
-        clear_active_request(&request_id);
-        return Ok(ProcessResult {
-            request_id,
-            subsystem: Subsystem::LocalCommand,
-            handled_locally: true,
-        });
+        return say_and_finish(&app, request_id, msg);
     }
     let fut = Box::pin(async {
         if message.is_empty() {
@@ -12472,13 +11369,7 @@ async fn run_ghost_message<R: Runtime>(
     });
     let outcome = fut.await;
     println!("[ACTION] ghost whatsapp contact='{contact}' msg_len={} → \"{}\"", message.len(), outcome);
-    speak_line(&app, outcome, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
+    say_and_finish(&app, request_id, outcome)
 }
 
 // ─── Command Center (multi-step compound tasks) ────────────────────────
@@ -12496,22 +11387,7 @@ async fn run_command_center<R: Runtime>(
     cancel_flag: Arc<AtomicBool>,
     turn: &crate::center::TurnContext,
 ) -> Result<ProcessResult, String> {
-    let ack = pick_ack();
-    emit(
-        &app,
-        &OrchestratorEvent::Ack {
-            text: ack.to_string(),
-            request_id: request_id.clone(),
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: true,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::Loading(true));
+    start_long_turn(&app, &request_id);
 
     println!(
         "[SUB-PROC] CommandCenter executing compound plan ({} steps): '{}'",
@@ -12538,14 +11414,7 @@ async fn run_command_center<R: Runtime>(
         outcome.summary.awaiting_confirmation,
     );
 
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: false,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+    emit_loading(&app, &request_id, false);
 
     tracing::info!(
         "command_center: request {} done — {:?} — {} steps, {} ok, {} failed, awaiting={}",
@@ -12561,12 +11430,7 @@ async fn run_command_center<R: Runtime>(
         // A step emitted a Confirm event — the pending compound is stashed
         // and orchestrator_mcp_confirm will resume it. Emit Done (no Result —
         // the Confirm event already spoke the prompt).
-        emit(
-            &app,
-            &OrchestratorEvent::Done {
-                request_id: request_id.clone(),
-            },
-        );
+        emit_done(&app, &request_id);
         // Keep the active request installed — the confirm command reuses
         // this request_id for the resumed steps.
         return Ok(ProcessResult {
@@ -12577,21 +11441,8 @@ async fn run_command_center<R: Runtime>(
     }
 
     // Emit merged result
-    emit(
-        &app,
-        &OrchestratorEvent::Result {
-            text: outcome.text,
-            request_id: request_id.clone(),
-            analysis: None,
-            dialog_state: None,
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Done {
-            request_id: request_id.clone(),
-        },
-    );
+    emit_text(&app, &request_id, outcome.text);
+    emit_done(&app, &request_id);
     clear_active_request(&request_id);
 
     // Report execution to the brain monitor (admin-only)
@@ -12686,198 +11537,33 @@ pub async fn orchestrator_github_execute<R: Runtime>(
     let cmd: crate::github_cmd::GitHubCommand =
         serde_json::from_value(command.clone()).map_err(|e| format!("invalid command: {e}"))?;
 
-    let session_info = crate::network::get_session_info()
-        .ok_or("no session open")?;
-    let (worker_url, user_id, _device_id) = session_info;
-
-    let request_id = {
-        let id = new_request_id();
-        let (rid, _flag) = install_new_request(Subsystem::GitHub);
-        let _ = id;
-        rid
-    };
-
+    let (worker_url, user_id, _device_id) = crate::network::get_session_info().ok_or("no session open")?;
+    let (request_id, _flag) = install_new_request(Subsystem::GitHub);
     let confirmed = confirmed.unwrap_or(false);
+    emit(&app, &OrchestratorEvent::State { state: OrchestratorState::Thinking, request_id: request_id.clone() });
 
-    // Emit thinking state
-    emit(
-        &app,
-        &OrchestratorEvent::State {
-            state: OrchestratorState::Thinking,
-            request_id: request_id.clone(),
-        },
-    );
-
-    let result = crate::github_cmd::execute_command(
-        &worker_url,
-        &user_id,
-        &cmd,
-        confirmed,
-    )
-    .await;
-
-    let result_json = serde_json::to_value(&result).unwrap_or(serde_json::Value::Null);
-
-    // Emit the appropriate event based on the result type
-    match &result {
-        crate::github_cmd::GitHubResult::NeedsConfirmation { prompt, command } => {
-            let cmd_json = serde_json::to_value(command).unwrap_or(serde_json::Value::Null);
-            emit(
-                &app,
-                &OrchestratorEvent::Confirm {
-                    prompt: prompt.clone(),
-                    request_id: request_id.clone(),
-                    command: cmd_json.clone(),
-                },
-            );
-            let confirm_payload = serde_json::json!({
-                "requestId": request_id.clone(),
-                "prompt": prompt.clone(),
-                "command": cmd_json,
-            });
-            // Log (never swallow): same Confirm-without-UI hazard as above.
-            if let Err(e) = crate::commands::show_sidebar_with_confirmation(
-                app.clone(),
-                "GitHub Confirmation".to_string(),
-                prompt.clone(),
-                confirm_payload,
-            ).await {
-                tracing::warn!("confirm: GitHub sidebar failed to open: {e}");
-            }
+    let result = crate::github_cmd::execute_command(&worker_url, &user_id, &cmd, confirmed).await;
+    // A confirmed step of a larger request: carry on with the steps that waited for it.
+    let waiting = match &result {
+        crate::github_cmd::GitHubResult::Text { text } if confirmed => {
+            crate::command_center::take_pending_compound_for_github(&command).map(|pending| (pending, text.clone()))
         }
-        crate::github_cmd::GitHubResult::MergeConflict {
-            pr_number,
-            repo,
-            conflict_files,
-            message,
-        } => {
-            let files_json = serde_json::to_value(conflict_files).unwrap_or(serde_json::Value::Null);
-            emit(
-                &app,
-                &OrchestratorEvent::ConflictReport {
-                    request_id: request_id.clone(),
-                    pr_number: *pr_number,
-                    repo: repo.clone(),
-                    conflict_files: files_json,
-                    message: message.clone(),
-                },
-            );
-        }
-        crate::github_cmd::GitHubResult::Text { text } => {
-            if confirmed {
-                if let Some(pending) = crate::command_center::take_pending_compound_for_github(&command) {
-                    tracing::info!(
-                        "command_center: resuming compound for GitHub — {} remaining steps",
-                        pending.remaining_steps.len()
-                    );
-
-                    let resume_flag = Arc::new(AtomicBool::new(false));
-
-                    let outcome = crate::command_center::resume_compound(
-                        &app,
-                        pending,
-                        text.clone(),
-                        resume_flag,
-                    )
-                    .await;
-
-                    emit(
-                        &app,
-                        &OrchestratorEvent::Result {
-                            text: outcome.text,
-                            request_id: request_id.clone(),
-                            analysis: None,
-                            dialog_state: None,
-                        },
-                    );
-                    emit(
-                        &app,
-                        &OrchestratorEvent::GitHubResult {
-                            request_id: request_id.clone(),
-                            result: result_json.clone(),
-                        },
-                    );
-                    emit(
-                        &app,
-                        &OrchestratorEvent::Done {
-                            request_id: request_id.clone(),
-                        },
-                    );
-                    clear_active_request(&request_id);
-
-                    return Ok(result_json);
-                }
-            }
-            emit(
-                &app,
-                &OrchestratorEvent::Result {
-                    text: text.clone(),
-                    request_id: request_id.clone(),
-                    analysis: None,
-                    dialog_state: None,
-                },
-            );
-        }
-        crate::github_cmd::GitHubResult::PrList { repo, state, prs } => {
-            let count = prs.len();
-            let ack_text = if repo.starts_with("PR #") {
-                // feature 162 find pr
-                let pr_number = repo
-                    .strip_prefix("PR #")
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
-                crate::github_cmd::find_pr_summary(pr_number, &prs)
-            } else {
-                format!(
-                "Showing {} {} PR{} in {}.",
-                count,
-                state,
-                if count == 1 { "" } else { "s" },
-                repo
-            )
-        };
-            emit(
-                &app,
-                &OrchestratorEvent::Result {
-                    text: ack_text,
-                    request_id: request_id.clone(),
-                    analysis: None,
-                    dialog_state: None,
-                },
-            );
-        }
-        crate::github_cmd::GitHubResult::WhichProject { question, command, choices } => {
-            let command = serde_json::to_value(command).unwrap_or(serde_json::Value::Null);
-            let then = crate::memcore::offer::ProjectThen::Command { question: question.clone(), command };
-            ask_which_project(&app, &request_id, then, choices.clone());
-        }
-        crate::github_cmd::GitHubResult::Error { message, .. } => {
-            emit(
-                &app,
-                &OrchestratorEvent::Error {
-                    message: message.clone(),
-                    request_id: request_id.clone(),
-                },
-            );
-        }
+        _ => None,
+    };
+    match waiting {
+        Some((pending, text)) => resume_waiting_steps(&app, &request_id, pending, text).await,
+        None => show_github_result(&app, &request_id, "", &result).await,
     }
+    Ok(finish_github_turn(&app, &request_id, &result))
+}
 
-    emit(
-        &app,
-        &OrchestratorEvent::GitHubResult {
-            request_id: request_id.clone(),
-            result: result_json.clone(),
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Done {
-            request_id: request_id.clone(),
-        },
-    );
-    clear_active_request(&request_id);
-
-    Ok(result_json)
+/// Run the steps that waited for a confirmed one, and say the merged result.
+async fn resume_waiting_steps<R: Runtime>(app: &AppHandle<R>, request_id: &str, pending: crate::command_center::PendingCompound, text: String) {
+    tracing::info!("command_center: resuming compound for {request_id} — {} remaining steps", pending.remaining_steps.len());
+    // Fresh cancel flag for the resumed steps — the original was consumed by the compound's execute_plan.
+    let resume_flag = Arc::new(AtomicBool::new(false));
+    let outcome = crate::command_center::resume_compound(app, pending, text, resume_flag).await;
+    emit_text(app, request_id, outcome.text);
 }
 
 /// Clear the cached GitHub token (e.g., after disconnecting GitHub).
@@ -12911,21 +11597,8 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
         if pending["server"].as_str() == Some(crate::flows::live::CONFIRM_SERVER) {
             crate::flows::live::discard(pending["params"]["nonce"].as_str().unwrap_or(""));
         }
-        emit(
-            &app,
-            &OrchestratorEvent::Result {
-                text: "Cancelled, sir.".to_string(),
-                request_id: request_id.clone(),
-                analysis: None,
-                dialog_state: None,
-            },
-        );
-        emit(
-            &app,
-            &OrchestratorEvent::Done {
-                request_id: request_id.clone(),
-            },
-        );
+        emit_text(&app, &request_id, "Cancelled, sir.".to_string());
+        emit_done(&app, &request_id);
         return Ok(serde_json::json!({ "cancelled": true }));
     }
 
@@ -12952,14 +11625,7 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
         other => return Err(format!("unknown MCP server: {}", other)),
     };
 
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: true,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::Loading(true));
+    emit_loading(&app, &request_id, true);
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
@@ -12996,14 +11662,7 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
         }
     }
 
-    emit(
-        &app,
-        &OrchestratorEvent::Loading {
-            visible: false,
-            request_id: request_id.clone(),
-        },
-    );
-    crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+    emit_loading(&app, &request_id, false);
 
     if !result.ok {
         let err = result
@@ -13019,19 +11678,8 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
             open_mcp_connect_card(&app, server, retry_transcript).await;
             mcp_error_guidance(server, &err)
         };
-        emit(
-            &app,
-            &OrchestratorEvent::Error {
-                message: spoken.clone(),
-                request_id: request_id.clone(),
-            },
-        );
-        emit(
-            &app,
-            &OrchestratorEvent::Done {
-                request_id: request_id.clone(),
-            },
-        );
+        emit_error(&app, &request_id, spoken.clone());
+        emit_done(&app, &request_id);
         return Err(spoken);
     }
 
@@ -13040,39 +11688,8 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
     // If this confirmed step was part of a compound task, resume the
     // remaining steps and emit the merged result instead.
     if let Some(pending) = crate::command_center::take_pending_compound(&request_id) {
-        tracing::info!(
-            "command_center: resuming compound for {} — {} remaining steps",
-            request_id,
-            pending.remaining_steps.len()
-        );
-
-        // Fresh cancel flag for the resumed steps — the original was
-        // consumed by the compound's execute_plan.
-        let resume_flag = Arc::new(AtomicBool::new(false));
-
-        let outcome = crate::command_center::resume_compound(
-            &app,
-            pending,
-            text,
-            resume_flag,
-        )
-        .await;
-
-        emit(
-            &app,
-            &OrchestratorEvent::Result {
-                text: outcome.text,
-                request_id: request_id.clone(),
-                analysis: None,
-                dialog_state: None,
-            },
-        );
-        emit(
-            &app,
-            &OrchestratorEvent::Done {
-                request_id: request_id.clone(),
-            },
-        );
+        resume_waiting_steps(&app, &request_id, pending, text).await;
+        emit_done(&app, &request_id);
         clear_active_request(&request_id);
 
         return Ok(serde_json::json!({
@@ -13084,21 +11701,8 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
         }));
     }
 
-    emit(
-        &app,
-        &OrchestratorEvent::Result {
-            text,
-            request_id: request_id.clone(),
-            analysis: None,
-            dialog_state: None,
-        },
-    );
-    emit(
-        &app,
-        &OrchestratorEvent::Done {
-            request_id: request_id.clone(),
-        },
-    );
+    emit_text(&app, &request_id, text);
+    emit_done(&app, &request_id);
 
     Ok(serde_json::json!({
         "ok": true,

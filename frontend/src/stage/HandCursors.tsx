@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import type { OrbRect } from "./useOrbRect";
 import "./hand-cursors.css";
 import { FLY_MS, LOST_MS, newRings, nextHands, RING_MS, withoutHome, type Drawn, type HandsEvent, type Ring } from "./handCursorsModel";
-
-interface OrbRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 /**
  * The four coloured cursors of a plan (`hands_run.rs`). Only a picture: clicks go through, and nothing waits for it.

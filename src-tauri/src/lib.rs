@@ -74,6 +74,7 @@ pub(crate) mod tts_kokoro;
 mod hotkey;
 mod heartbeat;
 mod mcp_server;
+mod util;
 mod typing;
 mod typing_request;
 mod spoken_names;
@@ -816,41 +817,9 @@ pub fn run() {
                         .status();
 
                     if autostart_enabled {
-                        // Create/update the scheduled task with --background flag
-                        let ps_script = format!(
-                            r#"$exe = '{}';
-                            $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name;
-                            $action = New-ScheduledTaskAction -Execute $exe -Argument '--background';
-                            $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user;
-                            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -Priority 4 -ExecutionTimeLimit (New-TimeSpan -Seconds 0);
-                            $result = Register-ScheduledTask -TaskName 'NEXUS' -Action $action -Trigger $trigger -Settings $settings -User $user -Force;
-                            if ($result) {{ Write-Output 'NEXUS_TASK_OK' }} else {{ Write-Output 'NEXUS_TASK_FAIL' }}"#,
-                            exe_path
-                        );
-
-                        let result = std::process::Command::new("powershell")
-                            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-                            .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                            .output();
-
-                        match result {
-                            Ok(out) if out.status.success()
-                                && String::from_utf8_lossy(&out.stdout).contains("NEXUS_TASK_OK") =>
-                            {
-                                tracing::info!(
-                                    "autostart: scheduled task 'NEXUS' created (AtLogOn, --background)"
-                                );
-                            }
-                            Ok(out) => {
-                                tracing::warn!(
-                                    "autostart: Register-ScheduledTask failed: stdout={} stderr={}",
-                                    String::from_utf8_lossy(&out.stdout).trim(),
-                                    String::from_utf8_lossy(&out.stderr).trim()
-                                );
-                            }
-                            Err(e) => {
-                                tracing::warn!("autostart: failed to run PowerShell: {e}");
-                            }
+                        // A refusal is logged there; here only a PowerShell that did not start is new.
+                        if let Err(e) = commands::register_autostart_task(&exe_path) {
+                            tracing::warn!("autostart: {e}");
                         }
                     } else {
                         // Autostart disabled — remove the scheduled task if it exists
@@ -943,7 +912,7 @@ pub fn run() {
                             tracing::info!("system resumed from sleep (gap {gap:?})");
                             // The renderer was frozen: do not call its stale heartbeat a blackout.
                             stage::note_resume();
-                            agent_attention::note_sleep(agent_hooks::now_ms());
+                            agent_attention::note_sleep(crate::util::unix_ms());
                             // The camera stream does not survive sleep: Hand Mode ends instead of sitting armed and dead.
                             hand::stop_on_resume(&app_for_resume);
                             // Speech that was in flight when the machine went to sleep must not play hours later.

@@ -1,6 +1,9 @@
 // Compiles only the actual pure lifecycle/power-worker helpers, not NEXUS or Tauri.
 #[path = "../../src-tauri/src/agent_lifecycle.rs"]
 pub mod agent_lifecycle;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/util.rs"]
+pub mod util;
 #[path = "../../src-tauri/src/power_thread.rs"]
 pub mod power_thread;
 #[path = "../../src-tauri/src/pii_filter.rs"]
@@ -15,9 +18,6 @@ pub mod watch_runner { include!(concat!(env!("OUT_DIR"),"/watch_policy.rs")); }
 pub mod hook_parser { include!(concat!(env!("OUT_DIR"),"/hook_parser.rs")); }
 pub mod agent_hooks {
     pub use super::hook_parser::{Agent, ALL_AGENTS};
-    pub fn now_ms() -> u64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-    }
 }
 // agent_link.rs keeps its "last seen" record in NEXUS's data folder; the offline tests have none (and use temp_dir).
 pub mod app_dirs {

@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import "./background-task.css";
 import { elapsedLabel, parseTasks, visibleTasks, type BackgroundTask } from "./backgroundTaskModel";
 import { taskStackSlot, type Rect } from "./layoutSlots";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 /**
  * One small chip per task that is still running after its turn ended (a CodeRabbit review, an AI analysis).

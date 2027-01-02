@@ -313,6 +313,35 @@ pub(crate) fn reports_failed_prs_of(project: &str) -> bool {
     is_covered(window, chrono::Utc::now().timestamp_millis())
 }
 
+/// Ask GitHub, with the `etag` of the last answer when there is one. A bad token or a full quota ends the poll.
+async fn ask(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    etag: Option<String>,
+    state: &mut WatchState,
+) -> Result<reqwest::Response, PollError> {
+    let mut req = client
+        .get(url)
+        .header("User-Agent", "nexus-assistant")
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    if let Some(etag) = etag {
+        req = req.header("If-None-Match", etag);
+    }
+    let resp = req.send().await.map_err(send_error)?;
+    let left = resp.headers().get("x-ratelimit-remaining").and_then(|h| h.to_str().ok()).and_then(|s| s.parse().ok());
+    state.rate_limit_remaining = left.or(state.rate_limit_remaining);
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(PollError::Auth);
+    }
+    if is_rate_limited(resp.status(), state.rate_limit_remaining, resp.headers().contains_key("retry-after")) {
+        return Err(PollError::RateLimited);
+    }
+    Ok(resp)
+}
+
 async fn poll_once(
     client: &reqwest::Client,
     base: &str,
@@ -322,31 +351,8 @@ async fn poll_once(
 ) -> Result<Vec<Seen>, PollError> {
     let base = base.trim_end_matches('/');
     let repos_url = format!("{base}/user/repos?sort=pushed&per_page=10&affiliation=owner,collaborator,organization_member");
-    let req = client
-        .get(&repos_url)
-        .header("User-Agent", "nexus-assistant")
-        .header("Authorization", format!("Bearer {token}"))
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
-
-    let resp = req.send().await.map_err(send_error)?;
-
-    if let Some(rem) = resp
-        .headers()
-        .get("x-ratelimit-remaining")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| s.parse::<u32>().ok())
-    {
-        state.rate_limit_remaining = Some(rem);
-    }
-
+    let resp = ask(client, &repos_url, token, None, state).await?;
     let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(PollError::Auth);
-    }
-    if is_rate_limited(status, state.rate_limit_remaining, resp.headers().contains_key("retry-after")) {
-        return Err(PollError::RateLimited);
-    }
     if !status.is_success() {
         return Err(PollError::Other(format!("repos returned {status}")));
     }
@@ -358,38 +364,12 @@ async fn poll_once(
     let mut out = Vec::new();
     for (full_name, name) in repos {
         let runs_url = format!("{base}/repos/{full_name}/actions/runs?per_page=15&status=completed");
-        let mut req = client
-            .get(&runs_url)
-            .header("User-Agent", "nexus-assistant")
-            .header("Authorization", format!("Bearer {token}"))
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-
-        if let Some(etag) = state.etags.get(&full_name) {
-            req = req.header("If-None-Match", etag);
-        }
-
-        let resp = req.send().await.map_err(send_error)?;
-
-        if let Some(rem) = resp
-            .headers()
-            .get("x-ratelimit-remaining")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse::<u32>().ok())
-        {
-            state.rate_limit_remaining = Some(rem);
-        }
-
+        let etag = state.etags.get(&full_name).cloned();
+        let resp = ask(client, &runs_url, token, etag, state).await?;
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_MODIFIED {
             note_covered(&name, now_ms);
             continue;
-        }
-        if status == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(PollError::Auth);
-        }
-        if is_rate_limited(status, state.rate_limit_remaining, resp.headers().contains_key("retry-after")) {
-            return Err(PollError::RateLimited);
         }
         if matches!(
             status,
@@ -541,17 +521,6 @@ async fn report_failed_prs<R: Runtime>(
     }
 }
 
-fn speak_address<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
-    let friend = crate::persona::is_friend(&crate::commands::read_persona_mode(app));
-    let name = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .and_then(|d| crate::memory::read_user_profile(&d))
-        .and_then(|p| p.name);
-    crate::persona::address(name.as_deref(), friend)
-}
-
 fn note_auth_state<R: Runtime>(app: &AppHandle<R>, dir: &std::path::Path, needs_signin: bool) {
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let say = crate::memcore::with_store(dir, |s| {
@@ -571,7 +540,7 @@ fn note_auth_state<R: Runtime>(app: &AppHandle<R>, dir: &std::path::Path, needs_
     })
     .unwrap_or(false);
     if say {
-        let addr = speak_address(app);
+        let addr = crate::memcore::wa::speak_address(app);
         let text = crate::memcore::mailwording::tail(addr.as_deref(), "GitHub needs you to sign in again");
         crate::proactive_policy::submit(
             app,

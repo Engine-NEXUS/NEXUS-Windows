@@ -375,6 +375,30 @@ pub fn split_compound(transcript: &str) -> Vec<String> {
 
 // ─── Plan building ─────────────────────────────────────────────────────
 
+/// One step after the other. `None` when a part cannot be a step: file actions and the like keep their own read-back and
+/// confirmation outside a compound, and the frontend manages the Architect window.
+fn plan_of(transcript: &str, task_id: &str, parts: Vec<String>, parsed: Vec<crate::intent_parser::ParseResult>) -> Option<TaskPlan> {
+    let mut steps = Vec::with_capacity(parts.len());
+    for (i, (part, parsed)) in parts.into_iter().zip(parsed).enumerate() {
+        let spec = crate::center::action_spec(&parsed.intent);
+        if spec.compound == crate::center::CompoundPolicy::StandaloneOnly
+            || matches!(spec.route, Subsystem::Architect | Subsystem::None)
+        {
+            return None;
+        }
+        steps.push(PlanStep {
+            step_id: i,
+            transcript: part,
+            source: parsed.source,
+            intent: parsed.intent,
+            subsystem: spec.route,
+            depends_on: if i == 0 { vec![] } else { vec![i - 1] },
+            optional: false,
+        });
+    }
+    Some(TaskPlan { task_id: task_id.to_string(), transcript: transcript.to_string(), steps, results: Vec::new() })
+}
+
 /// Build a `TaskPlan` from a compound transcript.
 ///
 /// Returns `None` when:
@@ -390,37 +414,8 @@ pub fn build_plan(transcript: &str, task_id: &str) -> Option<TaskPlan> {
         return None;
     }
 
-    let mut steps = Vec::with_capacity(parts.len());
-    for (i, part) in parts.iter().enumerate() {
-        let parsed = parse_deterministic(part)?;
-        let spec = crate::center::action_spec(&parsed.intent);
-        let subsystem = spec.route.clone();
-        // Standalone actions (including file deletes) keep their own
-        // read-back and confirmation flow outside a compound.
-        if spec.compound == crate::center::CompoundPolicy::StandaloneOnly {
-            return None;
-        }
-        // Architect is window-managed by the frontend — can't compose.
-        if subsystem == Subsystem::Architect || subsystem == Subsystem::None {
-            return None;
-        }
-        steps.push(PlanStep {
-            step_id: i,
-            transcript: part.clone(),
-            source: parsed.source,
-            intent: parsed.intent,
-            subsystem,
-            depends_on: if i == 0 { vec![] } else { vec![i - 1] },
-            optional: false,
-        });
-    }
-
-    Some(TaskPlan {
-        task_id: task_id.to_string(),
-        transcript: transcript.to_string(),
-        steps,
-        results: Vec::new(),
-    })
+    let parsed: Option<Vec<_>> = parts.iter().map(|part| parse_deterministic(part)).collect();
+    plan_of(transcript, task_id, parts, parsed?)
 }
 
 /// A concrete refusal for a compound that the planner could not approve.
@@ -474,8 +469,8 @@ pub async fn build_plan_with_brain(transcript: &str, task_id: &str) -> Option<Ta
         if parts.len() < 2 {
             return None;
         }
-        let mut steps = Vec::with_capacity(parts.len());
-        for (i, part) in parts.iter().enumerate() {
+        let mut all = Vec::with_capacity(parts.len());
+        for part in &parts {
             let parsed = match parse_deterministic(part) {
                 Some(p) => p,
                 None => match crate::brain_client::brain_classify(part).await {
@@ -489,33 +484,13 @@ pub async fn build_plan_with_brain(transcript: &str, task_id: &str) -> Option<Ta
                     None => return None,
                 },
             };
-            let spec = crate::center::action_spec(&parsed.intent);
-            let subsystem = spec.route.clone();
-            if spec.compound == crate::center::CompoundPolicy::StandaloneOnly {
+            // A plan the brain helped with does not run another plan.
+            if crate::center::action_spec(&parsed.intent).route == Subsystem::CommandCenter {
                 return None;
             }
-            if subsystem == Subsystem::Architect
-                || subsystem == Subsystem::None
-                || subsystem == Subsystem::CommandCenter
-            {
-                return None;
-            }
-            steps.push(PlanStep {
-                step_id: i,
-                transcript: part.clone(),
-                source: parsed.source,
-                intent: parsed.intent,
-                subsystem,
-                depends_on: if i == 0 { vec![] } else { vec![i - 1] },
-                optional: false,
-            });
+            all.push(parsed);
         }
-        Some(TaskPlan {
-            task_id: task_id.to_string(),
-            transcript: transcript.to_string(),
-            steps,
-            results: Vec::new(),
-        })
+        plan_of(transcript, task_id, parts, all)
     }
 }
 
@@ -843,6 +818,19 @@ pub struct PlanOutcome {
     pub awaiting_confirmation: bool,
 }
 
+/// A step failed: say of every later one that it was skipped.
+fn skip_from(plan: &mut TaskPlan, first: usize) {
+    let skipped = plan.steps[first..].iter().map(|step| StepResult {
+        step_id: step.step_id,
+        subsystem: step.subsystem.clone(),
+        status: StepStatus::Skipped,
+        text: "skipped (previous step failed)".to_string(),
+        error: None,
+        latency_ms: 0,
+    });
+    plan.results.extend(skipped);
+}
+
 /// Execute a task plan sequentially, merging results.
 ///
 /// Steps run in order. A failed non-optional step aborts the task and
@@ -862,6 +850,24 @@ pub async fn execute_plan<R: Runtime>(
         plan.steps.len(),
         request_id
     );
+
+    // A step that needs a yes: the rest waits for orchestrator_mcp_confirm or orchestrator_github_execute.
+    let pause = |mut plan: TaskPlan, result, remaining_steps, github_command| {
+        plan.results.push(result);
+        set_pending_compound(PendingCompound {
+            remaining_steps,
+            prior_results: plan.results.clone(),
+            request_id: request_id.to_string(),
+            transcript: plan.transcript.clone(),
+            turn: turn.clone(),
+            github_command,
+            created: Instant::now(),
+        });
+        if let Ok(dir) = app.path().app_data_dir() {
+            clear_checkpoint(&dir, &plan.task_id);
+        }
+        PlanOutcome { text: merge_results(&plan.results), summary: plan.summary(), awaiting_confirmation: true }
+    };
 
     let mut i = 0;
     while i < plan.steps.len() {
@@ -902,16 +908,7 @@ pub async fn execute_plan<R: Runtime>(
                         let failed = matches!(res.status, StepStatus::Failed | StepStatus::Unsupported | StepStatus::Skipped);
                         plan.results.push(res);
                         if failed && !step.optional {
-                            for remaining in plan.steps.iter().skip(end) {
-                                plan.results.push(StepResult {
-                                    step_id: remaining.step_id,
-                                    subsystem: remaining.subsystem.clone(),
-                                    status: StepStatus::Skipped,
-                                    text: "skipped (previous step failed)".to_string(),
-                                    error: None,
-                                    latency_ms: 0,
-                                });
-                            }
+                            skip_from(&mut plan, end);
                             aborted = true;
                             break;
                         }
@@ -920,26 +917,8 @@ pub async fn execute_plan<R: Runtime>(
                         result,
                         github_command,
                     } => {
-                        plan.results.push(result);
-                        let mut remaining = batch[idx + 1..].to_vec();
-                        remaining.extend_from_slice(&plan.steps[end..]);
-                        set_pending_compound(PendingCompound {
-                            remaining_steps: remaining,
-                            prior_results: plan.results.clone(),
-                            request_id: request_id.to_string(),
-                            transcript: plan.transcript.clone(),
-                            turn: turn.clone(),
-                            github_command,
-                            created: Instant::now(),
-                        });
-                        if let Ok(dir) = app.path().app_data_dir() {
-                            clear_checkpoint(&dir, &plan.task_id);
-                        }
-                        return PlanOutcome {
-                            text: merge_results(&plan.results),
-                            summary: plan.summary(),
-                            awaiting_confirmation: true,
-                        };
+                        let remaining = [&batch[idx + 1..], &plan.steps[end..]].concat();
+                        return pause(plan, result, remaining, github_command);
                     }
                 }
             }
@@ -963,48 +942,17 @@ pub async fn execute_plan<R: Runtime>(
         .await;
 
         match outcome {
-                StepOutcome::Done(res) => {
-                    let failed = matches!(res.status, StepStatus::Failed | StepStatus::Unsupported | StepStatus::Skipped);
-                    plan.results.push(res);
-                    if failed && !step.optional {
-                        // Abort remaining steps — mark them skipped.
-                        for remaining in &plan.steps[i + 1..] {
-                        plan.results.push(StepResult {
-                            step_id: remaining.step_id,
-                            subsystem: remaining.subsystem.clone(),
-                            status: StepStatus::Skipped,
-                            text: "skipped (previous step failed)".to_string(),
-                            error: None,
-                            latency_ms: 0,
-                        });
-                    }
+            StepOutcome::Done(res) => {
+                let failed = matches!(res.status, StepStatus::Failed | StepStatus::Unsupported | StepStatus::Skipped);
+                plan.results.push(res);
+                if failed && !step.optional {
+                    skip_from(&mut plan, i + 1);
                     break;
                 }
             }
-            StepOutcome::AwaitingConfirmation {
-                result,
-                github_command,
-            } => {
-                plan.results.push(result);
-                // Stash remaining steps — resumed by orchestrator_mcp_confirm or orchestrator_github_execute.
+            StepOutcome::AwaitingConfirmation { result, github_command } => {
                 let remaining = plan.steps[i + 1..].to_vec();
-                set_pending_compound(PendingCompound {
-                    remaining_steps: remaining,
-                    prior_results: plan.results.clone(),
-                    request_id: request_id.to_string(),
-                    transcript: plan.transcript.clone(),
-                    turn: turn.clone(),
-                    github_command,
-                    created: Instant::now(),
-                });
-                if let Ok(dir) = app.path().app_data_dir() {
-                    clear_checkpoint(&dir, &plan.task_id);
-                }
-                return PlanOutcome {
-                    text: merge_results(&plan.results),
-                    summary: plan.summary(),
-                    awaiting_confirmation: true,
-                };
+                return pause(plan, result, remaining, github_command);
             }
         }
         i += 1;

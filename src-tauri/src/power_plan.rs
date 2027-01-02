@@ -141,7 +141,7 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 pub fn set(plan: WatchPlan) {
     if let Ok(mut g) = PLAN.lock() {
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        *g = Some(StoredPlan { plan, notify_only: false, generation, created_ms: crate::agent_hooks::now_ms(), followup_ok: false, allowed_once: false });
+        *g = Some(StoredPlan { plan, notify_only: false, generation, created_ms: crate::util::unix_ms(), followup_ok: false, allowed_once: false });
     }
 }
 
@@ -187,7 +187,7 @@ pub fn confirm_followup() -> bool {
 
 pub fn current() -> Option<StoredPlan> {
     PLAN.lock().ok().and_then(|mut g| {
-        drop_expired(&mut g, crate::agent_hooks::now_ms());
+        drop_expired(&mut g, crate::util::unix_ms());
         g.clone()
     })
 }
@@ -254,7 +254,7 @@ pub fn clear() {
 pub fn run(cmd: &PlanCommand, mode: WatchPowerMode) -> String {
     match PLAN.lock() {
         Ok(mut g) => {
-            drop_expired(&mut g, crate::agent_hooks::now_ms());
+            drop_expired(&mut g, crate::util::unix_ms());
             apply(cmd, &mut g, mode)
         }
         Err(_) => "I couldn't reach my notes on that, sir.".to_string(),
@@ -340,15 +340,7 @@ pub fn apply(cmd: &PlanCommand, slot: &mut Option<StoredPlan>, setting: WatchPow
 // ─── Parsing ─────────────────────────────────────────────────────────
 
 fn norm(text: &str) -> String {
-    let mut t = text
-        .to_lowercase()
-        .replace('\u{2019}', "'")
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut t = crate::util::plain_words(text);
     loop {
         let before = t.clone();
         for p in ["hey nexus ", "nexus ", "okay ", "ok ", "so ", "please ", "can you ", "could you ", "alright ", "well "] {

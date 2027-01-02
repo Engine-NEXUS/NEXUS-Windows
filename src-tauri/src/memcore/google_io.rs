@@ -147,10 +147,10 @@ pub async fn gmail_history(c: &GoogleClient, start: &str, page: Option<&str>) ->
     let mut url = format!(
         "{}/history?startHistoryId={}&historyTypes=messageAdded&labelId=INBOX&maxResults=100",
         gmail_base(),
-        mailtriage::pct_encode(start)
+        crate::util::url_encode(start)
     );
     if let Some(p) = page {
-        url.push_str(&format!("&pageToken={}", mailtriage::pct_encode(p)));
+        url.push_str(&format!("&pageToken={}", crate::util::url_encode(p)));
     }
     Ok(mailtriage::parse_history(&c.get_json(&url).await?))
 }
@@ -159,7 +159,7 @@ pub async fn gmail_meta(c: &GoogleClient, id: &str) -> Result<MailMeta, GoogleEr
     let url = format!(
         "{}/messages/{}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=Message-ID",
         gmail_base(),
-        mailtriage::pct_encode(id)
+        crate::util::url_encode(id)
     );
     let v: Value = c.get_json(&url).await?;
     mailtriage::parse_message_meta(&v).ok_or_else(|| GoogleError::SerializationError("bad message metadata".into()))
@@ -168,7 +168,7 @@ pub async fn gmail_meta(c: &GoogleClient, id: &str) -> Result<MailMeta, GoogleEr
 /// The readable body of ONE message (at most `explain::BODY_EXTRACT_CHARS`), for explaining a mail that was already
 /// triaged as important. Held in memory only: the caller must never store, log or speak it.
 pub async fn gmail_body(c: &GoogleClient, id: &str) -> Result<String, GoogleError> {
-    let url = format!("{}/messages/{}?format=full", gmail_base(), mailtriage::pct_encode(id));
+    let url = format!("{}/messages/{}?format=full", gmail_base(), crate::util::url_encode(id));
     let v: Value = c.get_json(&url).await?;
     Ok(super::explain::extract_body_text(&v, super::explain::BODY_EXTRACT_CHARS))
 }
@@ -176,7 +176,7 @@ pub async fn gmail_body(c: &GoogleClient, id: &str) -> Result<String, GoogleErro
 /// ONE message as Gmail returns it (`format=full`), for pulling a place or link out of a mail the user asked about.
 /// Held in memory only: the caller must never store, log or speak it.
 pub async fn gmail_full(c: &GoogleClient, id: &str) -> Result<Value, GoogleError> {
-    let url = format!("{}/messages/{}?format=full", gmail_base(), mailtriage::pct_encode(id));
+    let url = format!("{}/messages/{}?format=full", gmail_base(), crate::util::url_encode(id));
     c.get_json(&url).await
 }
 
@@ -185,7 +185,7 @@ pub async fn gmail_recent_ids(c: &GoogleClient) -> Result<Vec<String>, GoogleErr
     let url = format!(
         "{}/messages?q={}&maxResults=30",
         gmail_base(),
-        mailtriage::pct_encode("in:inbox newer_than:3d")
+        crate::util::url_encode("in:inbox newer_than:3d")
     );
     let v = c.get_json(&url).await?;
     Ok(v.get("messages")
@@ -200,8 +200,8 @@ pub async fn calendar_events(c: &GoogleClient, from_rfc3339: &str, to_rfc3339: &
     let url = format!(
         "{}?timeMin={}&timeMax={}&singleEvents=true&orderBy=startTime&maxResults=25",
         calendar_base(),
-        mailtriage::pct_encode(from_rfc3339),
-        mailtriage::pct_encode(to_rfc3339)
+        crate::util::url_encode(from_rfc3339),
+        crate::util::url_encode(to_rfc3339)
     );
     crate::google::calendar::CalendarService::parse_events_json(&c.get_json(&url).await?)
 }

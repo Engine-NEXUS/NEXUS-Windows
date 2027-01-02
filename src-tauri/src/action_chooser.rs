@@ -45,7 +45,7 @@ fn system_prompt() -> String {
 }
 
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).map(str::to_string).collect()
+    crate::util::words(text, &['\''])
 }
 
 /// Read the model's answer against the list and the sentence. Anything that is not exactly allowed is `Unclear`. Pure.

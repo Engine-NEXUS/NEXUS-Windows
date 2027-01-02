@@ -52,10 +52,6 @@ fn lock() -> std::sync::MutexGuard<'static, Hub> {
     hub().lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 static APP_DATA_DIR: OnceLock<std::sync::RwLock<Option<std::path::PathBuf>>> = OnceLock::new();
 
 fn set_app_data_dir(path: std::path::PathBuf) {
@@ -93,6 +89,34 @@ pub fn looks_security(subject: &str, from: &str) -> bool {
     .any(|k| s.contains(k))
 }
 
+/// A first, unread, public event seen just now: what every source starts from.
+fn plain_event(key: String, source_ref: &str, status: Status, target: Target, now: u64) -> NotifyEvent {
+    NotifyEvent {
+        schema_version: SCHEMA_VERSION,
+        event_id: event_id(&key, source_ref, status),
+        entity_key: key,
+        provider: Provider::Agent,
+        account_id: String::new(),
+        kind: String::new(),
+        status,
+        severity: Severity::Low,
+        occurred_at_ms: now,
+        observed_at_ms: now,
+        updated_at_ms: now,
+        title: String::new(),
+        preview: String::new(),
+        privacy: PrivacyClass::Public,
+        target,
+        source_ref: source_ref.to_string(),
+        original_source_ref: source_ref.to_string(),
+        occurrences: 1,
+        delivery: Delivery::default(),
+        read: ReadState::Unread,
+        expires_at_ms: now + EVENT_TTL_MS,
+        hints: Default::default(),
+    }
+}
+
 /// Pure: the ledger event for one important mail of `account`. Sender is the title and the subject the preview; the
 /// body and snippet are never stored. Security mail is reduced to "Security message". None when ids are unusable.
 pub fn gmail_event(account: &str, m: &crate::memcore::mailtriage::MailMeta, severity: Severity, now: u64) -> Option<NotifyEvent> {
@@ -118,34 +142,20 @@ pub fn gmail_event(account: &str, m: &crate::memcore::mailtriage::MailMeta, seve
         crate::notify_links::OpenHints { gmail_account: hints.gmail_account.filter(|a| crate::notify_links::validate_hints(Provider::Gmail, &crate::notify_links::OpenHints { gmail_account: Some(a.clone()), ..Default::default() }).is_ok()), ..Default::default() }
     };
     Some(NotifyEvent {
-        schema_version: SCHEMA_VERSION,
-        event_id: event_id(&key, &m.id, Status::Info),
-        entity_key: key,
         provider: Provider::Gmail,
         account_id: account.to_string(),
         kind: "mail".into(),
-        status: Status::Info,
         severity,
-        occurred_at_ms: now,
-        observed_at_ms: now,
-        updated_at_ms: now,
         title,
         preview,
-        privacy: PrivacyClass::Public,
-        target,
-        source_ref: m.id.clone(),
-        original_source_ref: m.id.clone(),
-        occurrences: 1,
-        delivery: Delivery::default(),
-        read: ReadState::Unread,
-        expires_at_ms: now + EVENT_TTL_MS,
         hints,
+        ..plain_event(key, &m.id, Status::Info, target, now)
     })
 }
 
 /// An important mail arrived for `account`: show it as a toast (sender + subject only), click opens that message.
 pub fn publish_gmail<R: Runtime>(app: &AppHandle<R>, account: &str, m: &crate::memcore::mailtriage::MailMeta, severity: Severity) -> Option<String> {
-    let ev = gmail_event(account, m, severity, now_ms())?;
+    let ev = gmail_event(account, m, severity, crate::util::unix_ms())?;
     publish_event(app, ev, None)
 }
 
@@ -178,31 +188,17 @@ pub fn github_event_with(full_name: &str, fact: &Fact, line: &Line, now: u64, ex
     };
     let source_ref = run_id.to_string();
     Some(NotifyEvent {
-        schema_version: SCHEMA_VERSION,
-        event_id: event_id(&key, &source_ref, status),
-        entity_key: key,
         provider: Provider::GitHub,
         account_id: GITHUB_ACCOUNT.into(),
         kind: kind.into(),
-        status,
         severity,
-        occurred_at_ms: now,
-        observed_at_ms: now,
-        updated_at_ms: now,
         title: crate::notify_brain::render_for("github", line, None).trim_end_matches(['.', ',', ' ']).to_string(),
         preview: match extras.branch.as_deref().map(|b| crate::notify_event::sanitize_text(b, 60)).filter(|b| !b.is_empty()) {
             Some(b) => format!("{full_name} · {b} · run {run_id}"),
             None => format!("{full_name} · run {run_id}"),
         },
-        privacy: PrivacyClass::Public,
-        target,
-        source_ref: source_ref.clone(),
-        original_source_ref: source_ref,
-        occurrences: 1,
-        delivery: Delivery::default(),
-        read: ReadState::Unread,
-        expires_at_ms: now + EVENT_TTL_MS,
         hints,
+        ..plain_event(key, &source_ref, status, target, now)
     })
 }
 
@@ -230,7 +226,7 @@ pub fn publish_github_extras<R: Runtime>(
     extras: GithubExtras,
     history_only: bool,
 ) {
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     let Some(ev) = github_event_with(full_name, fact, line, now, extras) else {
         return;
     };
@@ -297,28 +293,14 @@ pub fn deploy_event(
     let raw_title = crate::notify_brain::render_for(service, line, None);
     let title = raw_title.trim_end_matches(['.', ',', ' ']).to_string();
     Some(NotifyEvent {
-        schema_version: SCHEMA_VERSION,
-        event_id: event_id(&key, &source_ref, status),
-        entity_key: key,
         provider,
         account_id: DEPLOY_ACCOUNT.into(),
         kind: "deploy".into(),
-        status,
         severity,
-        occurred_at_ms: now,
-        observed_at_ms: now,
-        updated_at_ms: now,
         title: crate::notify_event::sanitize_text(&title, 120),
         preview: crate::notify_event::sanitize_text(&preview, 240),
-        privacy: PrivacyClass::Public,
-        target,
-        source_ref: source_ref.clone(),
-        original_source_ref: source_ref,
-        occurrences: 1,
-        delivery: Delivery::default(),
-        read: ReadState::Unread,
-        expires_at_ms: now + EVENT_TTL_MS,
         hints,
+        ..plain_event(key, &source_ref, status, target, now)
     })
 }
 
@@ -331,7 +313,7 @@ pub fn publish_deploy<R: Runtime>(
     line: &Line,
     extras: DeployExtras,
 ) {
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     let Some(ev) = deploy_event(service, display_project, fact, line, now, extras) else {
         return;
     };
@@ -427,28 +409,14 @@ pub fn calendar_event(
     };
 
     Some(NotifyEvent {
-        schema_version: SCHEMA_VERSION,
-        event_id: event_id(&key, &source_ref, status),
-        entity_key: key,
         provider: Provider::Calendar,
         account_id: account_id.to_string(),
         kind: "event".into(),
-        status,
         severity,
-        occurred_at_ms: now,
-        observed_at_ms: now,
-        updated_at_ms: now,
         title,
         preview,
-        privacy: PrivacyClass::Public,
-        target,
-        source_ref: source_ref.clone(),
-        original_source_ref: source_ref,
-        occurrences: 1,
-        delivery: Delivery::default(),
-        read: ReadState::Unread,
-        expires_at_ms: now + EVENT_TTL_MS,
         hints,
+        ..plain_event(key, &source_ref, status, target, now)
     })
 }
 
@@ -460,7 +428,7 @@ pub fn publish_calendar<R: Runtime>(
     text: &str,
     urgency: crate::google::types::AlertUrgency,
 ) -> Option<String> {
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     let data = CalendarAlertData::from(ev);
     let event = calendar_event(account, &data, text, urgency.into(), now)?;
     publish_event(app, event, None)
@@ -515,28 +483,14 @@ pub fn whatsapp_event(
     };
 
     Some(NotifyEvent {
-        schema_version: SCHEMA_VERSION,
-        event_id: event_id(&key, &source_ref, status),
-        entity_key: key,
         provider: Provider::WhatsApp,
         account_id: "whatsapp".into(),
         kind: "chat".into(),
-        status,
         severity,
-        occurred_at_ms: now,
-        observed_at_ms: now,
-        updated_at_ms: now,
         title,
         preview,
-        privacy: PrivacyClass::Public,
-        target,
-        source_ref: source_ref.clone(),
-        original_source_ref: source_ref,
-        occurrences: 1,
-        delivery: Delivery::default(),
-        read: ReadState::Unread,
-        expires_at_ms: now + EVENT_TTL_MS,
         hints,
+        ..plain_event(key, &source_ref, status, target, now)
     })
 }
 
@@ -548,7 +502,7 @@ pub fn publish_whatsapp<R: Runtime>(
     last_ts: Option<i64>,
     severity: Severity,
 ) -> Option<String> {
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     let ev = whatsapp_event(alert_name, jid, last_ts, severity, now)?;
     publish_event(app, ev, None)
 }
@@ -567,27 +521,11 @@ pub fn sanitize_project_name(cwd: Option<&str>) -> String {
         }
         None => "session",
     };
-    let mut out = String::new();
-    for c in raw.chars() {
-        if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
-            out.push(c);
-        } else {
-            out.push('-');
-        }
-    }
-    while out.contains("..") {
-        out = out.replace("..", "-");
-    }
-    let truncated: String = out.chars().take(60).collect();
-    let trimmed = truncated.trim_matches('.');
-    if trimmed.is_empty() {
-        "session".to_string()
-    } else {
-        trimmed.to_string()
-    }
+    safe_name(raw, "session")
 }
 
-fn sanitize_agent_name(name: &str) -> String {
+/// Letters, digits, ".", "_" and "-", at most 60; `empty` when nothing is left.
+fn safe_name(name: &str, empty: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
@@ -602,10 +540,14 @@ fn sanitize_agent_name(name: &str) -> String {
     let truncated: String = out.chars().take(60).collect();
     let trimmed = truncated.trim_matches('.');
     if trimmed.is_empty() {
-        "agent".to_string()
+        empty.to_string()
     } else {
         trimmed.to_string()
     }
+}
+
+fn sanitize_agent_name(name: &str) -> String {
+    safe_name(name, "agent")
 }
 
 /// Pure: the ledger event for a coding agent alert ("needs your input" or "finished").
@@ -652,28 +594,14 @@ pub fn agent_event(
     };
 
     Some(NotifyEvent {
-        schema_version: SCHEMA_VERSION,
-        event_id: event_id(&key, &source_ref, status),
-        entity_key: key,
         provider: Provider::Agent,
         account_id: "local".into(),
         kind: kind.into(),
-        status,
         severity,
-        occurred_at_ms: now,
-        observed_at_ms: now,
-        updated_at_ms: now,
         title,
         preview,
-        privacy: PrivacyClass::Public,
-        target,
-        source_ref: source_ref.clone(),
-        original_source_ref: source_ref,
-        occurrences: 1,
-        delivery: Delivery::default(),
-        read: ReadState::Unread,
-        expires_at_ms: now + EVENT_TTL_MS,
         hints,
+        ..plain_event(key, &source_ref, status, target, now)
     })
 }
 
@@ -686,7 +614,7 @@ pub fn publish_agent<R: Runtime>(
     needs_input: bool,
     at_ms: u64,
 ) {
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     if let Some(ev) = agent_event(agent_name, agent_label, cwd, needs_input, at_ms, now) {
         publish_event(app, ev, None);
     }
@@ -694,7 +622,7 @@ pub fn publish_agent<R: Runtime>(
 
 /// A lifecycle receipt, rather than a newly received timestamp, identifies this task's notification.
 pub fn publish_agent_task<R: Runtime>(app: &AppHandle<R>, agent: &str, label: &str, cwd: Option<&str>, receipt: &str, text: &str) -> Option<String> {
-    let mut ev=agent_event(agent,label,cwd,false,0,now_ms())?;
+    let mut ev=agent_event(agent,label,cwd,false,0,crate::util::unix_ms())?;
     ev.source_ref=receipt.to_string();
     ev.original_source_ref=receipt.to_string();
     ev.title=crate::notify_event::sanitize_text(text,120);
@@ -708,7 +636,7 @@ pub fn publish_event<R: Runtime>(app: &AppHandle<R>, ev: NotifyEvent, ttl_ms: Op
 }
 
 fn publish_event_as<R: Runtime>(app: &AppHandle<R>, mut ev: NotifyEvent, ttl_ms: Option<u64>, history_only: bool) -> Option<String> {
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     if let Some(ttl) = ttl_ms {
         ev.expires_at_ms = now + ttl;
     }
@@ -823,7 +751,7 @@ pub fn restore_ledger<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     set_app_data_dir(dir.clone());
-    let now = now_ms();
+    let now = crate::util::unix_ms();
     let events = crate::memcore::with_store(&dir, |s| s.load_notify_events(now)).unwrap_or_default();
     if !events.is_empty() {
         let count = events.len();
@@ -953,10 +881,10 @@ pub fn start_system<R: Runtime>(app: &AppHandle<R>) {
 pub fn activate_once<R: Runtime>(app: &AppHandle<R>, event_id: String) {
     static LAST: Mutex<Option<(String, u64)>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
-    if is_echo(last.as_ref(), &event_id, now_ms()) {
+    if is_echo(last.as_ref(), &event_id, crate::util::unix_ms()) {
         return;
     }
-    *last = Some((event_id.clone(), now_ms()));
+    *last = Some((event_id.clone(), crate::util::unix_ms()));
     tauri::async_runtime::spawn(activate(app.clone(), event_id));
 }
 
@@ -1212,7 +1140,7 @@ pub async fn open_event<R: Runtime>(app: AppHandle<R>, event_id: String) -> Resu
             Provider::GitHub => github_connected(),
             _ => false,
         };
-        let opened = opener.begin(&event_id, ledger, now_ms(), &connected, current_view.as_deref(), pinned);
+        let opened = opener.begin(&event_id, ledger, crate::util::unix_ms(), &connected, current_view.as_deref(), pinned);
         let ev = ledger.get(&event_id).cloned();
         (opened.token(), detail_json(&opened, opener.restore_view(), pr_hint), ev)
     };

@@ -405,18 +405,17 @@ export async function previewVoice(
   return playKokoro(voice.sampleText, voice.id, speed ?? 1.15, myGen, onEnd, { kind: "preview", sourceCenter: "settings" });
 }
 
-export async function speak(text: string, onEnd?: () => void, intent?: SpeechIntent): Promise<void> {
-  const ticket = intent ?? { kind: "result" as const, sourceCenter: "main" };
-  const deferred = claimSpeech(text, onEnd, ticket);
-  if (deferred) return deferred;
-
-  try {
+/**
+ * What speak() and speakCached() both do before the first sound. Gives the number of this speech, or null when it must not
+ * be heard: a newer one took over, or a meeting is on.
+ */
+async function takeTheFloor(ticket: SpeechIntent, onEnd?: () => void): Promise<number | null> {
   const meeting = await isMeetingActive();
-  if (activeIntent !== ticket) return;
+  if (activeIntent !== ticket) return null;
   if (meeting) {
     console.log("[TTS] Suppressed — meeting mode active");
     onEnd?.();
-    return;
+    return null;
   }
 
   // Every caller of speak()/speakCached() is expected to show the orb and
@@ -439,7 +438,17 @@ export async function speak(text: string, onEnd?: () => void, intent?: SpeechInt
   // from a previous turn will see the mismatch and skip playback.
   const myGen = ttsGeneration;
   await stop;
-  if (ttsGeneration !== myGen) return;
+  return ttsGeneration === myGen ? myGen : null;
+}
+
+export async function speak(text: string, onEnd?: () => void, intent?: SpeechIntent): Promise<void> {
+  const ticket = intent ?? { kind: "result" as const, sourceCenter: "main" };
+  const deferred = claimSpeech(text, onEnd, ticket);
+  if (deferred) return deferred;
+
+  try {
+  const myGen = await takeTheFloor(ticket, onEnd);
+  if (myGen === null || ttsGeneration !== myGen) return;
 
   // No voice is named: Rust reads the chosen one itself. Loading all settings here only to send it back held up every line.
 
@@ -464,26 +473,8 @@ export async function speakCached(phrase: string, onEnd?: () => void, intent?: S
   if (deferred) return deferred;
 
   try {
-  const meeting = await isMeetingActive();
-  if (activeIntent !== ticket) return;
-  if (meeting) {
-    console.log("[TTS] Suppressed — meeting mode active");
-    onEnd?.();
-    return;
-  }
-
-  // Same enforcement as speak() — see its comment. speakCached() is the
-  // other (and only other) function that ever invokes a Rust TTS command.
-  const assistant = useAssistant.getState();
-  assistant.setVisible(true);
-  assistant.setState("speaking");
-
-  // Stop any currently-playing TTS before starting new playback.
-  const stop = stopTts(false);
-
-  const myGen = ttsGeneration;
-  await stop;
-  if (ttsGeneration !== myGen) return;
+  const myGen = await takeTheFloor(ticket, onEnd);
+  if (myGen === null || ttsGeneration !== myGen) return;
   rustTtsPlaying = true;
   void emitTtsEvent("tts-started");
   try {

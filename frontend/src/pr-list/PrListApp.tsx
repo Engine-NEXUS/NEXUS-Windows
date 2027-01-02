@@ -6,33 +6,8 @@ import { GitHubActivityRadarGraph } from "./GitHubActivityRadarGraph";
 import { GitHubSignInGate } from "./GitHubSignInGate";
 import { GitHubReposView } from "./GitHubReposView";
 import { GitHubStarredView } from "./GitHubStarredView";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
-
-async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (!isTauri()) throw new Error("Not in Tauri");
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
-}
-
-/** Format ISO timestamp to a relative time string. */
-function timeAgo(iso: string): string {
-  if (!iso) return "";
-  const then = new Date(iso).getTime();
-  if (isNaN(then)) return "";
-  const secs = Math.floor((Date.now() - then) / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  const months = Math.floor(days / 30);
-  return `${months}mo ago`;
-}
+import { timeAgo } from "./repoCards";
+import { isTauri, openExternal, tauriInvoke } from "../tauri";
 
 export function PrListApp({ onDock: _onDock = () => {} }: { onDock?: (d: string) => void }) {
   const {
@@ -354,16 +329,6 @@ export function PrListApp({ onDock: _onDock = () => {} }: { onDock?: (d: string)
       return;
     }
     removePr(pr.number, pr.repo);
-  };
-
-  const handleOpenExternal = (url: string) => {
-    if (isTauri()) {
-      import("@tauri-apps/plugin-shell")
-        .then(({ open }) => open(url))
-        .catch(() => window.open(url, "_blank"));
-    } else {
-      window.open(url, "_blank");
-    }
   };
 
   // Merge live PRs from Rust into the feed if available; newest PR first (created_at desc)
@@ -737,7 +702,7 @@ export function PrListApp({ onDock: _onDock = () => {} }: { onDock?: (d: string)
                         key={org.id}
                         className="gh-org-card"
                         style={{ cursor: "pointer" }}
-                        onClick={() => handleOpenExternal(org.html_url || `https://github.com/${org.login || org.name}`)}
+                        onClick={() => openExternal(org.html_url || `https://github.com/${org.login || org.name}`)}
                         title="Open on GitHub"
                       >
                         <div className="gh-org-card-head">

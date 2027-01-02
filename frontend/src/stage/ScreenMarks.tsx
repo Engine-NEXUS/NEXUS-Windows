@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTauriEvent } from "../useTauriEvent";
 import "./tour.css";
 import "./screen-marks.css";
 import { Annotation } from "./annotations/Annotation";
@@ -13,21 +14,7 @@ export function ScreenMarks() {
   const [marks, setMarks] = useState<Mark[]>([]);
   const [entered, setEntered] = useState(false);
 
-  useEffect(() => {
-    let gone = false;
-    let unlisten: (() => void) | null = null;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) => listen<{ marks?: Mark[] }>("stage:marks", (e) => setMarks(e.payload?.marks ?? [])))
-      .then((fn) => {
-        if (gone) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-      unlisten?.();
-    };
-  }, []);
+  useTauriEvent<{ marks?: Mark[] }>("stage:marks", (payload) => setMarks(payload?.marks ?? []));
 
   // The drawing starts one picture after the mark is there. Rust's own timer clears; ours is for a lost message.
   useEffect(() => {

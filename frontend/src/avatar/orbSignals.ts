@@ -4,6 +4,7 @@
 
 import { parseTasks } from "../stage/backgroundTaskModel";
 import { useAssistant } from "../store/assistant";
+import { isTauri } from "../tauri";
 
 /** A hand window that stops reporting counts as stopped after this long (covers a crash with no `hand:stopped`). */
 export const HAND_STALE_MS = 5000;
@@ -44,10 +45,6 @@ export function trackAgentWatches(ids: ReadonlySet<string>, event: string, paylo
       break;
   }
   return next;
-}
-
-function isTauri(): boolean {
-  return typeof window !== "undefined" && typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== "undefined";
 }
 
 let started = false;

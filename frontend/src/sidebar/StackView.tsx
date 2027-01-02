@@ -32,10 +32,7 @@ import {
 } from "./kit";
 import "./stack.css";
 import "./stack-v2.css";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 function extractHost(urlStr?: string | null): string {
   if (!urlStr) return "";

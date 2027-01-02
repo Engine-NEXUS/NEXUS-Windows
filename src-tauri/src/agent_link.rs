@@ -139,7 +139,7 @@ pub fn mark_seen(map: &mut SeenMap, agent: Agent, now_ms: u64, via_hooks_file: b
 pub fn note_event(agent: Agent, body: &str) {
     let _g = SEEN_LOCK.lock();
     let mut map = load_seen();
-    mark_seen(&mut map, agent, crate::agent_hooks::now_ms(), body_is_from_hooks_file(body));
+    mark_seen(&mut map, agent, crate::util::unix_ms(), body_is_from_hooks_file(body));
     save_seen(&map);
 }
 
@@ -182,7 +182,7 @@ pub fn reminders(rows: &[Row], map: &mut SeenMap, now_ms: u64, today: &str) -> V
 pub fn due_reminders(rows: &[Row], today: &str) -> Vec<String> {
     let _g = SEEN_LOCK.lock();
     let mut map = load_seen();
-    let out = reminders(rows, &mut map, crate::agent_hooks::now_ms(), today);
+    let out = reminders(rows, &mut map, crate::util::unix_ms(), today);
     save_seen(&map);
     out
 }

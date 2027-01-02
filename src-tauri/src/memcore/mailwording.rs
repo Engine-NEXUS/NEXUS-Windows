@@ -3,7 +3,7 @@
 //! Rewrites GitHub (and later other) email notifications into a single
 //! short spoken sentence. Local deterministic logic first; optional free
 //! cloud model for unusual emails; template fallback is the original
-//! `alert_text` from `mailtriage`.
+//! `alert_text_with` from `mailtriage`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -533,7 +533,7 @@ fn clip_snippet(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use crate::google::types::AlertUrgency;
-    use super::super::mailtriage::{alert_text, MailMeta, Triage, Category};
+    use super::super::mailtriage::{alert_text_with, MailMeta, Triage, Category};
 
     fn mail(
         from_name: &str,
@@ -898,7 +898,7 @@ mod tests {
         let m = mail("Thanmayee Reddy Kotha", "thanmayee@github.com", "@thanmayeereddykotha invited you to thanmayeereddykotha/Official-Portfolio", "");
         let t = triage(Category::Github, AlertUrgency::Medium);
         let local = local_plain(&t, &m, Some("Sir"));
-        let template = alert_text(&t, &m, Some("Sir"));
+        let template = alert_text_with(&t, &m, Some("Sir"), &SelfNames::none());
         let (chosen, src) = choose(local, None, template);
         assert_eq!(src, Source::Local);
         assert_eq!(chosen, "Collaborator invite from Thanmayee Reddy Kotha, sir.");
@@ -910,7 +910,7 @@ mod tests {
         let t = triage(Category::Database, AlertUrgency::Low);
         let local = local_plain(&t, &m, Some("Sir"));
         assert_eq!(local, None, "keyword-free database mail stays with the fallbacks");
-        let template = alert_text(&t, &m, Some("Sir"));
+        let template = alert_text_with(&t, &m, Some("Sir"), &SelfNames::none());
         let (chosen, src) = choose(local, None, template.clone());
         assert_eq!(src, Source::Template);
         assert_eq!(chosen, template);

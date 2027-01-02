@@ -21,13 +21,8 @@ pub enum Reject {
     NoContent,
 }
 
-/// Lowercase word tokens (letters/digits; apostrophes split, so "I'm" -> "i", "m").
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(|w| w.to_string())
-        .collect()
+    crate::util::words(text, &[])
 }
 
 /// Words that carry no memorable content on their own.

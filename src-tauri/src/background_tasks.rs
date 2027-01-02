@@ -25,13 +25,6 @@ pub struct Task {
 
 static TASKS: Mutex<Vec<Task>> = Mutex::new(Vec::new());
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// Insert or replace by id. Pure.
 pub fn upsert(list: &mut Vec<Task>, task: Task) {
     match list.iter_mut().find(|t| t.id == task.id) {
@@ -54,7 +47,7 @@ pub fn prune(list: &mut Vec<Task>, now: u64) {
 
 fn snapshot() -> Vec<Task> {
     let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
-    prune(&mut g, now_ms());
+    prune(&mut g, crate::util::unix_ms());
     g.clone()
 }
 
@@ -66,7 +59,7 @@ fn publish<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &str, kind: &str, label: &str) {
     {
         let mut g = TASKS.lock().unwrap_or_else(|e| e.into_inner());
-        upsert(&mut g, Task { id: id.to_string(), kind: kind.to_string(), label: label.to_string(), started_ms: now_ms() });
+        upsert(&mut g, Task { id: id.to_string(), kind: kind.to_string(), label: label.to_string(), started_ms: crate::util::unix_ms() });
     }
     tracing::info!("background task started: {id}");
     publish(app);

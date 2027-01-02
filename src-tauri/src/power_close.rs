@@ -204,57 +204,65 @@ impl CloseEnv for RealEnv {
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) struct OpenWindow {
+    pub hwnd: isize,
+    pub pid: u32,
+    pub class: String,
+    pub title: String,
+}
+
+/// The windows the owner has open, minimised ones too: visible, with a title, no dialogs and no tool windows.
+#[cfg(target_os = "windows")]
+pub(crate) fn open_windows() -> Vec<OpenWindow> {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+    };
+
+    let mut items: Vec<OpenWindow> = vec![];
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let items = &mut *(lparam.0 as *mut Vec<OpenWindow>);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        // Dialogs and owned popups belong to another window (a "save?" prompt must not count as an app).
+        if GetWindow(hwnd, GW_OWNER).0 != 0 {
+            return BOOL(1);
+        }
+        if (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW.0 != 0 {
+            return BOOL(1);
+        }
+        let mut tbuf = [0u16; 512];
+        let n = GetWindowTextW(hwnd, &mut tbuf);
+        if n <= 0 {
+            return BOOL(1);
+        }
+        let mut cbuf = [0u16; 128];
+        let cn = GetClassNameW(hwnd, &mut cbuf);
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        items.push(OpenWindow {
+            hwnd: hwnd.0,
+            pid,
+            class: if cn > 0 { String::from_utf16_lossy(&cbuf[..cn as usize]) } else { String::new() },
+            title: String::from_utf16_lossy(&tbuf[..n as usize]),
+        });
+        BOOL(1)
+    }
+
+    // SAFETY: `items` outlives the synchronous EnumWindows call; the callback only pushes to it.
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut items as *mut Vec<OpenWindow> as isize));
+    }
+    items
+}
+
+#[cfg(target_os = "windows")]
 impl CloseEnv for RealEnv {
     fn list(&self) -> Vec<Win> {
-        use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
-            IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
-        };
-
-        struct Item {
-            hwnd: isize,
-            pid: u32,
-            class: String,
-            title: String,
-        }
-        let mut items: Vec<Item> = vec![];
-
-        unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-            let items = &mut *(lparam.0 as *mut Vec<Item>);
-            if !IsWindowVisible(hwnd).as_bool() {
-                return BOOL(1);
-            }
-            // Dialogs and owned popups belong to another window (a "save?" prompt must not count as an app).
-            if GetWindow(hwnd, GW_OWNER).0 != 0 {
-                return BOOL(1);
-            }
-            if (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW.0 != 0 {
-                return BOOL(1);
-            }
-            let mut tbuf = [0u16; 512];
-            let n = GetWindowTextW(hwnd, &mut tbuf);
-            if n <= 0 {
-                return BOOL(1);
-            }
-            let mut cbuf = [0u16; 128];
-            let cn = GetClassNameW(hwnd, &mut cbuf);
-            let mut pid: u32 = 0;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            items.push(Item {
-                hwnd: hwnd.0,
-                pid,
-                class: if cn > 0 { String::from_utf16_lossy(&cbuf[..cn as usize]) } else { String::new() },
-                title: String::from_utf16_lossy(&tbuf[..n as usize]),
-            });
-            BOOL(1)
-        }
-
-        // SAFETY: `items` outlives the synchronous EnumWindows call; the callback only pushes to it.
-        unsafe {
-            let _ = EnumWindows(Some(collect), LPARAM(&mut items as *mut Vec<Item> as isize));
-        }
-
+        let items = open_windows();
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
         let pids: Vec<sysinfo::Pid> = items.iter().map(|i| sysinfo::Pid::from_u32(i.pid)).collect();
         let mut sys = System::new();

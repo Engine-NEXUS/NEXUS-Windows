@@ -79,19 +79,6 @@ pub fn tokens(s: &str) -> Vec<String> {
     words
 }
 
-fn levenshtein(a: &[char], b: &[char]) -> usize {
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut cur = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            cur.push((prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1));
-        }
-        prev = cur;
-    }
-    prev[b.len()]
-}
-
 fn letter_similarity(a: &str, b: &str) -> f64 {
     let ca: Vec<char> = a.chars().filter(|c| !c.is_whitespace()).collect();
     let cb: Vec<char> = b.chars().filter(|c| !c.is_whitespace()).collect();
@@ -99,7 +86,7 @@ fn letter_similarity(a: &str, b: &str) -> f64 {
     if longest == 0 {
         return 0.0;
     }
-    1.0 - levenshtein(&ca, &cb) as f64 / longest as f64
+    1.0 - crate::util::edit_distance(&ca, &cb) as f64 / longest as f64
 }
 
 fn skeleton(s: &str) -> String {

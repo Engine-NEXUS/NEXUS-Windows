@@ -8244,7 +8244,8 @@ mod tests {
         let dup = &src[src.find("The live capture keeps its buffer. An explicit turn").expect("duplicate branch")..];
         assert!(dup[..900].contains("PREOPEN_CLAIMED.store(true"), "a start that lands in the hand-over instant is a claim");
         let tts = include_str!("tts.rs");
-        assert_eq!(tts.matches("maybe_preopen_follow_up(&app, &meeting").count(), 4, "all four speaking paths");
+        assert_eq!(tts.matches("maybe_preopen_follow_up(&app, &meeting").count(), 2, "all four speaking paths: two by themselves");
+        assert_eq!(tts.matches(" maybe_preopen_follow_up(&app, meeting,").count(), 1, "and two through speak_out");
     }
 
     /// The follow-up start must go through the shared lifecycle path, and only explicit turns may use it.

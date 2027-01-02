@@ -32,7 +32,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// How long after the last utterance the original volume is restored.
 const RESTORE_DELAY_MS: u64 = 1200;
@@ -44,13 +44,6 @@ const BASELINE_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 const BASELINE_FILE: &str = "volume_baseline.json";
 /// The system volume differs from the level NEXUS set by more than this: the user moved the slider (volume keys step 1/16).
 const USER_MOVED_EPS: f32 = 0.03;
-
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
 
 /// OS access, injectable for tests.
 pub trait VolumeBackend: Send + Sync {
@@ -158,7 +151,7 @@ impl Controller {
             media: Mutex::new(None),
             media_suppressed_until: AtomicU64::new(0),
             baseline_dir: Mutex::new(None),
-            last_beat: AtomicU64::new(now_millis()),
+            last_beat: AtomicU64::new(crate::util::unix_ms()),
             restore_delay,
             watchdog,
             watchdog_poll,
@@ -177,7 +170,7 @@ impl Controller {
     /// hold lets go of what it paused: kept paused and forgotten when `keep_paused` (pause / stop / toggle), played
     /// again first otherwise (play / next / previous). Returns true when NEXUS had paused something for speech.
     pub fn media_command(&self, keep_paused: bool, for_ms: u64) -> bool {
-        self.media_suppressed_until.store(now_millis() + for_ms, Ordering::Relaxed);
+        self.media_suppressed_until.store(crate::util::unix_ms() + for_ms, Ordering::Relaxed);
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         if !std::mem::take(&mut st.media_held) {
             return false;
@@ -212,7 +205,7 @@ impl Controller {
 
     fn persist_baseline(&self, value: f32, applied: f32) {
         if let Some(p) = self.baseline_path() {
-            let body = format!("{{\"value\":{value},\"applied\":{applied},\"ts\":{}}}", now_millis());
+            let body = format!("{{\"value\":{value},\"applied\":{applied},\"ts\":{}}}", crate::util::unix_ms());
             if let Err(e) = std::fs::write(&p, body) {
                 tracing::warn!("volume: could not persist baseline: {e}");
             }
@@ -238,7 +231,7 @@ impl Controller {
     }
 
     pub fn heartbeat(&self) {
-        self.last_beat.store(now_millis(), Ordering::Relaxed);
+        self.last_beat.store(crate::util::unix_ms(), Ordering::Relaxed);
     }
 
     /// The current volume, when the user has moved it away from the level we set.
@@ -287,7 +280,7 @@ impl Controller {
         // Media first: the video goes quiet before the volume goes up, so it never blares at the speech level.
         let pause_now = pause_media
             && !st.media_held
-            && now_millis() >= self.media_suppressed_until.load(Ordering::Relaxed);
+            && crate::util::unix_ms() >= self.media_suppressed_until.load(Ordering::Relaxed);
         if pause_now {
             if let Some(m) = self.media() {
                 m.pause_playing(Duration::from_millis(MEDIA_PAUSE_WAIT_MS));
@@ -423,7 +416,7 @@ impl Controller {
                 return;
             }
             if st.count > 0 {
-                let silent = now_millis().saturating_sub(self.last_beat.load(Ordering::Relaxed));
+                let silent = crate::util::unix_ms().saturating_sub(self.last_beat.load(Ordering::Relaxed));
                 if silent as u128 > self.watchdog.as_millis() {
                     tracing::warn!("[VOL] watchdog: no playback heartbeat for {silent} ms, force-restoring");
                     st.epoch = st.epoch.wrapping_add(1);
@@ -449,7 +442,7 @@ impl Controller {
         ) else {
             return;
         };
-        let age = now_millis().saturating_sub(ts);
+        let age = crate::util::unix_ms().saturating_sub(ts);
         if age > BASELINE_MAX_AGE_MS {
             tracing::info!("[VOL] ignoring stale baseline file ({} h old)", age / 3_600_000);
             return;
@@ -612,76 +605,14 @@ pub fn defer_restore_volume() {
 
 #[cfg(target_os = "windows")]
 pub fn get_system_volume() -> Result<f32, String> {
-    use windows::Win32::Media::Audio::{
-        eRender, eMultimedia, IMMDeviceEnumerator, MMDeviceEnumerator,
-    };
-    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
-    use windows::core::Interface;
-
-    unsafe {
-        // Ensure COM is initialized on this thread (safe to call repeatedly)
-        let _ = CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED);
-
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .map_err(|e| format!("volume: CoCreateInstance failed: {e}"))?;
-
-        let device = enumerator
-            .GetDefaultAudioEndpoint(eRender, eMultimedia)
-            .map_err(|e| format!("volume: GetDefaultAudioEndpoint failed: {e}"))?;
-
-        // windows 0.36 uses raw Activate (same pattern as meeting_detect.rs)
-        let iid = IAudioEndpointVolume::IID;
-        let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-        device
-            .Activate(&iid, CLSCTX_ALL, std::ptr::null(), &mut ptr as *mut _)
-            .map_err(|e| format!("volume: Activate IAudioEndpointVolume failed: {e}"))?;
-        let endpoint_volume: IAudioEndpointVolume = std::mem::transmute(ptr);
-
-        let level = endpoint_volume
-            .GetMasterVolumeLevelScalar()
-            .map_err(|e| format!("volume: GetMasterVolumeLevelScalar failed: {e}"))?;
-
-        Ok(level)
-    }
+    // SAFETY: `speakers` is a live interface for the whole call.
+    with_speakers(|speakers| unsafe { speakers.GetMasterVolumeLevelScalar() })
 }
 
 #[cfg(target_os = "windows")]
 pub fn set_system_volume(level: f32) -> Result<(), String> {
-    use windows::Win32::Media::Audio::{
-        eRender, eMultimedia, IMMDeviceEnumerator, MMDeviceEnumerator,
-    };
-    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
-    use windows::core::{GUID, Interface};
-
-    let level = level.clamp(0.0, 1.0);
-
-    unsafe {
-        let _ = CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED);
-
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .map_err(|e| format!("volume: CoCreateInstance failed: {e}"))?;
-
-        let device = enumerator
-            .GetDefaultAudioEndpoint(eRender, eMultimedia)
-            .map_err(|e| format!("volume: GetDefaultAudioEndpoint failed: {e}"))?;
-
-        let iid = IAudioEndpointVolume::IID;
-        let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-        device
-            .Activate(&iid, CLSCTX_ALL, std::ptr::null(), &mut ptr as *mut _)
-            .map_err(|e| format!("volume: Activate IAudioEndpointVolume failed: {e}"))?;
-        let endpoint_volume: IAudioEndpointVolume = std::mem::transmute(ptr);
-
-        endpoint_volume
-            .SetMasterVolumeLevelScalar(level, &GUID::zeroed())
-            .map_err(|e| format!("volume: SetMasterVolumeLevelScalar failed: {e}"))?;
-
-        Ok(())
-    }
+    // SAFETY: `speakers` is a live interface for the whole call.
+    with_speakers(|speakers| unsafe { speakers.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), &windows::core::GUID::zeroed()) })
 }
 
 /// Run `f` on the sound of the default speakers.
@@ -692,7 +623,7 @@ fn with_speakers<T>(f: impl FnOnce(&windows::Win32::Media::Audio::Endpoints::IAu
     use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 
-    // SAFETY: the same calls as `get_system_volume`; the interface is released when `speakers` goes out of scope.
+    // SAFETY: plain COM calls (starting COM again on a thread is allowed); the interface is released when `speakers` goes out of scope.
     unsafe {
         let _ = CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED);
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| format!("volume: no devices: {e}"))?;
@@ -1117,7 +1048,7 @@ mod tests {
 
     #[test]
     fn baseline_file_is_written_and_removed() {
-        let dir = std::env::temp_dir().join(format!("nexus_vol_{}", now_millis()));
+        let dir = std::env::temp_dir().join(format!("nexus_vol_{}", crate::util::unix_ms()));
         std::fs::create_dir_all(&dir).unwrap();
         let (_fake, c) = rig(0.35);
         c.set_baseline_dir(dir.clone());
@@ -1131,7 +1062,7 @@ mod tests {
 
     #[test]
     fn crash_recovery_restores_the_original() {
-        let dir = std::env::temp_dir().join(format!("nexus_vol_crash_{}", now_millis()));
+        let dir = std::env::temp_dir().join(format!("nexus_vol_crash_{}", crate::util::unix_ms()));
         std::fs::create_dir_all(&dir).unwrap();
         // Run 1 dies while speaking at 70%: the baseline file stays behind.
         {
@@ -1182,7 +1113,7 @@ mod tests {
 
     #[test]
     fn crash_recovery_leaves_a_volume_the_user_changed() {
-        let dir = std::env::temp_dir().join(format!("nexus_vol_moved_{}", now_millis()));
+        let dir = std::env::temp_dir().join(format!("nexus_vol_moved_{}", crate::util::unix_ms()));
         std::fs::create_dir_all(&dir).unwrap();
         {
             let (_fake, c) = rig(0.25);
@@ -1199,9 +1130,9 @@ mod tests {
 
     #[test]
     fn stale_baseline_file_is_ignored() {
-        let dir = std::env::temp_dir().join(format!("nexus_vol_old_{}", now_millis()));
+        let dir = std::env::temp_dir().join(format!("nexus_vol_old_{}", crate::util::unix_ms()));
         std::fs::create_dir_all(&dir).unwrap();
-        let old_ts = now_millis() - BASELINE_MAX_AGE_MS - 1000;
+        let old_ts = crate::util::unix_ms() - BASELINE_MAX_AGE_MS - 1000;
         std::fs::write(dir.join(BASELINE_FILE), format!("{{\"value\":0.1,\"ts\":{old_ts}}}")).unwrap();
         let (fake, c) = rig(0.60);
         c.set_baseline_dir(dir.clone());

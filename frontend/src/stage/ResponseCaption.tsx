@@ -1,15 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { useOrbRect, type OrbRect } from "./useOrbRect";
 import { initCaptionListener, onCaptionLineUpdate, CaptionLineEvent } from "../audio/captionScheduler";
 import { onSpeechStageLine, setSpeechCaptionReady, speechStageActive } from "../audio/speechStage";
 import { captionSlot } from "./layoutSlots";
 import { answerLeaves, CAPTION_LEAVE_MS } from "./stageLeave";
-
-interface OrbRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 /**
  * ResponseCaption — the spoken reply's text, appearing line-by-line / clause-by-clause
@@ -55,25 +49,7 @@ export function ResponseCaption() {
     };
   }, []);
 
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    void (async () => {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlisten = await listen<OrbRect>("stage:orb_rect", (event) => {
-        if (event.payload) setRect(event.payload);
-      });
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const pending = await invoke<OrbRect | null>("get_pending_orb_rect");
-        if (pending) setRect(pending);
-      } catch {
-        /* non-Tauri (tests) — no-op */
-      }
-    })();
-    return () => {
-      unlisten?.();
-    };
-  }, []);
+  useOrbRect(setRect);
 
   // Position/opacity applied via direct DOM mutation, not React's `style`
   // prop — the stage window's CSP makes inline styles a silent no-op.

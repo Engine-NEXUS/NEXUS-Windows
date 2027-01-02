@@ -1,12 +1,9 @@
+import { isTauri } from "../tauri";
 /**
  * Local Speech-to-Text interface.
  * Uses the Moonshine Python sidecar (port 39217) via Rust proxy,
  * with Groq Whisper cloud as primary (see stt_groq.rs).
  */
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
 
 const STT_TIMEOUT_MS = 30000;
 

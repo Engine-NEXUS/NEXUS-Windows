@@ -78,61 +78,6 @@ fn is_brain_responsive() -> bool {
     .is_ok()
 }
 
-/// Find a working Python interpreter (same logic as lazy_nlu.rs).
-fn find_python() -> Option<String> {
-    if option_env!("NEXUS_MANAGED_PYTHON").is_some() || cfg!(feature = "contributor") {
-        return crate::lazy_stt::find_python();
-    }
-    // 1. Try PATH-based commands
-    for cmd in &["python", "python3", "py"] {
-        if let Ok(output) = crate::no_window::command(cmd).arg("--version").output() {
-            if output.status.success() {
-                return Some(cmd.to_string());
-            }
-        }
-    }
-
-    // 2. Check Windows registry
-    #[cfg(windows)]
-    {
-        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-        use winreg::RegKey;
-        let hives = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE];
-        for &hive in &hives {
-            for ver in &["3.13", "3.12", "3.11", "3.10"] {
-                let key_path = format!("SOFTWARE\\Python\\PythonCore\\{}\\InstallPath", ver);
-                if let Ok(key) = RegKey::predef(hive).open_subkey(&key_path) {
-                    if let Ok(install_dir) = key.get_value::<String, _>("") {
-                        let exe = std::path::Path::new(&install_dir).join("python.exe");
-                        if exe.exists() {
-                            return Some(exe.to_string_lossy().to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. Check common per-user install
-    #[cfg(windows)]
-    {
-        if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
-            for ver in &["Python313", "Python312", "Python311", "Python310"] {
-                let exe = std::path::Path::new(&local_appdata)
-                    .join("Programs")
-                    .join("Python")
-                    .join(ver)
-                    .join("python.exe");
-                if exe.exists() {
-                    return Some(exe.to_string_lossy().to_string());
-                }
-            }
-        }
-    }
-
-    None
-}
-
 /// Ensure the brain server is running. Spawns it if not.
 ///
 /// ADMIN-ONLY: returns immediately if is_admin() is false.
@@ -170,7 +115,7 @@ pub fn ensure_brain_running() {
         }
     };
 
-    let python_cmd = match find_python() {
+    let python_cmd = match crate::lazy_stt::find_python() {
         Some(p) => p,
         None => {
             tracing::error!(

@@ -322,20 +322,7 @@ impl MapsService {
         } else {
             "routes.duration,routes.distanceMeters,routes.description"
         };
-        let resp = client
-            .post("https://routes.googleapis.com/directions/v2:computeRoutes")
-            .header("X-Goog-Api-Key", api_key)
-            .header("X-Goog-FieldMask", mask)
-            .json(&Self::routes_request_body_with(&clean_origin, &clean_dest, mode, opts))
-            .send()
-            .await
-            .map_err(|e| GoogleError::NetworkError(e.to_string()))?;
-        let status = resp.status();
-        if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
-            return Err(Self::map_response_error(status.as_u16(), &body));
-        }
-        let json: Value = resp.json().await.map_err(|e| GoogleError::SerializationError(e.to_string()))?;
+        let json = Self::ask(client, api_key, "https://routes.googleapis.com/directions/v2:computeRoutes", mask, &Self::routes_request_body_with(&clean_origin, &clean_dest, mode, opts)).await?;
         Self::parse_routes_json(&json)
     }
 
@@ -400,24 +387,20 @@ impl MapsService {
         api_key: &str,
         text_query: &str,
     ) -> Result<Option<PlaceDetail>, GoogleError> {
-        let resp = client
-            .post("https://places.googleapis.com/v1/places:searchText")
-            .header("X-Goog-Api-Key", api_key)
-            .header(
-                "X-Goog-FieldMask",
-                "places.displayName,places.formattedAddress,places.rating,places.currentOpeningHours.openNow,places.regularOpeningHours.weekdayDescriptions,places.editorialSummary",
-            )
-            .json(&serde_json::json!({ "textQuery": text_query, "maxResultCount": 1, "languageCode": "en" }))
-            .send()
-            .await
-            .map_err(|e| GoogleError::NetworkError(e.to_string()))?;
+        let json = Self::ask(client, api_key, "https://places.googleapis.com/v1/places:searchText", "places.displayName,places.formattedAddress,places.rating,places.currentOpeningHours.openNow,places.regularOpeningHours.weekdayDescriptions,places.editorialSummary", &serde_json::json!({ "textQuery": text_query, "maxResultCount": 1, "languageCode": "en" })).await?;
+        Ok(Self::parse_place_detail_json(&json))
+    }
+
+    /// One question to a Google Maps service. The key goes in a header only, never in the address.
+    async fn ask(client: &reqwest::Client, api_key: &str, url: &str, fields: &str, body: &Value) -> Result<Value, GoogleError> {
+        let request = client.post(url).header("X-Goog-Api-Key", api_key).header("X-Goog-FieldMask", fields).json(body);
+        let resp = request.send().await.map_err(|e| GoogleError::NetworkError(e.to_string()))?;
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
             return Err(Self::map_response_error(status.as_u16(), &body));
         }
-        let json: Value = resp.json().await.map_err(|e| GoogleError::SerializationError(e.to_string()))?;
-        Ok(Self::parse_place_detail_json(&json))
+        resp.json().await.map_err(|e| GoogleError::SerializationError(e.to_string()))
     }
 
     /// Call Places API (New) text search. Key in a header only.
@@ -426,23 +409,7 @@ impl MapsService {
         api_key: &str,
         text_query: &str,
     ) -> Result<Vec<PlaceItem>, GoogleError> {
-        let resp = client
-            .post("https://places.googleapis.com/v1/places:searchText")
-            .header("X-Goog-Api-Key", api_key)
-            .header(
-                "X-Goog-FieldMask",
-                "places.displayName,places.formattedAddress,places.rating,places.currentOpeningHours.openNow",
-            )
-            .json(&Self::places_request_body(text_query))
-            .send()
-            .await
-            .map_err(|e| GoogleError::NetworkError(e.to_string()))?;
-        let status = resp.status();
-        if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
-            return Err(Self::map_response_error(status.as_u16(), &body));
-        }
-        let json: Value = resp.json().await.map_err(|e| GoogleError::SerializationError(e.to_string()))?;
+        let json = Self::ask(client, api_key, "https://places.googleapis.com/v1/places:searchText", "places.displayName,places.formattedAddress,places.rating,places.currentOpeningHours.openNow", &Self::places_request_body(text_query)).await?;
         Ok(Self::parse_places_new_json(&json))
     }
 

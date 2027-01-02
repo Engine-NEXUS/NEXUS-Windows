@@ -145,12 +145,12 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
             let done = scan_and_hook(&app);
             let summary = if done.is_empty() { None } else { crate::agent_link::first_run_summary(&status_rows()) };
             if let Some(text) = summary.or_else(|| notice(&done)) {
-                crate::proactive_policy::submit(&app, format!("agent_autohook_{}", agent_hooks::now_ms()), text, crate::google::types::AlertUrgency::Medium);
+                crate::proactive_policy::submit(&app, format!("agent_autohook_{}", crate::util::unix_ms()), text, crate::google::types::AlertUrgency::Medium);
             }
             // connected but silent for hours: say the one step that is missing, once a day (plan agent-hooks/01 P1)
             let due = crate::agent_link::due_reminders(&status_rows(), &chrono::Local::now().format("%Y-%m-%d").to_string());
             if !due.is_empty() {
-                crate::proactive_policy::submit(&app, format!("agent_remind_{}", agent_hooks::now_ms()), due.join(" "), crate::google::types::AlertUrgency::Low);
+                crate::proactive_policy::submit(&app, format!("agent_remind_{}", crate::util::unix_ms()), due.join(" "), crate::google::types::AlertUrgency::Low);
             }
             std::thread::sleep(std::time::Duration::from_secs(RESCAN_SECS));
         }

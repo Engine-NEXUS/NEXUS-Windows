@@ -68,7 +68,7 @@ pub fn words_of(name: &str) -> Vec<String> {
 
 /// British and American spelling made the same: Windows says "Colours" in India and Britain, speech to text writes
 /// "colors". Only for comparing, so the result need not be a word ("rise" becomes "rize" on both sides). Pure.
-fn one_spelling(word: &str) -> String {
+pub(crate) fn one_spelling(word: &str) -> String {
     const PAIRS: &[(&str, &str)] = &[
         ("colour", "color"), ("favour", "favor"), ("behaviour", "behavior"), ("neighbour", "neighbor"), ("flavour", "flavor"), ("honour", "honor"), ("labour", "labor"),
         ("centre", "center"), ("theatre", "theater"), ("grey", "gray"), ("catalogue", "catalog"), ("dialogue", "dialog"), ("licence", "license"), ("programme", "program"),

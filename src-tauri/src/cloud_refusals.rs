@@ -157,10 +157,6 @@ static BOOK: Mutex<Option<Book>> = Mutex::new(None);
 #[cfg(test)]
 pub(crate) static TEST_GUARD: Mutex<()> = Mutex::new(());
 
-fn unix_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
-}
-
 fn file(name: &str) -> Option<std::path::PathBuf> {
     if cfg!(test) {
         return None;
@@ -169,7 +165,7 @@ fn file(name: &str) -> Option<std::path::PathBuf> {
 }
 
 fn load() -> Book {
-    let now = unix_ms();
+    let now = crate::util::unix_ms();
     let mut book = file(FILE).and_then(|f| std::fs::read_to_string(f).ok()).map(|t| Book::load(&t, now)).unwrap_or_default();
     if let Some(old) = file(OLD_FILE).filter(|f| f.exists()) {
         if let Some(until) = std::fs::read_to_string(&old).ok().and_then(|t| t.trim().parse::<u64>().ok()).filter(|t| *t > now) {
@@ -196,7 +192,7 @@ fn with<R>(f: impl FnOnce(&mut Book) -> (R, bool)) -> R {
 /// An error reply from `service`/`model`: remember it when it is a refusal.
 pub(crate) fn note_reply(service: &str, model: &str, status: u16, retry_after: Option<&str>, body: &str) {
     if let Some(why) = classify(status, retry_after, body) {
-        let now = unix_ms();
+        let now = crate::util::unix_ms();
         let until = with(|b| {
             b.note(service, model, why, now);
             (b.until(service, model), true)
@@ -222,17 +218,17 @@ pub(crate) fn clear(service: &str) {
 }
 
 pub(crate) fn refused(service: &str, model: &str) -> bool {
-    with(|b| (b.refused(service, model, unix_ms()), false))
+    with(|b| (b.refused(service, model, crate::util::unix_ms()), false))
 }
 
 /// The key of `service` was rejected and nothing has shown since that it works.
 pub(crate) fn key_refused(service: &str) -> bool {
-    with(|b| (b.key_refused(service, unix_ms()), false))
+    with(|b| (b.key_refused(service, crate::util::unix_ms()), false))
 }
 
 /// Unix ms until which `service`/`model` refuses; `None` when it does not.
 pub(crate) fn refused_until(service: &str, model: &str) -> Option<u64> {
-    let now = unix_ms();
+    let now = crate::util::unix_ms();
     Some(with(|b| (b.until(service, model), false))).filter(|t| *t > now)
 }
 
@@ -243,7 +239,7 @@ pub(crate) fn note_key_works(service: &str) {
 
 /// [`Book::worth_asking`] on the live marks.
 pub(crate) fn worth_asking<T: Copy>(lanes: &[T], id: impl Fn(T) -> (&'static str, &'static str)) -> Vec<T> {
-    with(|b| (b.worth_asking(lanes, id, unix_ms()), false))
+    with(|b| (b.worth_asking(lanes, id, crate::util::unix_ms()), false))
 }
 
 /// The value of the `retry-after` header.
@@ -259,7 +255,7 @@ const LEFT_FRESH_MS: u64 = 60 * MINUTE;
 /// (requests left, limit) as `service`/`model` last said; `None` when that is unknown or older than an hour.
 pub(crate) fn requests_left(service: &str, model: &str) -> Option<(u32, u32)> {
     let (left, limit, at) = *LEFT.lock().as_ref()?.get(&lane(service, model))?;
-    (unix_ms().saturating_sub(at) < LEFT_FRESH_MS).then_some((left, limit))
+    (crate::util::unix_ms().saturating_sub(at) < LEFT_FRESH_MS).then_some((left, limit))
 }
 
 /// One line per reply with what is left of the request allowance, when the service says (Groq does). A day of these shows
@@ -270,7 +266,7 @@ pub(crate) fn log_remaining(service: &str, model: &str, headers: &reqwest::heade
         let limit = get("x-ratelimit-limit-requests");
         tracing::info!("[QUOTA] {service} {model}: {left} of {} requests left", limit.unwrap_or("?"));
         if let (Ok(left), Some(Ok(limit))) = (left.trim().parse(), limit.map(|l| l.trim().parse())) {
-            LEFT.lock().get_or_insert_with(HashMap::new).insert(lane(service, model), (left, limit, unix_ms()));
+            LEFT.lock().get_or_insert_with(HashMap::new).insert(lane(service, model), (left, limit, crate::util::unix_ms()));
         }
     }
 }

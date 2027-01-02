@@ -81,6 +81,24 @@ mod windows_impl {
         FOUND_HWND.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
+    /// Attach our input queue to that of the window in front, so Windows takes the request as coming from the active app.
+    pub(crate) fn take_foreground(hwnd: HWND) {
+        // SAFETY: plain window calls; a stale handle only makes them fail.
+        unsafe {
+            let mut fg_pid = 0u32;
+            let fg_thread = GetWindowThreadProcessId(GetForegroundWindow(), &mut fg_pid as *mut u32);
+            let this_thread = GetCurrentThreadId();
+            let attached = fg_thread != 0
+                && fg_thread != this_thread
+                && AttachThreadInput(this_thread, fg_thread, true).as_bool();
+            let _ = SetForegroundWindow(hwnd);
+            let _ = BringWindowToTop(hwnd);
+            if attached {
+                let _ = AttachThreadInput(this_thread, fg_thread, false);
+            }
+        }
+    }
+
     /// Bring a window to the foreground using the AttachThreadInput trick and a masked Alt tap.
     /// Returns true if the window is now in the foreground.
     pub fn focus_window(hwnd: HWND) -> bool {
@@ -100,23 +118,7 @@ mod windows_impl {
             let key = |vk, up| crate::shortcuts::keys::KeyEvent { vk, extended: false, up };
             let _ = crate::shortcuts::exec::send_events(&[key(0x12, false), key(0xE8, false), key(0xE8, true), key(0x12, true)]);
 
-            // AttachThreadInput trick: attach our input queue to the
-            // foreground thread's so SetForegroundWindow succeeds.
-            let fg = GetForegroundWindow();
-            let mut fg_pid = 0u32;
-            let fg_thread = GetWindowThreadProcessId(fg, &mut fg_pid as *mut u32);
-            let this_thread = GetCurrentThreadId();
-
-            let attached = fg_thread != 0
-                && fg_thread != this_thread
-                && AttachThreadInput(this_thread, fg_thread, true).as_bool();
-
-            let _ = SetForegroundWindow(hwnd);
-            let _ = BringWindowToTop(hwnd);
-
-            if attached {
-                let _ = AttachThreadInput(this_thread, fg_thread, false);
-            }
+            take_foreground(hwnd);
 
             // Verify success
             GetForegroundWindow() == hwnd
@@ -235,49 +237,8 @@ mod windows_impl {
     /// non-elevated sender into an elevated window are silently eaten by
     /// UIPI — detect first, reroute with speech instead.
     pub fn our_process_elevated() -> bool {
-        use windows::Win32::Foundation::HANDLE;
-        use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
-        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-        unsafe {
-            let mut token: HANDLE = HANDLE(0);
-            if !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).as_bool() {
-                return false;
-            }
-            let mut elev: TOKEN_ELEVATION = std::mem::zeroed();
-            let mut ret_len = 0u32;
-            let ok = GetTokenInformation(
-                token,
-                TokenElevation,
-                &mut elev as *mut _ as *mut std::ffi::c_void,
-                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-                &mut ret_len,
-            )
-            .as_bool();
-            ok && elev.TokenIsElevated != 0
-        }
-    }
-
-    fn process_token_elevated(proc: windows::Win32::Foundation::HANDLE) -> bool {
-        use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
-        use windows::Win32::System::Threading::OpenProcessToken;
-        unsafe {
-            let mut token: windows::Win32::Foundation::HANDLE =
-                windows::Win32::Foundation::HANDLE(0);
-            if !OpenProcessToken(proc, TOKEN_QUERY, &mut token).as_bool() {
-                return false;
-            }
-            let mut elev: TOKEN_ELEVATION = std::mem::zeroed();
-            let mut ret_len = 0u32;
-            GetTokenInformation(
-                token,
-                TokenElevation,
-                &mut elev as *mut _ as *mut std::ffi::c_void,
-                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-                &mut ret_len,
-            )
-            .as_bool()
-                && elev.TokenIsElevated != 0
-        }
+        // SAFETY: a handle to this process itself, always valid and never closed.
+        crate::focus_throttle::process_token_elevated(unsafe { windows::Win32::System::Threading::GetCurrentProcess() })
     }
 
     /// True if the process owning `hwnd` runs elevated (admin).
@@ -293,7 +254,7 @@ mod windows_impl {
             let Ok(proc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
                 return false;
             };
-            let elevated = process_token_elevated(proc);
+            let elevated = crate::focus_throttle::process_token_elevated(proc);
             let _ = CloseHandle(proc);
             elevated
         }

@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./placeIcons";
 import { categoryIcon, formatKm, formatMinutes, formatRupees, isPlaceCard, safeImageSrc, siteHost, type PlaceCardData } from "./placeCardModel";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 const FARE_ICON: Record<string, IconName> = { auto: "auto", bike: "bike", cab: "car" };
 

@@ -581,28 +581,16 @@ pub fn next_speech(slots: &[Slot], weekday0: u8, minute_now: u16) -> Option<Stri
     Some(format!("Next on your timetable: {}.", parts.join("; then ")))
 }
 
-fn md_escape(s: &str) -> String {
-    s.chars()
-        .flat_map(|c| {
-            if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|') {
-                vec!['\\', c]
-            } else {
-                vec![c]
-            }
-        })
-        .collect()
-}
-
 /// Card for the slots read from an image (confirm step) or the saved timetable.
 pub fn card_markdown(title: &str, slots: &[Slot], footer: &str) -> String {
-    let mut md = format!("## {}\n\n", md_escape(title));
+    let mut md = format!("## {}\n\n", crate::util::md_escape(title));
     if slots.is_empty() {
         md.push_str("Nothing here yet.\n\n");
     }
     for s in slots {
-        md.push_str(&format!("- **{}** — {}", md_escape(&describe(s)), fmt_days(&s.days)));
+        md.push_str(&format!("- **{}** — {}", crate::util::md_escape(&describe(s)), fmt_days(&s.days)));
         if let Some(sec) = &s.section {
-            md.push_str(&format!(" · {}", md_escape(sec)));
+            md.push_str(&format!(" · {}", crate::util::md_escape(sec)));
         }
         md.push('\n');
     }

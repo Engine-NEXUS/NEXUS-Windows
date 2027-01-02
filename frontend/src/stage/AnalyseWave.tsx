@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { OrbRect } from "./useOrbRect";
 import "./analyse-wave.css";
 import { syncedFrame } from "./analyseWaveModel";
 
@@ -12,13 +13,6 @@ import { syncedFrame } from "./analyseWaveModel";
  * starting or ending counts as done too. Esc / "stop" (`orb:cancel`) clears it at once. Click-through, never
  * takes input. Drawn on a canvas: the stage CSP drops inline `style` props, and canvas is not affected.
  */
-
-interface OrbRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 /** One ring: a white core with a dark rim on both sides, so it reads on a light AND a dark screen. */
 function drawRing(ctx: CanvasRenderingContext2D, ox: number, oy: number, r: number, thick: number, alpha: number): void {

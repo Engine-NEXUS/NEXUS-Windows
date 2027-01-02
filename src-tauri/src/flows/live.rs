@@ -731,7 +731,7 @@ async fn run_cap<R: Runtime>(app: &AppHandle<R>, cap: &str, inputs: &BTreeMap<St
             let url = if dest.starts_with("https://") {
                 dest
             } else {
-                format!("https://www.google.com/maps/dir/?api=1&destination={}", crate::memcore::mailtriage::pct_encode(&dest))
+                format!("https://www.google.com/maps/dir/?api=1&destination={}", crate::util::url_encode(&dest))
             };
             crate::commands::open_maps_url(app, &url)?;
             Ok((BTreeMap::new(), Some("Opening directions, sir.".into())))

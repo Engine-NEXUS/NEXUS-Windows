@@ -56,13 +56,6 @@ pub fn organization_from_sender(sender: &str) -> super::types::AlertOrganization
     }
 }
 
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
 /// Build the spec payload. `deadline` is (previous, new) for deadline
 /// motion, None for replies/attachments. `is_extended` defaults true —
 /// direction needs date parsing (follow-up); urgency mirrors the existing
@@ -89,7 +82,7 @@ pub fn build_alert_payload(
         None => None,
     };
     super::types::SentinelAlertPayload {
-        alert_id: format!("sentinel_{kind}_{}", now_secs()),
+        alert_id: format!("sentinel_{kind}_{}", crate::util::unix_secs()),
         source: "Gmail".to_string(),
         account_email: watch.account_email.clone(),
         organization: org,

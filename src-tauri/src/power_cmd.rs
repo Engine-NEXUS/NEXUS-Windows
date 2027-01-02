@@ -355,15 +355,7 @@ pub fn parse_weak(text: &str) -> Option<PowerKind> {
 /// no leading "nexus / hey nexus / okay / so / well / alright", no trailing "nexus / sir / now".
 /// (The strict `clean` also cuts "for today" and "tonight", which would erase the meaning here.)
 fn casual_norm(text: &str) -> String {
-    let mut t = text
-        .to_lowercase()
-        .replace('\u{2019}', "'")
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut t = crate::util::plain_words(text);
     loop {
         let before = t.clone();
         for p in ["hey nexus ", "nexus ", "okay ", "ok ", "so ", "well ", "alright ", "right ", "yeah ", "um ", "uh "] {

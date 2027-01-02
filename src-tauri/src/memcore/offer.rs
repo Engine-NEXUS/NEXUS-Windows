@@ -261,11 +261,7 @@ pub enum Reply {
 }
 
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty())
-        .map(String::from)
-        .collect()
+    crate::util::words(text, &['\''])
 }
 
 /// Every word an answer to a pending question may contain. One word outside this set (a content word

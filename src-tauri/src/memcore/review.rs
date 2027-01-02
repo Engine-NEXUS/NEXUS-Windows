@@ -76,12 +76,8 @@ pub struct Proposal {
 
 // ---- Safety checks (pure) ----
 
-fn words(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
+fn words(text: &str) -> Vec<String> {
+    crate::util::words(text, &[])
 }
 
 const FILLER: &[&str] = &[

@@ -410,14 +410,6 @@ fn app_display(exe: &str) -> String {
     }
 }
 
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
-}
-
 fn noun(action: Action) -> &'static str {
     match action {
         Action::GotoTab => "tab-switching",
@@ -486,9 +478,9 @@ pub fn spoken(action: Action, arg: Option<u32>, out: &Outcome) -> Result<String,
     match reason(action, out) {
         None => Ok(match (action, arg) {
             (Action::GotoTab, Some(n)) => format!("Switched to tab {n}, sir."),
-            _ => format!("{} sir.", capitalize(action.label())),
+            _ => format!("{} sir.", crate::util::capitalize(action.label())),
         }),
-        Some(r) => Err(format!("{}, sir.", capitalize(&r))),
+        Some(r) => Err(format!("{}, sir.", crate::util::capitalize(&r))),
     }
 }
 

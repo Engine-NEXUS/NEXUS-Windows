@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useOrbRect, type OrbRect } from "./useOrbRect";
 import { onCaptionLineUpdate } from "../audio/captionScheduler";
 import { onSpeechStageLine } from "../audio/speechStage";
 import { useAssistant } from "../store/assistant";
@@ -13,13 +14,6 @@ import {
 import { useReducedMotion } from "../avatar/dotted/theme";
 import { useTypedText } from "./useTypedText";
 
-interface OrbRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
 /**
  * SpeechPill — rounded pill with a small mic glyph followed by the user's spoken words.
  *
@@ -31,6 +25,27 @@ interface OrbRect {
  * - Shares the caption slot family (layoutSlots.ts), yielding to the response caption.
  */
 const PARTIAL_STALE_MS = 6000;
+
+export function MicIcon() {
+  return (
+    <svg
+      className="speech-pill-mic"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" y1="19" x2="12" y2="22" />
+    </svg>
+  );
+}
 
 export function SpeechPill() {
   const [rect, setRect] = useState<OrbRect | null>(null);
@@ -175,25 +190,7 @@ export function SpeechPill() {
   }, []);
 
   // Stage orb rect tracking
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    void (async () => {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlisten = await listen<OrbRect>("stage:orb_rect", (event) => {
-        if (event.payload) setRect(event.payload);
-      });
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const pending = await invoke<OrbRect | null>("get_pending_orb_rect");
-        if (pending) setRect(pending);
-      } catch {
-        /* non-Tauri (tests) — no-op */
-      }
-    })();
-    return () => {
-      unlisten?.();
-    };
-  }, []);
+  useOrbRect(setRect);
 
   // Direct DOM mutation for positioning (CSP-safe, inline style prop is dropped)
   const applyPosition = (el: HTMLDivElement | null) => {
@@ -236,22 +233,7 @@ export function SpeechPill() {
 
   const drawPill = () => (
     <div className="speech-pill" role="status" aria-live="polite">
-      <svg
-        className="speech-pill-mic"
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-        <line x1="12" y1="19" x2="12" y2="22" />
-      </svg>
+      <MicIcon />
       {showDots ? (
         <span className="speech-pill-dots" aria-label="Listening">
           <i />

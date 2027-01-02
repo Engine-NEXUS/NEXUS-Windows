@@ -86,7 +86,7 @@ pub fn search(query: &str) -> Result<(), String> {
 pub fn search_url(query: &str) -> String {
     format!(
         "https://www.google.com/search?q={}",
-        crate::memcore::mailtriage::pct_encode(query.trim())
+        crate::util::url_encode(query.trim())
     )
 }
 

@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { positionToPct } from "../calibration/geometry";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { dragPreview } from "../calibration/dragPreview";
+import { isTauri } from "../tauri";
 
 async function tauriInvoke(cmd: string, args?: Record<string, unknown>): Promise<any> {
   if (!isTauri()) return;
@@ -147,66 +144,7 @@ export function LoadingIndicator() {
   }, [calibrating]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (!calibrating) return;
-    e.preventDefault();
-    const hostRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const offsetX = e.clientX - hostRect.left;
-    const offsetY = e.clientY - hostRect.top;
-
-    void (async () => {
-      const [{ invoke }, { currentMonitor }] = await Promise.all([
-        import("@tauri-apps/api/core"),
-        import("@tauri-apps/api/window"),
-      ]);
-      const mon = await currentMonitor();
-      if (!mon) return;
-      const dpr = mon.scaleFactor;
-      let pending: { h: number; v: number } | null = null;
-      let reportTimer: ReturnType<typeof setTimeout> | null = null;
-
-      const compute = (clientX: number, clientY: number) => {
-        const physWin = Math.round(calibSize * dpr);
-        const topLeftCssX = clientX - offsetX;
-        const topLeftCssY = clientY - offsetY;
-        return positionToPct(
-          Math.round(topLeftCssX * dpr),
-          Math.round(topLeftCssY * dpr),
-          physWin,
-          physWin,
-          mon.size.width,
-          mon.size.height,
-          20 * dpr
-        );
-      };
-
-      const flush = () => {
-        if (!pending) return;
-        const { h, v } = pending;
-        pending = null;
-        void invoke("calibration_report_position", { hPct: h, vPct: v }).catch(() => {});
-      };
-
-      const handleMove = (ev: PointerEvent) => {
-        pending = compute(ev.clientX, ev.clientY);
-        if (reportTimer) return;
-        reportTimer = setTimeout(() => {
-          reportTimer = null;
-          flush();
-        }, 16);
-      };
-      const handleUp = (ev: PointerEvent) => {
-        window.removeEventListener("pointermove", handleMove);
-        window.removeEventListener("pointerup", handleUp);
-        if (reportTimer) {
-          clearTimeout(reportTimer);
-          reportTimer = null;
-        }
-        pending = compute(ev.clientX, ev.clientY);
-        flush();
-      };
-      window.addEventListener("pointermove", handleMove);
-      window.addEventListener("pointerup", handleUp);
-    })();
+    if (calibrating) dragPreview(e, e.currentTarget as HTMLElement, () => calibSize);
   };
 
   const handleWheel = (e: React.WheelEvent) => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAssistant, AssistantState } from "../store/assistant";
-import { positionToPct, wheelResize, type CalibrationTarget } from "../calibration/geometry";
+import { dragPreview } from "../calibration/dragPreview";
+import { wheelResize, type CalibrationTarget } from "../calibration/geometry";
 import { DottedOrb } from "./dotted/DottedOrb";
 import { inkFromSetting } from "./dotted/paintInk";
 import { useReducedMotion } from "./dotted/theme";
@@ -366,81 +367,11 @@ export function Avatar({ entered: enteredProp = false, dispersing = false, shown
   }, []);
 
   // ─── Animation calibration (drag + wheel) ────────────────────────────
-  // Single-stage migration (plan §1.5): the orb is a div inside the
-  // always-fullscreen `stage` window now, not its own OS window, so
-  // `startDragging()` would drag the whole stage instead of just the
-  // preview. Reimplemented as in-page pointer tracking: since `stage`
-  // covers the entire primary monitor at a fixed (0,0) origin, a
-  // PointerEvent's clientX/clientY IS the screen position (× dpr for
-  // physical px) — no native window-move listener needed at all, the
-  // math is simpler than the old cross-window version. `calibration/
-  // geometry.ts`'s `positionToPct` (same pure function as before) still
-  // owns the pct conversion; Rust still clamps + applies + persists.
+  // The orb is a div inside the full-screen `stage` window, so the preview is dragged in the page, not as a window.
   const handleCalibrationPointerDown = (e: React.PointerEvent) => {
     if (!calibrationTarget || calibrationTarget === "loading") return;
-    e.preventDefault();
-    const hostEl = (e.currentTarget as HTMLElement).closest("#orb-frame") as HTMLElement | null;
-    const hostRect = (hostEl ?? (e.currentTarget as HTMLElement)).getBoundingClientRect();
-    const offsetX = e.clientX - hostRect.left;
-    const offsetY = e.clientY - hostRect.top;
-
-    void (async () => {
-      const [{ invoke }, { currentMonitor }] = await Promise.all([
-        import("@tauri-apps/api/core"),
-        import("@tauri-apps/api/window"),
-      ]);
-      const mon = await currentMonitor();
-      if (!mon) return;
-      const dpr = mon.scaleFactor;
-      let pending: { h: number; v: number } | null = null;
-      let reportTimer: ReturnType<typeof setTimeout> | null = null;
-
-      const compute = (clientX: number, clientY: number) => {
-        const size = useAssistant.getState().calibrationSize ?? 200;
-        const physWin = Math.round(size * dpr);
-        const topLeftCssX = clientX - offsetX;
-        const topLeftCssY = clientY - offsetY;
-        return positionToPct(
-          Math.round(topLeftCssX * dpr),
-          Math.round(topLeftCssY * dpr),
-          physWin,
-          physWin,
-          mon.size.width,
-          mon.size.height,
-          20 * dpr
-        );
-      };
-
-      const flush = () => {
-        if (!pending) return;
-        const { h, v } = pending;
-        pending = null;
-        void invoke("calibration_report_position", { hPct: h, vPct: v }).catch(() => {});
-      };
-
-      const handleMove = (ev: PointerEvent) => {
-        pending = compute(ev.clientX, ev.clientY);
-        // Light throttle (~60fps) — dragging reports continuously, only
-        // the latest matters each frame.
-        if (reportTimer) return;
-        reportTimer = setTimeout(() => {
-          reportTimer = null;
-          flush();
-        }, 16);
-      };
-      const handleUp = (ev: PointerEvent) => {
-        window.removeEventListener("pointermove", handleMove);
-        window.removeEventListener("pointerup", handleUp);
-        if (reportTimer) {
-          clearTimeout(reportTimer);
-          reportTimer = null;
-        }
-        pending = compute(ev.clientX, ev.clientY);
-        flush();
-      };
-      window.addEventListener("pointermove", handleMove);
-      window.addEventListener("pointerup", handleUp);
-    })();
+    const orb = e.currentTarget as HTMLElement;
+    dragPreview(e, orb.closest<HTMLElement>("#orb-frame") ?? orb, () => useAssistant.getState().calibrationSize ?? 200);
   };
 
   const handleCalibrationWheel = (e: React.WheelEvent) => {

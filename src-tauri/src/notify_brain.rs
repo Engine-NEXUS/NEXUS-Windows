@@ -304,14 +304,6 @@ impl Book {
     }
 }
 
-fn capitalize_service(service: &str) -> String {
-    let mut chars = service.chars();
-    match chars.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
 pub fn render_for(service: &str, line: &Line, address: Option<&str>) -> String {
     let sentence = match line {
         Line::Failed { project, kind, .. } => match kind {
@@ -319,7 +311,7 @@ pub fn render_for(service: &str, line: &Line, address: Option<&str>) -> String {
             Kind::Build => format!("Build failed in {project}"),
             Kind::Deploy if service == "supabase" => format!("Supabase project down in {project}"),
             Kind::Deploy => {
-                let svc = capitalize_service(service);
+                let svc = crate::util::capitalize(service);
                 format!("{svc} deploy failed in {project}")
             }
         },
@@ -346,7 +338,7 @@ pub fn render_for(service: &str, line: &Line, address: Option<&str>) -> String {
                 }
             }
             Kind::Deploy => {
-                let svc = capitalize_service(service);
+                let svc = crate::util::capitalize(service);
                 if *count > 2 {
                     format!("{svc} deploy still failing in {project}, {count} deploys")
                 } else {

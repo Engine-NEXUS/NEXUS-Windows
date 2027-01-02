@@ -96,7 +96,7 @@ pub enum Identity {
 
 fn owner_close(a: &str, b: &str) -> bool {
     let (a, b) = (clean_token(a), clean_token(b));
-    !a.is_empty() && (a == b || (a.len() >= 4 && crate::intent_parser::levenshtein(&a, &b) <= 2))
+    !a.is_empty() && (a == b || (a.len() >= 4 && crate::util::levenshtein(&a, &b) <= 2))
 }
 
 /// Pure: check a name taken from the screen against the user's repositories.

@@ -333,15 +333,6 @@ pub fn map_image_url(lat: f64, lon: f64) -> String {
     )
 }
 
-pub(crate) fn enc(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// The one extra spoken sentence about the trip. Pure.
 pub fn spoken_extra(c: &PlaceCard) -> String {
     match (c.distance_km, c.car_min) {
@@ -596,7 +587,7 @@ async fn photo_for(c: &reqwest::Client, key: &str, f: &Found, query: &str) -> Op
     }
     let title = query.split(',').next().unwrap_or(query).trim().replace(' ', "_");
     if !title.is_empty() {
-        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{}", enc(&title));
+        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{}", crate::util::url_encode(&title));
         if let Ok(r) = c.get(url).send().await {
             if r.status().is_success() {
                 if let Some((wide, original)) = r.text().await.ok().as_deref().and_then(|b| parse_wiki_image(b, f.lat, f.lon)) {
@@ -755,7 +746,7 @@ pub fn place_card_open(kind: String) -> Result<(), String> {
             "https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]={:.6}&dropoff[longitude]={:.6}&dropoff[nickname]={}",
             card.lat,
             card.lon,
-            enc(&card.name)
+            crate::util::url_encode(&card.name)
         ),
         // The place's own website, only when it is a plain http(s) address.
         "site" => match card.website.as_deref().and_then(|w| tauri::Url::parse(w).ok()) {

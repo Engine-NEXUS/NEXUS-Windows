@@ -432,10 +432,6 @@ pub fn alert_text_with(t: &Triage, m: &MailMeta, address: Option<&str>, names: &
     super::mailwording::explained_text(t, m, address, names).0
 }
 
-pub fn alert_text(t: &Triage, m: &MailMeta, address: Option<&str>) -> String {
-    alert_text_with(t, m, address, &SelfNames::none())
-}
-
 /// Several at once: one summary line instead of a barrage.
 pub fn batch_text_with(items: &[(Triage, MailMeta)], address: Option<&str>, names: &SelfNames) -> String {
     let who = address.map(|a| format!("{a}, ")).unwrap_or_default();
@@ -534,18 +530,13 @@ pub fn to_stored_with(t: &Triage, m: &MailMeta, account: &str, names: &SelfNames
     s
 }
 
-pub fn pct_encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn alert_text(t: &Triage, m: &MailMeta, address: Option<&str>) -> String {
+        alert_text_with(t, m, address, &SelfNames::none())
+    }
 
     fn mail(from: &str, subject: &str, snippet: &str, labels: &[&str]) -> MailMeta {
         let (from_name, from_email) = parse_from(from);
@@ -759,8 +750,8 @@ mod tests {
 
     #[test]
     fn percent_encoding() {
-        assert_eq!(pct_encode("2026-10-08T10:00:00+05:30"), "2026-10-08T10%3A00%3A00%2B05%3A30");
-        assert_eq!(pct_encode("a b&c"), "a%20b%26c");
+        assert_eq!(crate::util::url_encode("2026-10-08T10:00:00+05:30"), "2026-10-08T10%3A00%3A00%2B05%3A30");
+        assert_eq!(crate::util::url_encode("a b&c"), "a%20b%26c");
     }
 
     #[test]

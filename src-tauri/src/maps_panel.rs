@@ -23,23 +23,13 @@ pub enum MapsTarget {
     Directions { origin: Option<String>, destination: String, mode: TravelMode, opts: RouteOpts },
 }
 
-fn enc(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            b' ' => "+".to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// The keyless embed URL for a target ("Share -> Embed a map": Google serves it framable and needs no API key), or
 /// `None` when it cannot show the target (empty query / destination). A route with no origin shows the destination;
 /// the user starts directions from the map itself. Pure.
 pub fn embed_url(target: &MapsTarget) -> Option<String> {
     let base = "https://www.google.com/maps";
     match target {
-        MapsTarget::Place(q) | MapsTarget::Search(q) if !q.trim().is_empty() => Some(format!("{base}?q={}&output=embed", enc(q.trim()))),
+        MapsTarget::Place(q) | MapsTarget::Search(q) if !q.trim().is_empty() => Some(format!("{base}?q={}&output=embed", crate::util::query_encode(q.trim()))),
         MapsTarget::Directions { origin, destination, mode, opts } if !destination.trim().is_empty() => {
             // Google's long-standing `dirflg`: d drive, w walk, b bike, r transit; h / t / f avoid highways / tolls / ferries.
             let flag = if *mode == TravelMode::Driving && opts.any_avoid() {
@@ -63,14 +53,14 @@ pub fn embed_url(target: &MapsTarget) -> Option<String> {
                 }
                 .to_string()
             };
-            let from = origin.as_deref().map(str::trim).filter(|o| !o.is_empty()).map(|o| format!("saddr={}&", enc(o))).unwrap_or_default();
+            let from = origin.as_deref().map(str::trim).filter(|o| !o.is_empty()).map(|o| format!("saddr={}&", crate::util::query_encode(o))).unwrap_or_default();
             // Stops on the way: "daddr=Stop+to:Destination" (not for transit, which takes none).
             let via: String = if *mode == TravelMode::Transit {
                 String::new()
             } else {
-                opts.stops.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).map(|s| format!("{}+to:", enc(s))).collect()
+                opts.stops.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).map(|s| format!("{}+to:", crate::util::query_encode(s))).collect()
             };
-            Some(format!("{base}?{from}daddr={via}{}&dirflg={flag}&output=embed", enc(destination.trim())))
+            Some(format!("{base}?{from}daddr={via}{}&dirflg={flag}&output=embed", crate::util::query_encode(destination.trim())))
         }
         _ => None,
     }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTauriEvent } from "../useTauriEvent";
 import "./number-badges.css";
 import { badgePositions, type Badge } from "./numberBadgesModel";
 
@@ -9,21 +10,7 @@ import { badgePositions, type Badge } from "./numberBadgesModel";
 export function NumberBadges() {
   const [badges, setBadges] = useState<Badge[]>([]);
 
-  useEffect(() => {
-    let gone = false;
-    let unlisten: (() => void) | null = null;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) => listen<{ badges?: Badge[] }>("stage:numbers", (e) => setBadges(e.payload?.badges ?? [])))
-      .then((fn) => {
-        if (gone) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-      unlisten?.();
-    };
-  }, []);
+  useTauriEvent<{ badges?: Badge[] }>("stage:numbers", (payload) => setBadges(payload?.badges ?? []));
 
   // Rust's own timer clears them; this one is for the case that its message is lost.
   useEffect(() => {

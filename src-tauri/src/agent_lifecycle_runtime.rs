@@ -17,7 +17,7 @@ struct State {
 }
 static STATE: OnceLock<Mutex<Result<State, String>>> = OnceLock::new();
 
-fn now() -> u64 { crate::agent_hooks::now_ms() }
+fn now() -> u64 { crate::util::unix_ms() }
 fn canonical(agent: &str) -> String {
     let lower=agent.trim().to_lowercase();
     crate::agent_hooks::Agent::from_name(&lower).or_else(||crate::agent_hooks::ALL_AGENTS.iter().copied().find(|a|a.label().eq_ignore_ascii_case(agent)))

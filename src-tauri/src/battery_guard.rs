@@ -667,7 +667,7 @@ async fn run_loop<R: Runtime>(app: AppHandle<R>) {
         cfg.end = cfg.end.effective(hibernate_available());
         let reading = read_battery();
         let low = reading.map_or(false, |r| !r.on_ac && r.percent <= cfg.warn_high().saturating_add(5));
-        let now = crate::agent_hooks::now_ms();
+        let now = crate::util::unix_ms();
         let cancelled = countdown.map_or(false, |(_, at)| crate::power_cmd::cancel_count() > at);
         let obs = Obs { now_ms: now, reading, working: if cfg.mode == Mode::Off { Vec::new() } else { working_agents() }, cancelled };
         for a in engine.step(&cfg, &obs) {

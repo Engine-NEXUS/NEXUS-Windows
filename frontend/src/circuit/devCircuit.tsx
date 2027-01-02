@@ -5,10 +5,7 @@ import { createRoot } from "react-dom/client";
 import { CircuitLabApp } from "./CircuitLabApp";
 import "../sidebar/sidebar.css";
 import "../sidebar/unified.css";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 function openRealWindow() {
   void import("@tauri-apps/api/core").then(({ invoke }) => invoke("open_circuit_lab")).catch(() => {});

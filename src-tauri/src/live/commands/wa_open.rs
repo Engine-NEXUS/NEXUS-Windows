@@ -480,9 +480,8 @@ pub enum LinkOpen {
     Stopped,
 }
 
-/// Lowercase words of a name; punctuation and emoji separate words.
 fn words(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+    crate::util::words(text, &[])
 }
 
 /// The names the header of a linked chat may show: the name saved with the number, the learned aliases and the spoken

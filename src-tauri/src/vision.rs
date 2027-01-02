@@ -443,80 +443,6 @@ pub fn capture_gridded_region_jpeg_base64_w(
     Some(base64::engine::general_purpose::STANDARD.encode(jpeg))
 }
 
-/// Ask Groq vision for element coordinates. Tries each vision model in
-/// order; first parseable in-bounds answer wins. None = fall through.
-/// Uses the gridded capture so the model reads off visible anchors.
-#[allow(dead_code)]
-pub async fn locate_via_vision(
-    description: &str,
-    api_key: &str,
-    client: &reqwest::Client,
-) -> Option<crate::screen::UiElement> {
-    if description.trim().is_empty() || api_key.is_empty() {
-        return None;
-    }
-    let (b64, w, h) = capture_gridded_jpeg_base64_w(VISION_MAX_W)
-        .or_else(capture_primary_jpeg_base64)?;
-    let prompt = build_locate_prompt(description);
-    let data_uri = format!("data:image/jpeg;base64,{b64}");
-    for model in GROQ_VISION_MODELS {
-        let body = serde_json::json!({
-            "model": model,
-            "messages": [{
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                ],
-            }],
-            "max_tokens": 64,
-            "temperature": 0.0,
-        });
-        let resp = client
-            .post("https://api.groq.com/openai/v1/chat/completions")
-            .bearer_auth(api_key)
-            .json(&body)
-            .send()
-            .await
-            .ok()?;
-        if !resp.status().is_success() {
-            continue;
-        }
-        let json: serde_json::Value = resp.json().await.ok()?;
-        let text = json["choices"][0]["message"]["content"]
-            .as_str()
-            .unwrap_or("");
-        if let Some((x, y)) = parse_coords(text, w, h) {
-            tracing::info!("vision: '{}' → ({}, {}) via {}", description, x, y, model);
-            return Some(crate::screen::UiElement {
-                name: description.trim().to_string(),
-                kind: "vision".to_string(),
-                x,
-                y,
-                w: 0,
-                h: 0,
-            });
-        }
-    }
-    None
-}
-
-/// UIA first (exact, free), vision on miss. api_key empty → UIA only.
-#[allow(dead_code)]
-pub async fn resolve_named_target(
-    name: &str,
-    api_key: &str,
-    client: &reqwest::Client,
-) -> Option<crate::screen::UiElement> {
-    if let Some(el) = crate::live::commands::mouse::resolve_element(name) {
-        return Some(el);
-    }
-    if api_key.is_empty() {
-        return None;
-    }
-    locate_via_vision(name, api_key, client).await
-}
-
 // ─── Dual providers + daily quotas ──────────────────────────────
 
 /// Gemini vision model (live-verified 2026-10-07: HTTP 200 in 1.27s).
@@ -815,6 +741,12 @@ enum LocateStep {
     Quota(RateLimitKind),
 }
 
+/// The text of a Gemini answer, all its parts joined.
+pub(crate) fn gemini_text(answer: &serde_json::Value) -> String {
+    let parts = answer["candidates"][0]["content"]["parts"].as_array().into_iter().flatten();
+    parts.filter_map(|p| p.get("text")?.as_str()).collect::<Vec<_>>().join(" ")
+}
+
 fn found_el(description: &str, x: i32, y: i32, via: &str) -> crate::screen::UiElement {
     tracing::info!("vision: '{}' → ({}, {}) via {}", description, x, y, via);
     crate::screen::UiElement {
@@ -939,16 +871,7 @@ async fn locate_gemini_with_image(
             Err(_) => continue,
         };
         ai_use.reply(&json);
-        let text: String = json["candidates"][0]["content"]["parts"]
-            .as_array()
-            .map(|parts| {
-                parts
-                    .iter()
-                    .filter_map(|p| p.get("text")?.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_default();
+        let text: String = gemini_text(&json);
         if let Some((x, y)) = parse_coords(&text, w, h) {
             return LocateStep::Found(found_el(description, x, y, model));
         }
@@ -2544,16 +2467,7 @@ pub(crate) async fn gemini_json_with_image<T>(
             }
         };
         ai_use.reply(&json);
-        let text: String = json["candidates"][0]["content"]["parts"]
-            .as_array()
-            .map(|parts| {
-                parts
-                    .iter()
-                    .filter_map(|p| p.get("text")?.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_default();
+        let text: String = gemini_text(&json);
         if let Some(v) = parse(&text) {
             tracing::info!("vision: answered by {model}");
             return JsonStep::Found(v);

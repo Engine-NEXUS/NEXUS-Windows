@@ -473,17 +473,8 @@ fn get_foreground_window_title() -> Option<String> {
 pub fn extract_github_repo_from_title(title: &str) -> Option<RepoIdentity> {
     let t = title.trim();
 
-    // Check for https://github.com/owner/repo
-    if let Some(pos) = t.find("github.com/") {
-        let after = &t[pos + "github.com/".len()..];
-        let parts: Vec<&str> = after.split('/').take(2).collect();
-        if parts.len() == 2 {
-            let owner = sanitize_github_name(parts[0]);
-            let repo = sanitize_github_name(parts[1]);
-            if !owner.is_empty() && !repo.is_empty() {
-                return Some(RepoIdentity { owner, repo });
-            }
-        }
+    if let Some(found) = extract_github_repo_from_url(t) {
+        return Some(found);
     }
 
     // Scan the FULL title for owner/repo patterns FIRST.
@@ -565,94 +556,95 @@ fn is_valid_github_slug(s: &str) -> bool {
 
 // ─── Window Management ────────────────────────────────────────────
 
-/// IPC: Open the Architect view in the unified sidebar window
-/// (960×950 centered per the unified-window spec).
-///   1. prepare_sidebar applies geometry WITHOUT showing (so the backdrop
-///      capture photographs the desktop, not the sidebar itself)
-///   2. Store pending data (repo) for the frontend to fetch on mount
-///   3. Capture backdrop → update pending
-///   4. finish_sidebar: show + focus + `sidebar:set_view` + shared live blur
-///   5. Emit fast-path events for existing windows
+/// What GitHub says about the repo, and the paths of all its files, asked at the same time.
+async fn fetch_repo_and_files(
+    client: &reqwest::Client,
+    owner: &str,
+    repo: &str,
+    token: Option<&str>,
+) -> Result<(serde_json::Value, Vec<String>), String> {
+    let ask = |what: &'static str, path: &str| {
+        let mut request = client
+            .get(format!("https://api.github.com/repos/{owner}/{repo}{path}"))
+            .header("Accept", "application/vnd.github+json");
+        if let Some(token) = token.filter(|t| !t.trim().is_empty()) {
+            request = request.bearer_auth(token);
+        }
+        async move {
+            let resp = request.send().await.map_err(|e| format!("GitHub {what} request failed: {e}"))?;
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(format!("GitHub {what} error {status}: {body}"));
+            }
+            resp.json::<serde_json::Value>().await.map_err(|e| format!("Failed to parse {what} JSON: {e}"))
+        }
+    };
+    let (about, tree) = tokio::join!(ask("repo", ""), ask("tree", "/git/trees/HEAD?recursive=1"));
+    let (about, tree) = (about?, tree?);
+    let files = tree["tree"].as_array().into_iter().flatten().filter(|item| item["type"] == "blob");
+    Ok((about, files.filter_map(|item| item["path"].as_str().map(str::to_string)).collect()))
+}
+
+/// Show the Architect view in the unified sidebar window. Returns whether the window was there already and whether a
+/// backdrop was captured.
+///
+/// The repo is stored BEFORE the window exists: React mounts within ~100-200ms and calls `get_pending_architect_repo`;
+/// with nothing stored it gets `null` and stays at "Waiting for repository..." forever. The backdrop is added once it
+/// is captured, and sent as an event too, for a window that fetched before that.
+async fn show_architect_view<R: Runtime>(
+    app: &AppHandle<R>,
+    owner: &Option<String>,
+    repo: &Option<String>,
+    phase1_data: Option<Phase1Response>,
+) -> Result<(bool, bool), String> {
+    let window_existed = app.get_webview_window("sidebar").is_some();
+    *PENDING_ARCHITECT_REPO.lock() = Some(PendingArchitect {
+        owner: owner.clone(),
+        repo: repo.clone(),
+        backdrop: None,
+        phase1_data: phase1_data.clone(),
+    });
+
+    // Geometry only, no show yet: the capture photographs the desktop, not the sidebar. None when already visible.
+    let prep = crate::commands::prepare_sidebar(app, "architect", None).await?;
+    let backdrop = crate::commands::capture_and_emit_backdrop(app, &prep);
+    if let (Some(_), Some(pending)) = (&backdrop, PENDING_ARCHITECT_REPO.lock().as_mut()) {
+        pending.backdrop = backdrop.clone();
+    }
+    crate::commands::finish_sidebar(app, &prep.win, "architect")?;
+    crate::commands::spawn_sidebar_live_blur(app, &prep.win);
+
+    let has_backdrop = backdrop.is_some();
+    if let Some(uri) = backdrop {
+        // Now, for a window that already listens, and again after 300ms: by then a fresh one has loaded and listens too.
+        let _ = app.emit("sidebar:backdrop", uri.clone());
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let _ = app.emit("sidebar:backdrop", uri);
+        });
+    }
+    // An existing window does not fetch again: tell it.
+    if window_existed {
+        if let (Some(o), Some(r)) = (owner, repo) {
+            let _ = app.emit("architect:set-repo", serde_json::json!({ "owner": o, "repo": r }));
+        }
+        if let Some(data) = phase1_data {
+            let _ = app.emit("architect:phase1-ready", data);
+        }
+    }
+    Ok((window_existed, has_backdrop))
+}
+
+/// IPC: Open the Architect view in the unified sidebar window (at the right), with a repo when one was named.
 #[tauri::command]
 pub async fn open_architect_window<R: Runtime>(
     app: AppHandle<R>,
     owner: Option<String>,
     repo: Option<String>,
 ) -> Result<(), String> {
-    let window_existed = app.get_webview_window("sidebar").is_some();
-
-// Unified delegate — Architect view, at the right.
-    let prep = crate::commands::prepare_sidebar(&app, "architect", None).await?;
-
-    // Capture backdrop BEFORE moving win out of prep (avoids partial move).
-    // Returns None when already visible.
-    let backdrop = crate::commands::capture_and_emit_backdrop(&app, &prep);
-
-    let win = prep.win.clone();
-
-    // ── Step 1: Store pending data IMMEDIATELY (before backdrop capture) ──
-    // The window was just created above, which means WebView2 is already
-    // loading architect.html. React will mount within ~100-200ms and call
-    // `get_pending_architect_repo`. If we wait until after the backdrop
-    // capture (~164ms) to store the pending data, React will get `null`
-    // and no analysis will start — the user sees "Waiting for repository..."
-    // forever.
-    //
-    // Fix: store owner/repo NOW (with backdrop=None). The backdrop arrives
-    // later via the `sidebar:backdrop` event, which is already emitted in
-    // Step 4 below. This is race-free.
-    {
-        let mut pending = PENDING_ARCHITECT_REPO.lock();
-        *pending = Some(PendingArchitect {
-            owner: owner.clone(),
-            repo: repo.clone(),
-            backdrop: None, // Will arrive via sidebar:backdrop event
-            phase1_data: None,
-        });
-    }
-
-    // ── Step 3b: Update pending data with backdrop (if still pending) ──
-    // If React hasn't fetched yet, include the backdrop so it gets everything
-    // in one call. If React already fetched (got backdrop=None), the backdrop
-    // will arrive via the sidebar:backdrop event emitted below.
-    if backdrop.is_some() {
-        let mut pending = PENDING_ARCHITECT_REPO.lock();
-        if let Some(ref mut p) = *pending {
-            p.backdrop = backdrop.clone();
-        }
-    }
-
-    // ── Step 4: Show window via the unified finisher ──
-    // Show + focus + DWM corners + `sidebar:set_view` emit (React switches
-    // to the Architect view instantly), then the shared live blur loop.
-    crate::commands::finish_sidebar(&app, &win, "architect")?;
-    crate::commands::spawn_sidebar_live_blur(&app, &win);
-
-    // Emit backdrop for ALL windows (fresh + existing).
-    // For fresh windows, React's get_pending_architect_repo may have raced
-    // and fetched backdrop=None before the capture completed. This emit
-    // ensures the backdrop reaches the frontend immediately on show.
-    // Emit twice: immediately + after 300ms (for fresh windows where React
-    // hasn't registered its listen() handler yet).
-    if let Some(ref uri) = backdrop {
-        let _ = app.emit("sidebar:backdrop", uri.clone());
-
-        let app_clone = app.clone();
-        let uri_clone = uri.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            let _ = app_clone.emit("sidebar:backdrop", uri_clone);
-        });
-    }
-
-    // ── Step 5: Fast-path events for existing windows ──
-    if window_existed {
-        if let (Some(o), Some(r)) = (owner.as_ref(), repo.as_ref()) {
-            let _ = app.emit("architect:set-repo",
-                serde_json::json!({ "owner": o, "repo": r }),
-            );
-        }
-    }
+    let (window_existed, has_backdrop) = show_architect_view(&app, &owner, &repo, None).await?;
 
     // ── Step 5b: Safety-net delayed emit for fresh windows ──
     // Even though pending data is now stored before backdrop capture,
@@ -680,7 +672,7 @@ pub async fn open_architect_window<R: Runtime>(
     // bug invisible in the logs).
     tracing::info!(
         "architect-sidebar: open (owner={:?}, repo={:?}, window_existed={}, has_backdrop={})",
-        owner, repo, window_existed, backdrop.is_some()
+        owner, repo, window_existed, has_backdrop
     );
 
     Ok(())
@@ -869,79 +861,8 @@ pub async fn open_architect_with_auto_detect<R: Runtime>(
         return Err("No GitHub repository detected. Open a repo in your browser or GitHub Desktop.".to_string());
     }
 
-    // Step 3: Open the architect view in the unified sidebar with the
-    // pre-computed data
-    let window_existed = app.get_webview_window("sidebar").is_some();
-
-    // CRITICAL: Store pending data BEFORE creating the window.
-    // The React app calls get_pending_architect_repo on mount — if the
-    // window is created before the pending data is stored, the frontend
-    // gets null and stays stuck on "Waiting for repository...".
-    // Store a placeholder first (without backdrop), then update after capture.
-    {
-        let mut pending = PENDING_ARCHITECT_REPO.lock();
-        *pending = Some(PendingArchitect {
-            owner: owner.clone(),
-            repo: repo.clone(),
-            backdrop: None, // will be updated after capture
-            phase1_data: phase1_data.clone(),
-        });
-    }
-
-    // Unified delegate — Architect view (960×950 centered), no show yet.
-    let prep = crate::commands::prepare_sidebar(&app, "architect", None).await?;
-
-    // Capture backdrop BEFORE moving win out of prep (avoids partial move).
-    // Returns None when already visible.
-    let backdrop = crate::commands::capture_and_emit_backdrop(&app, &prep);
-
-    let win = prep.win.clone();
-
-    // Update pending data with backdrop (now that capture is done)
-    if backdrop.is_some() {
-        let mut pending = PENDING_ARCHITECT_REPO.lock();
-        if let Some(ref mut p) = *pending {
-            p.backdrop = backdrop.clone();
-        }
-    }
-
-    // Show window (unified finisher + shared live blur loop)
-    crate::commands::finish_sidebar(&app, &win, "architect")?;
-    crate::commands::spawn_sidebar_live_blur(&app, &win);
-
-    // Emit backdrop for ALL windows (fresh + existing).
-    // For fresh windows, React's get_pending_architect_repo may have raced
-    // and fetched backdrop=None before the capture completed. This emit
-    // ensures the backdrop reaches the frontend immediately on show,
-    // instead of waiting ~1.3s for the live blur loop's first frame.
-    //
-    // We emit twice: once immediately (catches existing windows where the
-    // listener is already registered), and once after a 300ms delay (catches
-    // fresh windows where React hasn't mounted + registered its listen()
-    // handler yet). The 300ms delay is enough for WebView2 to load the JS,
-    // React to mount, and the listen() promise to resolve.
-    if let Some(ref uri) = backdrop {
-        let _ = app.emit("sidebar:backdrop", uri.clone());
-
-        let app_clone = app.clone();
-        let uri_clone = uri.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            let _ = app_clone.emit("sidebar:backdrop", uri_clone);
-        });
-    }
-
-    // Fast-path events for existing windows
-    if window_existed {
-        if let (Some(o), Some(r)) = (owner.as_ref(), repo.as_ref()) {
-            let _ = app.emit("architect:set-repo",
-                serde_json::json!({ "owner": o, "repo": r }),
-            );
-        }
-        if let Some(ref data) = phase1_data {
-            let _ = app.emit("architect:phase1-ready", data);
-        }
-    }
+    // Step 3: Open the architect view in the unified sidebar with the pre-computed data
+    show_architect_view(&app, &owner, &repo, phase1_data.clone()).await?;
 
     let _ = app.emit("architect:loading", serde_json::json!({ "stage": "done" }));
 
@@ -1051,64 +972,7 @@ async fn analyze_repo_phase1_inner<R: Runtime>(
         message: format!("Fetching metadata + file tree for {}/{} in parallel...", owner, repo),
     });
 
-    let repo_url = format!("https://api.github.com/repos/{owner}/{repo}");
-    let tree_url = format!("https://api.github.com/repos/{owner}/{repo}/git/trees/HEAD?recursive=1");
-
-    let build_meta_req = || {
-        let mut r = client.get(&repo_url);
-        if let Some(tok) = &github_token {
-            if !tok.trim().is_empty() {
-                r = r.bearer_auth(tok);
-            }
-        }
-        r
-    };
-    let build_tree_req = || {
-        let mut r = client.get(&tree_url);
-        if let Some(tok) = &github_token {
-            if !tok.trim().is_empty() {
-                r = r.bearer_auth(tok);
-            }
-        }
-        r
-    };
-
-    let (meta_result, tree_result): (
-        Result<serde_json::Value, String>,
-        Result<serde_json::Value, String>,
-    ) = tokio::join!(
-        async {
-            let resp = build_meta_req()
-                .send()
-                .await
-                .map_err(|e| format!("GitHub repo request failed: {e}"))?;
-            if !resp.status().is_success() {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("GitHub API error {status}: {body}"));
-            }
-            resp.json::<serde_json::Value>()
-                .await
-                .map_err(|e| format!("Failed to parse repo JSON: {e}"))
-        },
-        async {
-            let resp = build_tree_req()
-                .send()
-                .await
-                .map_err(|e| format!("GitHub tree request failed: {e}"))?;
-            if !resp.status().is_success() {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("GitHub tree API error {status}: {body}"));
-            }
-            resp.json::<serde_json::Value>()
-                .await
-                .map_err(|e| format!("Failed to parse tree JSON: {e}"))
-        },
-    );
-
-    let repo_json = meta_result?;
-    let tree_json = tree_result?;
+    let (repo_json, file_paths) = fetch_repo_and_files(&client, &owner, &repo, github_token.as_deref()).await?;
 
     // Check for cancellation after network calls
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1119,17 +983,6 @@ async fn analyze_repo_phase1_inner<R: Runtime>(
     let default_branch = repo_json["default_branch"].as_str().unwrap_or("main").to_string();
     let primary_language = repo_json["language"].as_str().unwrap_or("TypeScript").to_string();
     let description = repo_json["description"].as_str().unwrap_or("No description provided.").to_string();
-
-    let mut file_paths: Vec<String> = Vec::new();
-    if let Some(tree_arr) = tree_json["tree"].as_array() {
-        for item in tree_arr {
-            if item["type"].as_str() == Some("blob") {
-                if let Some(path) = item["path"].as_str() {
-                    file_paths.push(path.to_string());
-                }
-            }
-        }
-    }
 
     let total_files = file_paths.len();
     send_progress(&on_progress, ArchitectProgress::Indexing {
@@ -2292,53 +2145,7 @@ pub async fn analyze_repo_fast<R: Runtime>(
         .map_err(|e| format!("HTTP client error: {e}"))?;
 
     // ─── Step 1: Fetch repo metadata + file tree in parallel ───────
-    let repo_url = format!("https://api.github.com/repos/{owner}/{repo}");
-    let tree_url = format!("https://api.github.com/repos/{owner}/{repo}/git/trees/HEAD?recursive=1");
-
-    let auth_header = |r: reqwest::RequestBuilder| -> reqwest::RequestBuilder {
-        if let Some(tok) = &github_token {
-            if !tok.trim().is_empty() {
-                return r.bearer_auth(tok);
-            }
-        }
-        r
-    };
-
-    let (meta_result, tree_result) = tokio::join!(
-        async {
-            let resp = auth_header(client.get(&repo_url))
-                .header("Accept", "application/vnd.github+json")
-                .send()
-                .await
-                .map_err(|e| format!("GitHub repo request failed: {e}"))?;
-            if !resp.status().is_success() {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("GitHub API error {status}: {body}"));
-            }
-            resp.json::<serde_json::Value>()
-                .await
-                .map_err(|e| format!("Failed to parse repo JSON: {e}"))
-        },
-        async {
-            let resp = auth_header(client.get(&tree_url))
-                .header("Accept", "application/vnd.github+json")
-                .send()
-                .await
-                .map_err(|e| format!("GitHub tree request failed: {e}"))?;
-            if !resp.status().is_success() {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("GitHub tree API error {status}: {body}"));
-            }
-            resp.json::<serde_json::Value>()
-                .await
-                .map_err(|e| format!("Failed to parse tree JSON: {e}"))
-        },
-    );
-
-    let repo_json = meta_result?;
-    let tree_json = tree_result?;
+    let (repo_json, file_paths) = fetch_repo_and_files(&client, &owner, &repo, github_token.as_deref()).await?;
 
     let default_branch = repo_json["default_branch"]
         .as_str()
@@ -2353,17 +2160,6 @@ pub async fn analyze_repo_fast<R: Runtime>(
         .unwrap_or("No description provided.")
         .to_string();
 
-    // Collect all file paths from the tree
-    let mut file_paths: Vec<String> = Vec::new();
-    if let Some(tree_arr) = tree_json["tree"].as_array() {
-        for item in tree_arr {
-            if item["type"].as_str() == Some("blob") {
-                if let Some(path) = item["path"].as_str() {
-                    file_paths.push(path.to_string());
-                }
-            }
-        }
-    }
     let total_files = file_paths.len();
 
     send_progress(&on_progress, ArchitectProgress::Indexing {

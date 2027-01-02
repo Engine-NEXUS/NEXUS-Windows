@@ -217,17 +217,6 @@ pub fn purge_self_sent(store: &Store, names: &SelfNames, now: i64) -> usize {
     doomed.iter().map(|k| store.forget_key(k, "mailwatch", now)).sum()
 }
 
-fn speak_address<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
-    let friend = crate::persona::is_friend(&crate::commands::read_persona_mode(app));
-    let name = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .and_then(|d| crate::memory::read_user_profile(&d))
-        .and_then(|p| p.name);
-    crate::persona::address(name.as_deref(), friend)
-}
-
 /// Feature 151: stable event key for the Medium-tier cooldown — one key per
 /// logical mail event (the thread, or owner/repo + workflow for GitHub mail).
 fn notify_key_for(m: &MailMeta) -> Option<String> {
@@ -253,7 +242,7 @@ fn fire_alerts<R: Runtime>(app: &AppHandle<R>, items: &[(Triage, MailMeta)], acc
     if items.is_empty() {
         return;
     }
-    let address = speak_address(app);
+    let address = crate::memcore::wa::speak_address(app);
     note_alert(&items[0].1.from_email, &mailtriage::sender_label(&items[0].1));
     let top = items.iter().map(|(t, _)| t.urgency).max_by_key(|u| mailtriage::urgency_rank(*u)).unwrap_or(AlertUrgency::Medium);
     if items.len() >= 3 {
@@ -272,37 +261,9 @@ fn fire_alerts<R: Runtime>(app: &AppHandle<R>, items: &[(Triage, MailMeta)], acc
     let address_clone = address.clone();
     let account_clone = account.map(str::to_string);
     tauri::async_runtime::spawn(async move {
-        let dir = match app_clone.path().app_data_dir() {
-            Ok(d) => d,
-            Err(_) => {
-                // Fallback to original alert_text if we can't get app data dir
-                for (t, m) in items_clone {
-                    if let Some(fact) = crate::memcore::mailwording::github_failure_fact(&m) {
-                        if left_to_the_github_watcher(&fact) {
-                            continue;
-                        }
-                        match crate::notify_brain::observe_fact(&app_clone, &fact, false) {
-                            crate::notify_brain::Decision::Say(line) => {
-                                crate::notify_brain::say(&app_clone, "github", line);
-                            }
-                            crate::notify_brain::Decision::Silent => {}
-                        }
-                        continue;
-                    }
-                    let text = mailtriage::alert_text(&t, &m, address_clone.as_deref());
-                    let alert_id = format!("mail_{}", m.id);
-                    let event_id = account_clone
-                        .as_deref()
-                        .and_then(|acct| crate::notify_hub::publish_gmail(&app_clone, acct, &m, severity_of(t.urgency)));
-                    crate::proactive_policy::submit_event(&app_clone, alert_id.clone(), text, t.urgency, notify_key_for(&m));
-                    if let Some(ev_id) = event_id {
-                        crate::proactive_policy::link_alert(&alert_id, &ev_id);
-                    }
-                }
-                return;
-            }
-        };
-        let names = SelfNames::load(&dir);
+        // Without the app's folder there is no plain wording: the free template text is used.
+        let dir = app_clone.path().app_data_dir().ok();
+        let names = dir.as_deref().map(SelfNames::load).unwrap_or_else(SelfNames::none);
         for (t, m) in items_clone {
             if let Some(fact) = crate::memcore::mailwording::github_failure_fact(&m) {
                 if left_to_the_github_watcher(&fact) {
@@ -320,10 +281,9 @@ fn fire_alerts<R: Runtime>(app: &AppHandle<R>, items: &[(Triage, MailMeta)], acc
             // A repeat inside its cooldown only becomes a card: skip the (possibly paid)
             // plain-wording step and let the engine count it with the free template text.
             let held = key.as_deref().is_some_and(|k| crate::proactive_policy::key_in_cooldown(k, t.urgency));
-            let text = if held {
-                mailtriage::alert_text_with(&t, &m, address_clone.as_deref(), &names)
-            } else {
-                crate::memcore::mailwording::plain_alert_text(&app_clone, &dir, &t, &m, address_clone.as_deref()).await.0
+            let text = match &dir {
+                Some(dir) if !held => crate::memcore::mailwording::plain_alert_text(&app_clone, dir, &t, &m, address_clone.as_deref()).await.0,
+                _ => mailtriage::alert_text_with(&t, &m, address_clone.as_deref(), &names),
             };
             let alert_id = format!("mail_{}", m.id);
             // The heads-up toast (sender + subject; a click opens this exact message in Gmail).
@@ -515,7 +475,7 @@ fn note_auth_state<R: Runtime>(app: &AppHandle<R>, dir: &std::path::Path, accoun
     })
     .unwrap_or((false, String::new()));
     if say {
-        let addr = speak_address(app).map(|a| format!(", {a}")).unwrap_or_default();
+        let addr = crate::memcore::wa::speak_address(app).map(|a| format!(", {a}")).unwrap_or_default();
         crate::proactive_policy::submit(
             app,
             "mail_signin".to_string(),

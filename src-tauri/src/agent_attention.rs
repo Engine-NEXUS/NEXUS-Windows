@@ -298,7 +298,7 @@ pub fn finish_now<R: tauri::Runtime>(app: tauri::AppHandle<R>, agent: Agent, ses
             println!("[AGENT] {} stop was not the end: the session started again within {} ms", agent.name(), FINISH_GRACE_MS);
             return;
         }
-        let now = agent_hooks::now_ms();
+        let now = crate::util::unix_ms();
         let act = finish_now_plan(is_away(idle_ms()), watched, fast_told_ago(agent.name(), now));
         if act.handled {
             note_fast_told(agent.name(), stop_ms);
@@ -306,7 +306,7 @@ pub fn finish_now<R: tauri::Runtime>(app: tauri::AppHandle<R>, agent: Agent, ses
         if !act.speak {
             return;
         }
-        println!("[AGENT-LAT] {} stop -> told after {} ms", agent.name(), agent_hooks::now_ms().saturating_sub(stop_ms));
+        println!("[AGENT-LAT] {} stop -> told after {} ms", agent.name(), crate::util::unix_ms().saturating_sub(stop_ms));
         crate::proactive_policy::submit(
             &app,
             format!("agent_done_{}_{}", agent.name(), stop_ms),
@@ -365,7 +365,7 @@ pub fn toast_due(since_ms: u64, now_ms: u64, away: bool, last: Option<u64>) -> b
 pub fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     use tauri::Manager;
     tauri::async_runtime::spawn(async move {
-        let started = agent_hooks::now_ms();
+        let started = crate::util::unix_ms();
         let mut attention = Attention::default();
         let mut was_away = false;
         let mut away_since: Option<u64> = None;
@@ -374,7 +374,7 @@ pub fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         let mut told: BTreeMap<&'static str, u64> = BTreeMap::new();
         loop {
             tokio::time::sleep(POLL).await;
-            let now = agent_hooks::now_ms();
+            let now = crate::util::unix_ms();
             let idle = idle_ms();
             let away = is_away(idle);
             let obs: Vec<WaitObs> = ALL_AGENTS

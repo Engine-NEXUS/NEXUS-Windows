@@ -214,49 +214,65 @@ pub async fn disconnect_device<R: Runtime>(
 //
 // The OWW commands use the voice_profile module's SpeakerVerifier which
 // extracts embeddings from the OWW embedding model via tract-onnx.
+
+/// IPC: Get the current voice profile status (enrolled or not, number of clips, threshold).
+#[cfg(any(feature = "wakeword-sherpa", feature = "wakeword-oww"))]
+#[tauri::command]
+pub fn get_voice_profile_status<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<voice_profile::VoiceProfileStatus, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let profile_path = voice_profile::resolve_profile_path(&dir);
+
+    let sound_alikes: Vec<String> = voice_profile::SOUND_ALIKES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+    if !profile_path.exists() {
+        return Ok(voice_profile::VoiceProfileStatus {
+            enrolled: false,
+            num_clips: 0,
+            threshold: voice_profile::DEFAULT_THRESHOLD,
+            created_at: 0,
+            updated_at: 0,
+            wake_variants: vec!["nexus".to_string()],
+            sound_alikes,
+        });
+    }
+
+    let profile = voice_profile::VoiceProfile::load(&profile_path)
+        .map_err(|e| e.to_string())?;
+    Ok(voice_profile::VoiceProfileStatus {
+        enrolled: profile.is_valid(),
+        num_clips: profile.num_clips,
+        threshold: profile.threshold,
+        created_at: profile.created_at,
+        updated_at: profile.updated_at,
+        wake_variants: profile.wake_variants,
+        sound_alikes,
+    })
+}
+
+/// IPC: Delete the profile; an enabled Voice Lock continues to fail closed.
+#[cfg(any(feature = "wakeword-sherpa", feature = "wakeword-oww"))]
+#[tauri::command]
+pub fn delete_voice_profile<R: Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let profile_path = voice_profile::resolve_profile_path(&dir);
+
+    voice_profile::delete_profile_file(&profile_path).map_err(|e| e.to_string())?;
+    tracing::info!("Voice profile deleted");
+    Ok(())
+}
+
 #[cfg(feature = "wakeword-sherpa")]
 pub use voice_profile_commands::*;
 #[cfg(feature = "wakeword-sherpa")]
 mod voice_profile_commands {
     use super::*;
-
-    /// IPC: Get the current voice profile status (enrolled or not, number of clips, threshold).
-    #[tauri::command]
-    pub fn get_voice_profile_status<R: Runtime>(
-        app: tauri::AppHandle<R>,
-    ) -> Result<voice_profile::VoiceProfileStatus, String> {
-        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        let profile_path = voice_profile::resolve_profile_path(&dir);
-
-        let sound_alikes: Vec<String> = voice_profile::SOUND_ALIKES
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-
-        if !profile_path.exists() {
-            return Ok(voice_profile::VoiceProfileStatus {
-                enrolled: false,
-                num_clips: 0,
-                threshold: voice_profile::DEFAULT_THRESHOLD,
-                created_at: 0,
-                updated_at: 0,
-                wake_variants: vec!["nexus".to_string()],
-                sound_alikes,
-            });
-        }
-
-        let profile = voice_profile::VoiceProfile::load(&profile_path)
-            .map_err(|e| e.to_string())?;
-        Ok(voice_profile::VoiceProfileStatus {
-            enrolled: profile.is_valid(),
-            num_clips: profile.num_clips,
-            threshold: profile.threshold,
-            created_at: profile.created_at,
-            updated_at: profile.updated_at,
-            wake_variants: profile.wake_variants,
-            sound_alikes,
-        })
-    }
 
     /// Resolve the sherpa resource directory (handles dev + production paths).
     pub fn resolve_sherpa_dir(resource_dir: &Path) -> Option<PathBuf> {
@@ -421,19 +437,6 @@ mod voice_profile_commands {
 
         Ok(captured)
     }
-
-    /// IPC: Delete the profile; an enabled Voice Lock continues to fail closed.
-    #[tauri::command]
-    pub fn delete_voice_profile<R: Runtime>(
-        app: tauri::AppHandle<R>,
-    ) -> Result<(), String> {
-        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        let profile_path = voice_profile::resolve_profile_path(&dir);
-
-        voice_profile::delete_profile_file(&profile_path).map_err(|e| e.to_string())?;
-        tracing::info!("Voice profile deleted");
-        Ok(())
-    }
 }
 
 // ─── OWW Voice Profile Commands (Phase D) ──────────────────────────
@@ -445,44 +448,6 @@ pub use oww_voice_profile_commands::*;
 #[cfg(feature = "wakeword-oww")]
 mod oww_voice_profile_commands {
     use super::*;
-
-    /// IPC: Get the current voice profile status (enrolled or not, number of clips, threshold).
-    #[tauri::command]
-    pub fn get_voice_profile_status<R: Runtime>(
-        app: tauri::AppHandle<R>,
-    ) -> Result<voice_profile::VoiceProfileStatus, String> {
-        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        let profile_path = voice_profile::resolve_profile_path(&dir);
-
-        let sound_alikes: Vec<String> = voice_profile::SOUND_ALIKES
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-
-        if !profile_path.exists() {
-            return Ok(voice_profile::VoiceProfileStatus {
-                enrolled: false,
-                num_clips: 0,
-                threshold: voice_profile::DEFAULT_THRESHOLD,
-                created_at: 0,
-                updated_at: 0,
-                wake_variants: vec!["nexus".to_string()],
-                sound_alikes,
-            });
-        }
-
-        let profile = voice_profile::VoiceProfile::load(&profile_path)
-            .map_err(|e| e.to_string())?;
-        Ok(voice_profile::VoiceProfileStatus {
-            enrolled: profile.is_valid(),
-            num_clips: profile.num_clips,
-            threshold: profile.threshold,
-            created_at: profile.created_at,
-            updated_at: profile.updated_at,
-            wake_variants: profile.wake_variants,
-            sound_alikes,
-        })
-    }
 
     /// IPC: Enroll the user's voice for speaker verification.
     /// Accepts ten audio clips (16kHz mono f32): five enrollment recordings
@@ -552,19 +517,6 @@ mod oww_voice_profile_commands {
         };
         tracing::info!("Voice profile enrolled (5 clips + 5 held out, threshold {:.2}, {takes} wake takes)", calibrated_threshold);
         Ok(captured)
-    }
-
-    /// IPC: Delete the profile; an enabled Voice Lock continues to fail closed.
-    #[tauri::command]
-    pub fn delete_voice_profile<R: Runtime>(
-        app: tauri::AppHandle<R>,
-    ) -> Result<(), String> {
-        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        let profile_path = voice_profile::resolve_profile_path(&dir);
-
-        voice_profile::delete_profile_file(&profile_path).map_err(|e| e.to_string())?;
-        tracing::info!("Voice profile deleted");
-        Ok(())
     }
 }
 
@@ -3558,6 +3510,43 @@ pub fn read_edge_tts_voice<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Stri
         .unwrap_or_else(|| "en-US-AvaNeural".to_string())
 }
 
+/// Start NEXUS quietly at every sign-in: a Windows task, made new or replaced.
+#[cfg(target_os = "windows")]
+pub(crate) fn register_autostart_task(exe_path: &str) -> Result<(), String> {
+    // Create/update scheduled task with --background flag for silent start
+    let ps_script = format!(
+        r#"$exe = '{}';
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name;
+        $action = New-ScheduledTaskAction -Execute $exe -Argument '--background';
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user;
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -Priority 4 -ExecutionTimeLimit (New-TimeSpan -Seconds 0);
+        $result = Register-ScheduledTask -TaskName 'NEXUS' -Action $action -Trigger $trigger -Settings $settings -User $user -Force;
+        if ($result) {{ Write-Output 'NEXUS_TASK_OK' }} else {{ Write-Output 'NEXUS_TASK_FAIL' }}"#,
+        exe_path
+    );
+    let result = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .output();
+    match result {
+        Ok(out) if out.status.success()
+            && String::from_utf8_lossy(&out.stdout).contains("NEXUS_TASK_OK") =>
+        {
+            tracing::info!("autostart: scheduled task 'NEXUS' created (AtLogOn, --background)");
+            Ok(())
+        }
+        Ok(out) => {
+            tracing::warn!(
+                "autostart: Register-ScheduledTask failed: stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout).trim(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            Err("Failed to create scheduled task".to_string())
+        }
+        Err(e) => Err(format!("PowerShell error: {e}")),
+    }
+}
+
 // ─── Autostart management ───────────────────────────────────────────
 //
 // Windows: uses a Scheduled Task named "NEXUS" with AtLogOn trigger.
@@ -3581,38 +3570,7 @@ pub fn set_autostart<R: Runtime>(
             .map_err(|e| e.to_string())?;
 
         if enabled {
-            // Create/update scheduled task with --background flag for silent start
-            let ps_script = format!(
-                r#"$exe = '{}';
-                $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name;
-                $action = New-ScheduledTaskAction -Execute $exe -Argument '--background';
-                $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user;
-                $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -Priority 4 -ExecutionTimeLimit (New-TimeSpan -Seconds 0);
-                $result = Register-ScheduledTask -TaskName 'NEXUS' -Action $action -Trigger $trigger -Settings $settings -User $user -Force;
-                if ($result) {{ Write-Output 'NEXUS_TASK_OK' }} else {{ Write-Output 'NEXUS_TASK_FAIL' }}"#,
-                exe_path
-            );
-            let result = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-                .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                .output();
-            match result {
-                Ok(out) if out.status.success()
-                    && String::from_utf8_lossy(&out.stdout).contains("NEXUS_TASK_OK") =>
-                {
-                    tracing::info!("autostart: scheduled task 'NEXUS' created (AtLogOn, --background)");
-                    Ok(true)
-                }
-                Ok(out) => {
-                    tracing::warn!(
-                        "autostart: Register-ScheduledTask failed: stdout={} stderr={}",
-                        String::from_utf8_lossy(&out.stdout).trim(),
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    );
-                    Err("Failed to create scheduled task".to_string())
-                }
-                Err(e) => Err(format!("PowerShell error: {e}")),
-            }
+            register_autostart_task(&exe_path).map(|()| true)
         } else {
             // Remove the scheduled task
             let result = std::process::Command::new("powershell")

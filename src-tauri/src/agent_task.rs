@@ -265,7 +265,7 @@ async fn open<R: Runtime>(app: &AppHandle<R>, work: Work, project: Project) -> T
         return say(app, not_found_line(row));
     };
     let connected = is_connected(row);
-    let since = crate::agent_hooks::now_ms();
+    let since = crate::util::unix_ms();
     let (dir, text, exe) = (project.path.clone(), task.clone(), program.clone());
     let child = tauri::async_runtime::spawn_blocking(move || start::in_window(row, &exe, &text, &dir)).await.map_err(|e| e.to_string()).and_then(|r| r);
     let child = match child {
@@ -374,7 +374,7 @@ pub async fn agent_task_test<R: Runtime>(app: AppHandle<R>, agent: String) -> Re
     let program = start::program(row).ok_or_else(|| format!("The {} command line program is not on this computer.", row.label))?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("agent-test");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let since = crate::agent_hooks::now_ms();
+    let since = crate::util::unix_ms();
     let child = start::in_window(row, &program, "Reply with the single word: ready. Do not change any files.", &dir)
         .map_err(|e| format!("{} did not start: {e}", row.label))?;
     let seen = watch_start(row, child, dir, since, 2 * START_REPORT_MS).await;
@@ -509,7 +509,7 @@ mod tests {
     async fn a_window_that_closes_at_once_is_noticed_and_an_open_one_is_only_silent() {
         let dir = std::env::temp_dir();
         let run = |s: &str| std::process::Command::new("sleep").arg(s).spawn().unwrap();
-        let now = crate::agent_hooks::now_ms();
+        let now = crate::util::unix_ms();
         assert_eq!(watch_start(claude(), run("0"), dir.clone(), now, 3_000).await, Seen::Closed);
         assert_eq!(watch_start(claude(), run("2"), dir, now, 500).await, Seen::Silent);
     }

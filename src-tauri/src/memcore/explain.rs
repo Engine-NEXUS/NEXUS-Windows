@@ -51,30 +51,7 @@ fn strip_html(html: &str) -> String {
 /// with its markup removed; quoted replies and unsubscribe footers dropped; whitespace collapsed. The caller keeps it in
 /// memory for one spoken sentence: it is never stored, logged or spoken.
 pub fn extract_body_text(msg: &Value, max: usize) -> String {
-    fn walk(p: &Value, plain: &mut String, html: &mut String) {
-        let mime = p.get("mimeType").and_then(|x| x.as_str()).unwrap_or("");
-        if let Some(data) = p.pointer("/body/data").and_then(|d| d.as_str()) {
-            if let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data.trim_end_matches('=')) {
-                let text = String::from_utf8_lossy(&bytes).to_string();
-                if mime == "text/plain" {
-                    plain.push_str(&text);
-                    plain.push('\n');
-                } else if mime == "text/html" {
-                    html.push_str(&text);
-                    html.push('\n');
-                }
-            }
-        }
-        if let Some(parts) = p.get("parts").and_then(|x| x.as_array()) {
-            for part in parts {
-                walk(part, plain, html);
-            }
-        }
-    }
-    let (mut plain, mut html) = (String::new(), String::new());
-    if let Some(payload) = msg.get("payload") {
-        walk(payload, &mut plain, &mut html);
-    }
+    let (plain, html) = message_parts(msg);
     let raw = if plain.trim().is_empty() { strip_html(&html) } else { plain };
     let kept: Vec<&str> = raw
         .lines()

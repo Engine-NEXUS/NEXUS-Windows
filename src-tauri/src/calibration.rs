@@ -309,21 +309,7 @@ pub async fn show_calibration_hud<R: Runtime>(app: AppHandle<R>) -> Result<(), S
     apply_active(&app);
 
     // Companion pill HUD — top-center of the primary monitor.
-    let hud = crate::dyn_windows::get_or_create_window(
-        &app,
-        crate::dyn_windows::WindowConfig::calibrate_toolbar(),
-    )?;
-    if let Ok(Some(monitor)) = hud.current_monitor() {
-        let scale = monitor.scale_factor();
-        let screen = monitor.size();
-        let phys_w = (540.0f64 * scale) as i32;
-        let x = ((screen.width as i32 - phys_w) / 2).max(0);
-        let y = (20.0 * scale) as i32;
-        let _ = hud.set_position(tauri::PhysicalPosition::new(x, y));
-    }
-    let _ = hud.set_ignore_cursor_events(false);
-    let _ = hud.show();
-    let _ = hud.set_focus();
+    show_hud(&app)?;
     tracing::info!("calibration: HUD shown (waves preview active)");
     Ok(())
 }
@@ -526,15 +512,9 @@ fn write_params<R: Runtime>(app: &AppHandle<R>, drafts: [Draft; 3]) -> Result<()
     Ok(())
 }
 
-/// ─── TEMPORARY dev tooling (remove before release) ────────────────────
-/// Show ONLY the companion pill (no session, no preview moves, no sidebar
-/// changes) so its styling can be cross-checked lively across rebuilds:
-/// pop it, look, rebuild CSS, relaunch, repeat. Idempotent — safe to call
-/// while a session is live (the pill is already up).
-#[tauri::command]
-pub async fn preview_companion_hud<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+fn show_hud<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let hud = crate::dyn_windows::get_or_create_window(
-        &app,
+        app,
         crate::dyn_windows::WindowConfig::calibrate_toolbar(),
     )?;
     if let Ok(Some(monitor)) = hud.current_monitor() {
@@ -548,6 +528,17 @@ pub async fn preview_companion_hud<R: Runtime>(app: AppHandle<R>) -> Result<(), 
     let _ = hud.set_ignore_cursor_events(false);
     let _ = hud.show();
     let _ = hud.set_focus();
+    Ok(())
+}
+
+/// ─── TEMPORARY dev tooling (remove before release) ────────────────────
+/// Show ONLY the companion pill (no session, no preview moves, no sidebar
+/// changes) so its styling can be cross-checked lively across rebuilds:
+/// pop it, look, rebuild CSS, relaunch, repeat. Idempotent — safe to call
+/// while a session is live (the pill is already up).
+#[tauri::command]
+pub async fn preview_companion_hud<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    show_hud(&app)?;
     tracing::info!("calibration: companion pill preview shown (no session)");
     Ok(())
 }

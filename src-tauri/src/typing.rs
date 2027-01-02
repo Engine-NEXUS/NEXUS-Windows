@@ -1165,7 +1165,7 @@ mod tests {
         let again = src.split("pub async fn typing_kept_type").nth(1).unwrap().split("pub fn typing_kept_dismiss").next().unwrap();
         assert!(again.contains("type_kept(&words, found.is_err())"), "outside a recognised box the words are pasted, never keyed");
         let router = include_str!("orchestrator.rs");
-        let arm = router.split("async fn screen_control_turn<").nth(1).unwrap().split("ParsedIntent::StartDictation => {").nth(1).unwrap().split("ParsedIntent::StopDictation").next().unwrap();
+        let arm = router.split("async fn own_command_turn<").nth(1).unwrap().split("P::StartDictation => {").nth(1).unwrap().split("P::StopDictation").next().unwrap();
         assert!(arm.contains("if crate::ghost::session_active()"), "outside Ghost Mode the router adds no second line");
     }
 

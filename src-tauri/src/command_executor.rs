@@ -275,7 +275,7 @@ fn plan_close(target: &str) -> ClosePlan {
     let stem = exe.to_lowercase();
     let stem = stem.trim_end_matches(".exe");
     if PROTECTED_PROCESSES.contains(&stem) {
-        return ClosePlan::Refuse(format!("I won't close {}, sir.", capitalize(&display)));
+        return ClosePlan::Refuse(format!("I won't close {}, sir.", crate::util::capitalize(&display)));
     }
     ClosePlan::Close { display, exe }
 }
@@ -319,7 +319,7 @@ fn close_app(target: &str) -> Result<CommandResult, String> {
                 back.map(crate::window_actions::add_back);
                 Ok(CommandResult {
                     success: true,
-                    message: format!("Closed {}, sir.", capitalize(&app_name)),
+                    message: format!("Closed {}, sir.", crate::util::capitalize(&app_name)),
                 })
             }
             Ok(o) => {
@@ -331,9 +331,9 @@ fn close_app(target: &str) -> Result<CommandResult, String> {
                 .to_lowercase();
                 tracing::warn!("polite close of '{}' failed: {}", exe_name, text.trim());
                 let message = if text.contains("forcefully") {
-                    format!("{} won't close politely, sir. I haven't forced it.", capitalize(&app_name))
+                    format!("{} won't close politely, sir. I haven't forced it.", crate::util::capitalize(&app_name))
                 } else {
-                    format!("I couldn't find {} running, sir.", capitalize(&app_name))
+                    format!("I couldn't find {} running, sir.", crate::util::capitalize(&app_name))
                 };
                 Ok(CommandResult { success: false, message })
             }
@@ -341,7 +341,7 @@ fn close_app(target: &str) -> Result<CommandResult, String> {
                 tracing::error!("failed to run taskkill for '{}': {}", app_name, e);
                 Ok(CommandResult {
                     success: false,
-                    message: format!("I couldn't close {}, sir.", capitalize(&app_name)),
+                    message: format!("I couldn't close {}, sir.", crate::util::capitalize(&app_name)),
                 })
             }
         }
@@ -356,12 +356,12 @@ fn close_app(target: &str) -> Result<CommandResult, String> {
                 tracing::info!("closed app '{}'", app_name);
                 Ok(CommandResult {
                     success: true,
-                    message: format!("Closed {}, sir.", capitalize(&app_name)),
+                    message: format!("Closed {}, sir.", crate::util::capitalize(&app_name)),
                 })
             }
             _ => Ok(CommandResult {
                 success: false,
-                message: format!("I couldn't find {} running, sir.", capitalize(&app_name)),
+                message: format!("I couldn't find {} running, sir.", crate::util::capitalize(&app_name)),
             }),
         }
     }
@@ -406,7 +406,7 @@ fn whatsapp_chat(contact: &str) -> Result<CommandResult, String> {
         // number for the contact, so it can only open the app.
         message: format!(
             "I opened WhatsApp, sir, but I can't pick {}'s chat from here. Say ghost mode, then ask me again.",
-            capitalize(contact)
+            crate::util::capitalize(contact)
         ),
     })
 }
@@ -469,7 +469,7 @@ fn open_url(target: &str, url: &str) -> Result<CommandResult, String> {
             tracing::info!("opened URL for '{}': {}", target, url);
             Ok(CommandResult {
                 success: true,
-                message: format!("Opened {} in your browser, sir.", capitalize(target)),
+                message: format!("Opened {} in your browser, sir.", crate::util::capitalize(target)),
             })
         }
         Err(e) => {
@@ -485,7 +485,7 @@ fn open_url(target: &str, url: &str) -> Result<CommandResult, String> {
 fn open_search(query: &str) -> Result<CommandResult, String> {
     let url = format!(
         "https://www.google.com/search?q={}",
-        urlencoding::encode(query)
+        crate::util::query_encode(query)
     );
     match open::that(&url) {
         Ok(()) => {
@@ -520,7 +520,7 @@ async fn media_play(query: &str, player: &str) -> Result<CommandResult, String> 
 fn youtube_search(query: &str) -> Result<CommandResult, String> {
     let url = format!(
         "https://www.youtube.com/results?search_query={}",
-        urlencoding::encode(query)
+        crate::util::query_encode(query)
     );
     match open::that(&url) {
         Ok(()) => {
@@ -544,7 +544,7 @@ fn youtube_search(query: &str) -> Result<CommandResult, String> {
 fn github_search(query: &str) -> Result<CommandResult, String> {
     let url = format!(
         "https://github.com/search?q={}&type=repositories",
-        urlencoding::encode(query)
+        crate::util::query_encode(query)
     );
     match open::that(&url) {
         Ok(()) => {
@@ -745,10 +745,10 @@ fn browser_key(keys: &str, label: &str) -> Result<CommandResult, String> {
             match crate::shortcuts::do_action_spoken(action, None, true) {
                 // Keep each call site's own wording ("Close tab sir." vs "Tab closed sir.").
                 Spoken::Ok(_) => {
-                    return Ok(CommandResult { success: true, message: format!("{} sir.", capitalize(label)) })
+                    return Ok(CommandResult { success: true, message: format!("{} sir.", crate::util::capitalize(label)) })
                 }
                 Spoken::Refused(reason) => {
-                    return Ok(CommandResult { success: false, message: format!("{}, sir.", capitalize(&reason)) })
+                    return Ok(CommandResult { success: false, message: format!("{}, sir.", crate::util::capitalize(&reason)) })
                 }
                 Spoken::Fallback => {} // unknown app -> legacy path below
             }
@@ -1056,7 +1056,7 @@ fn app_display_name(target: &str) -> String {
         "instagram" => "Instagram".to_string(),
         "linkedin" => "LinkedIn".to_string(),
         "twitch" => "Twitch".to_string(),
-        _ => capitalize(target),
+        _ => crate::util::capitalize(target),
     }
 }
 
@@ -1631,30 +1631,6 @@ pub(crate) fn url_fallback(target: &str) -> Option<String> {
 }
 
 // ─── Utilities ─────────────────────────────────────────────────────────────
-
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
-pub(crate) mod urlencoding {
-    pub fn encode(s: &str) -> String {
-        let mut result = String::with_capacity(s.len() * 3);
-        for byte in s.bytes() {
-            match byte {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                    result.push(byte as char);
-                }
-                b' ' => result.push('+'),
-                _ => result.push_str(&format!("%{:02X}", byte)),
-            }
-        }
-        result
-    }
-}
 
 #[cfg(test)]
 mod safe_url_tests {

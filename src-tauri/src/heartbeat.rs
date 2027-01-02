@@ -266,21 +266,21 @@ pub fn build_digest(i: &DigestInput) -> Option<Digest> {
     if !i.events.is_empty() {
         md.push_str("### Today's calendar\n");
         for e in &i.events {
-            md.push_str(&format!("- {} — {}\n", briefing::md_escape(&e.summary), e.when_label));
+            md.push_str(&format!("- {} — {}\n", crate::util::md_escape(&e.summary), e.when_label));
         }
         md.push('\n');
     }
     if !i.failing.is_empty() {
         md.push_str("### Failing\n");
         for f in &i.failing {
-            md.push_str(&format!("- {}\n", briefing::md_escape(f)));
+            md.push_str(&format!("- {}\n", crate::util::md_escape(f)));
         }
         md.push('\n');
     }
     if !open.is_empty() {
         md.push_str(&format!("### Open mail ({})\n", open.len()));
         for o in &open {
-            md.push_str(&format!("- {}\n", briefing::md_escape(o)));
+            md.push_str(&format!("- {}\n", crate::util::md_escape(o)));
         }
         md.push('\n');
     }

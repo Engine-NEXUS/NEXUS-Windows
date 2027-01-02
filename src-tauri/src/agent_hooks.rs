@@ -805,28 +805,21 @@ pub fn aider_has_notify(existing: &str) -> bool {
 
 // ─── OpenCode: a plugin file of its own ──────────────────────────────────────────────────────────
 
-/// OpenCode loads every file in `~/.config/opencode/plugins/` at startup, so NEXUS owns one file there and never
-/// edits the user's config. OpenCode 2 needs a default export with an `id` and `setup`: it follows the event stream
-/// (turn started and ended, each tool call, permission prompts, the last reply). OpenCode 1 uses `server`. Sub-agent
-/// sessions (they have a `parentID`) are ignored, so a helper finishing is not mistaken for the whole session.
-/// Of a tool's input only the command, file, address or search is sent, never file contents.
-const OPENCODE_PLUGIN_TEMPLATE: &str = r###"// NEXUS agent hook (nexus-agent-event): tells NEXUS what OpenCode is doing. Remove with "disconnect opencode".
-const ENDPOINT = "http://127.0.0.1:@PORT@/agent-event";
+/// What the OpenCode and the Kilo plugin have in common: the post to NEXUS, and the events of OpenCode 1.
+const PLUGIN_POST: &str = r###"const ENDPOINT = "http://127.0.0.1:@PORT@/agent-event";
 const TOKEN = "@TOKEN@";
 
 const post = async (event, body) => {
   try {
-    await fetch(ENDPOINT + "?agent=opencode&event=" + event, {
+    await fetch(ENDPOINT + "?agent=@AGENT@&event=" + event, {
       method: "POST",
       headers: { "Authorization": "Bearer " + TOKEN, "Content-Type": "application/json" },
       body: JSON.stringify({ ...(body || {}), nexus_watch_id: process.env.NEXUS_WATCH_ID || undefined }),
       signal: AbortSignal.timeout(3000),
     });
   } catch (_) {}
-};
-
-// OpenCode 1
-const server = async ({ client }) => {
+};"###;
+const PLUGIN_SERVER: &str = r###"const server = async ({ client }) => {
   const isSubSession = async (id) => {
     try {
       const res = await client.session.get({ path: { id } });
@@ -869,7 +862,18 @@ const server = async ({ client }) => {
       }
     },
   };
-};
+};"###;
+
+/// OpenCode loads every file in `~/.config/opencode/plugins/` at startup, so NEXUS owns one file there and never
+/// edits the user's config. OpenCode 2 needs a default export with an `id` and `setup`: it follows the event stream
+/// (turn started and ended, each tool call, permission prompts, the last reply). OpenCode 1 uses `server`. Sub-agent
+/// sessions (they have a `parentID`) are ignored, so a helper finishing is not mistaken for the whole session.
+/// Of a tool's input only the command, file, address or search is sent, never file contents.
+const OPENCODE_PLUGIN_TEMPLATE: &str = r###"// NEXUS agent hook (nexus-agent-event): tells NEXUS what OpenCode is doing. Remove with "disconnect opencode".
+@POST@
+
+// OpenCode 1
+@SERVER@
 
 // OpenCode 2: events are { type, data: { sessionID, ... } }
 const TYPES = [
@@ -939,78 +943,32 @@ const setup = (ctx) => {
 export default { id: "nexus-agent-event", server, setup };
 "###;
 
+fn plugin_text(template: &str, agent: &str, token: &str, port: u16) -> String {
+    template
+        .replace("@POST@", PLUGIN_POST)
+        .replace("@SERVER@", PLUGIN_SERVER)
+        .replace("@AGENT@", agent)
+        .replace("@PORT@", &port.to_string())
+        .replace("@TOKEN@", token)
+}
+
 pub fn opencode_plugin_text(token: &str, port: u16) -> String {
-    OPENCODE_PLUGIN_TEMPLATE.replace("@PORT@", &port.to_string()).replace("@TOKEN@", token)
+    plugin_text(OPENCODE_PLUGIN_TEMPLATE, "opencode", token, port)
 }
 
 /// Kilo Code is built on OpenCode and loads every file in `~/.config/kilo/plugin/`. Its documentation shows
 /// `export default { id, server }`; the events are the same (`session.idle`, `permission.asked`, user messages).
 /// Not run against a real Kilo yet.
 const KILO_PLUGIN_TEMPLATE: &str = r###"// NEXUS agent hook (nexus-agent-event): tells NEXUS when Kilo stops. Remove with "disconnect kilo".
-const ENDPOINT = "http://127.0.0.1:@PORT@/agent-event";
-const TOKEN = "@TOKEN@";
+@POST@
 
-const post = async (event, body) => {
-  try {
-    await fetch(ENDPOINT + "?agent=kilo&event=" + event, {
-      method: "POST",
-      headers: { "Authorization": "Bearer " + TOKEN, "Content-Type": "application/json" },
-      body: JSON.stringify({ ...(body || {}), nexus_watch_id: process.env.NEXUS_WATCH_ID || undefined }),
-      signal: AbortSignal.timeout(3000),
-    });
-  } catch (_) {}
-};
-
-const server = async ({ client }) => {
-  const isSubSession = async (id) => {
-    try {
-      const res = await client.session.get({ path: { id } });
-      return !!(res && res.data && res.data.parentID);
-    } catch (_) {
-      return true; // Cannot verify the parent: do not announce this session as a root task.
-    }
-  };
-  const lastAssistantText = async (id) => {
-    try {
-      const res = await client.session.messages({ path: { id } });
-      const msgs = (res && res.data) || [];
-      for (let i = msgs.length - 1; i >= 0; i--) {
-        const m = msgs[i];
-        if (!m.info || m.info.role !== "assistant") continue;
-        const text = (m.parts || [])
-          .filter((p) => p.type === "text" && !p.synthetic && !p.ignored)
-          .map((p) => p.text)
-          .join("\n")
-          .trim();
-        if (text) return text;
-      }
-    } catch (_) {}
-    return "";
-  };
-  return {
-    event: async ({ event }) => {
-      if (!event || !event.type) return;
-      const props = event.properties || {};
-      const rootId = props.sessionID || (props.info && props.info.sessionID);
-      if (rootId && (await isSubSession(rootId))) return;
-      if (event.type === "session.idle") {
-        const id = props.sessionID;
-        if (id && (await isSubSession(id))) return;
-        await post("stop", { session_id: id, last_assistant_message: id ? await lastAssistantText(id) : "" });
-      } else if (event.type === "permission.updated" || event.type === "permission.asked") {
-        await post("notification", { session_id: rootId });
-      } else if (event.type === "message.updated" && props.info && props.info.role === "user") {
-        await post("start", { session_id: props.info && props.info.sessionID, event_id: props.info.id ? "user:" + props.info.id : undefined });
-      }
-    },
-  };
-};
+@SERVER@
 
 export default { id: "nexus-agent-event", server };
 "###;
 
 pub fn kilo_plugin_text(token: &str, port: u16) -> String {
-    KILO_PLUGIN_TEMPLATE.replace("@PORT@", &port.to_string()).replace("@TOKEN@", token)
+    plugin_text(KILO_PLUGIN_TEMPLATE, "kilo", token, port)
 }
 
 /// GitHub Copilot CLI reads every `*.json` in `~/.copilot/hooks/`: NEXUS owns one file there. `agentStop` is the end
@@ -1745,10 +1703,6 @@ pub fn record_event_at(agent: Agent, kind: EventKind, at_ms: u64, tail: Option<S
     }
 }
 
-pub fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 fn last_index(q: &VecDeque<AgentEvent>, agent: Agent, kind: EventKind) -> Option<usize> {
     q.iter().rposition(|e| e.agent == agent.name() && e.kind == kind)
 }
@@ -1967,15 +1921,7 @@ impl HookAction {
 }
 
 fn norm(text: &str) -> String {
-    let mut t = text
-        .to_lowercase()
-        .replace('\u{2019}', "'")
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut t = crate::util::plain_words(text);
     loop {
         let before = t.clone();
         for p in ["hey nexus ", "nexus ", "okay ", "ok ", "please ", "can you ", "could you ", "alright "] {

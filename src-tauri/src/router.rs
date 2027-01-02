@@ -915,6 +915,24 @@ fn batch_use(provider: Provider, model: &str, system: &str, prompt: &str, spoken
     crate::ai_usage::call(provider.price_id(), model, purpose).text(system.len() + prompt.len())
 }
 
+/// Send it, remember what the service says about its limits, and give the whole answer.
+async fn send_batch(
+    mut ai_use: crate::ai_usage::Call,
+    request: reqwest::RequestBuilder,
+    provider: Provider,
+    model: &str,
+) -> Result<serde_json::Value, String> {
+    let resp = ai_use.send(request).await.map_err(|e| format!("request failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(refused_reply(provider, model, resp).await);
+    }
+    crate::cloud_refusals::note_answer(provider.service(), model);
+    crate::cloud_refusals::log_remaining(provider.service(), model, resp.headers());
+    let json = resp.json().await.map_err(|e| format!("response parse error: {e}"))?;
+    ai_use.reply(&json);
+    Ok(json)
+}
+
 /// Call an OpenAI-compatible chat completions endpoint (Groq, Cerebras).
 /// Both use the same request/response format.
 async fn call_openai_compatible(
@@ -931,29 +949,14 @@ async fn call_openai_compatible(
     let body = chat_body(url, model, system, max_tokens, prompt, spoken);
 
     crate::usage_counter::bump("llm");
-    let mut ai_use = batch_use(provider, model, system, prompt, spoken);
+    let ai_use = batch_use(provider, model, system, prompt, spoken);
     let request = client
         .post(endpoint(url))
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Content-Type", "application/json")
         .json(&body)
         .timeout(provider_timeout(spoken));
-    let resp = ai_use
-        .send(request)
-        .await
-        .map_err(|e| format!("request failed: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(refused_reply(provider, model, resp).await);
-    }
-    crate::cloud_refusals::note_answer(provider.service(), model);
-    crate::cloud_refusals::log_remaining(provider.service(), model, resp.headers());
-
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("response parse error: {}", e))?;
-    ai_use.reply(&json);
+    let json = send_batch(ai_use, request, provider, model).await?;
 
     let text = json["choices"][0]["message"]["content"]
         .as_str()
@@ -995,27 +998,13 @@ async fn call_gemini(
     });
 
     crate::usage_counter::bump("llm");
-    let mut ai_use = batch_use(Provider::Gemini, GEMINI_MODEL, system, prompt, spoken);
+    let ai_use = batch_use(Provider::Gemini, GEMINI_MODEL, system, prompt, spoken);
     let request = client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&body)
         .timeout(provider_timeout(spoken));
-    let resp = ai_use
-        .send(request)
-        .await
-        .map_err(|e| format!("request failed: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(refused_reply(Provider::Gemini, model, resp).await);
-    }
-    crate::cloud_refusals::note_answer(Provider::Gemini.service(), model);
-
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("response parse error: {}", e))?;
-    ai_use.reply(&json);
+    let json = send_batch(ai_use, request, Provider::Gemini, model).await?;
 
     let text = json["candidates"][0]["content"]["parts"][0]["text"]
         .as_str()

@@ -143,18 +143,6 @@ pub(crate) fn clip(s: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
-pub(crate) fn md_escape(s: &str) -> String {
-    s.chars()
-        .flat_map(|c| {
-            if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|') {
-                vec!['\\', c]
-            } else {
-                vec![c]
-            }
-        })
-        .collect()
-}
-
 pub fn ago_phrase(now: i64, ts: i64) -> String {
     let d = (now - ts).max(0);
     match d {
@@ -463,13 +451,13 @@ pub fn build(input: &Input) -> Option<Briefing> {
     if let Some(o) = &input.overnight {
         md.push_str("### Before the shutdown\n");
         for l in &o.lines {
-            md.push_str(&format!("- {}\n", md_escape(l)));
+            md.push_str(&format!("- {}\n", crate::util::md_escape(l)));
         }
         md.push('\n');
     }
     if let Some(s) = &input.session {
         md.push_str("### Open when you left\n");
-        md.push_str(&format!("- {} — {}\n\n", md_escape(&s.summary), ago_phrase(input.now, s.left_at)));
+        md.push_str(&format!("- {} — {}\n\n", crate::util::md_escape(&s.summary), ago_phrase(input.now, s.left_at)));
     }
     let recents: Vec<&ResumeEntry> = input
         .resume
@@ -482,7 +470,7 @@ pub fn build(input: &Input) -> Option<Briefing> {
         for r in recents {
             md.push_str(&format!(
                 "- {} — {}\n",
-                md_escape(&describe(&r.sample)),
+                crate::util::md_escape(&describe(&r.sample)),
                 ago_phrase(input.now, r.last_seen)
             ));
         }
@@ -491,14 +479,14 @@ pub fn build(input: &Input) -> Option<Briefing> {
     if !input.events.is_empty() {
         md.push_str("### Today's calendar\n");
         for e in &input.events {
-            md.push_str(&format!("- {} — {}\n", md_escape(&e.summary), e.when_label));
+            md.push_str(&format!("- {} — {}\n", crate::util::md_escape(&e.summary), e.when_label));
         }
         md.push('\n');
     }
     if !open.is_empty() {
         md.push_str(&format!("### Open ({})\n", open.len()));
         for o in &open {
-            md.push_str(&format!("- {}\n", md_escape(o)));
+            md.push_str(&format!("- {}\n", crate::util::md_escape(o)));
         }
         md.push('\n');
     }

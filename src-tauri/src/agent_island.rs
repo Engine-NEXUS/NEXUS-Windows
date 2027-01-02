@@ -242,7 +242,7 @@ const PREVIEW_MS: u64 = 10_000;
 /// can be judged without a running agent.
 #[tauri::command]
 pub fn agent_island_preview() {
-    *PREVIEW_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = crate::agent_hooks::now_ms() + PREVIEW_MS;
+    *PREVIEW_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = crate::util::unix_ms() + PREVIEW_MS;
     crate::agent_monitor::mark_dirty();
 }
 
@@ -292,7 +292,7 @@ impl Island {
     pub fn tick(&mut self, app: &AppHandle, hover: bool, scale: f64) {
         let Some((wanted, approvals, logos, finished)) = self.last else { return };
         let scale = clamp_scale(scale);
-        let now = crate::agent_hooks::now_ms();
+        let now = crate::util::unix_ms();
         let inside = self.shown != Mode::Hidden && cursor_inside(app, self.shown, logos, finished, scale);
         let mode = self.sm.step(&In { now_ms: now, wanted, approvals, inside, hover });
         let hot = inside && mode == Mode::Collapsed;

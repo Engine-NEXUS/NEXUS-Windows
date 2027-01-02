@@ -776,7 +776,7 @@ pub fn alarm_set_line(in_secs: Option<u32>, r: Resolved, label: &str) -> String 
 /// The alarm as the generic event the stage draws. Pure.
 pub fn alarm_event(at_ms: i64, label: &str, spoken: &str, now_ms: i64) -> ReminderEvent {
     let clock = clock_of_ms(at_ms);
-    let title: String = if label.is_empty() { clock.clone() } else { crate::directions::cap_first(label) }.chars().take(MAX_TITLE_CHARS).collect();
+    let title: String = if label.is_empty() { clock.clone() } else { crate::util::capitalize(label) }.chars().take(MAX_TITLE_CHARS).collect();
     let alert = if label.is_empty() { format!("Sir, it's {clock}. Your alarm.") } else { format!("Sir, it's {clock}. Time for {}.", you_form(label)) };
     ReminderEvent {
         id: unique_id("alarm", now_ms),
@@ -798,7 +798,7 @@ fn unique_id(prefix: &str, now_ms: i64) -> String {
 
 /// The reminder as the generic event the stage draws. Pure.
 pub fn reminder_event(task: &str, at_ms: i64, spoken: &str, now_ms: i64) -> ReminderEvent {
-    let title: String = crate::directions::cap_first(task).chars().take(MAX_TITLE_CHARS).collect();
+    let title: String = crate::util::capitalize(task).chars().take(MAX_TITLE_CHARS).collect();
     ReminderEvent {
         id: unique_id("voice", now_ms),
         kind: "reminder".to_string(),
@@ -813,7 +813,7 @@ pub fn reminder_event(task: &str, at_ms: i64, spoken: &str, now_ms: i64) -> Remi
 
 /// The timer as the generic event the stage draws. Pure.
 pub fn timer_event(secs: u32, label: &str, spoken: &str, now_ms: i64) -> ReminderEvent {
-    let title: String = if label.is_empty() { duration_phrase(secs) } else { crate::directions::cap_first(label) }.chars().take(MAX_TITLE_CHARS).collect();
+    let title: String = if label.is_empty() { duration_phrase(secs) } else { crate::util::capitalize(label) }.chars().take(MAX_TITLE_CHARS).collect();
     let alert = if label.is_empty() { "Sir, your timer is done.".to_string() } else { format!("Sir, your {label} timer is done.") };
     ReminderEvent {
         id: unique_id("timer", now_ms),
@@ -830,7 +830,7 @@ pub fn timer_event(secs: u32, label: &str, spoken: &str, now_ms: i64) -> Reminde
 /// What is said when one fires; a reminder that came due while NEXUS was off says so. Pure.
 pub fn fire_line(ev: &ReminderEvent, now_ms: i64) -> String {
     if now_ms - ev.at_ms > LATE_AFTER_MS {
-        format!("Sorry sir, this one is late. {}", ev.alert.strip_prefix("Sir, ").map(crate::directions::cap_first).unwrap_or_else(|| ev.alert.clone()))
+        format!("Sorry sir, this one is late. {}", ev.alert.strip_prefix("Sir, ").map(crate::util::capitalize).unwrap_or_else(|| ev.alert.clone()))
     } else {
         ev.alert.clone()
     }

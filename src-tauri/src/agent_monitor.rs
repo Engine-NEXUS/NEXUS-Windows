@@ -814,7 +814,7 @@ pub fn ingest(query: &str, body: &str) {
     if let Some(ev) = parse(query, body) {
         let tool = serde_json::from_str::<Value>(body).ok().and_then(|v| v.get("tool_name").and_then(|t| t.as_str()).map(|t| clean_token(t, 40)));
         let key = format!("{}:{}", ev.agent.name(), ev.session_id);
-        let now = crate::agent_hooks::now_ms();
+        let now = crate::util::unix_ms();
         // what the agent says about this stop (an error; background work still running): only a Stop carries it
         let (failed, fully_idle) = if matches!(ev.kind, Kind::Stop) {
             crate::agent_hooks::parse_event(query, body).map_or((false, None), |p| (p.info.ok == Some(false), p.info.fully_idle))
@@ -949,7 +949,7 @@ fn pending_approvals() -> Vec<(u64, String)> {
 
 /// Everything that works, also behind a closed window: for questions, and for an order that must reach every agent.
 pub fn snapshot_now() -> Snapshot {
-    let now = crate::agent_hooks::now_ms();
+    let now = crate::util::unix_ms();
     let mut m = lock_monitor();
     m.prune(now);
     m.snapshot(now)
@@ -957,7 +957,7 @@ pub fn snapshot_now() -> Snapshot {
 
 /// What the bar shows and the screen is held on for.
 pub fn bar_now() -> Snapshot {
-    let now = crate::agent_hooks::now_ms();
+    let now = crate::util::unix_ms();
     let mut m = lock_monitor();
     m.prune(now);
     m.on_the_bar(now)
@@ -1090,14 +1090,14 @@ pub fn request_approval_alive(req: ApprovalRequest, timeout: Duration, alive: &d
     if !ENABLED.load(Ordering::Relaxed) {
         return None;
     }
-    let now = crate::agent_hooks::now_ms();
+    let now = crate::util::unix_ms();
     let id = lock_monitor().add_approval(req.agent, &req.session_id, req.cwd.as_deref(), req.tool, req.summary, req.question, now, timeout)?;
     let slot = Arc::new(Slot { decision: Mutex::new(None), cv: Condvar::new() });
     lock_waiters().push((id, slot.clone()));
     DIRTY.store(true, Ordering::Relaxed);
     let decision = wait_for_alive(&slot, timeout, alive);
     lock_waiters().retain(|(i, _)| *i != id);
-    lock_monitor().remove_approval(id, crate::agent_hooks::now_ms());
+    lock_monitor().remove_approval(id, crate::util::unix_ms());
     DIRTY.store(true, Ordering::Relaxed);
     if decision.as_deref() == Some(ANSWERED_ELSEWHERE) {
         return None;
@@ -1287,7 +1287,7 @@ pub fn start(app: tauri::AppHandle) {
                 // a burst of window events (a drag sends dozens) is answered once
                 tokio::time::sleep(Duration::from_millis(12)).await;
             }
-            let now = crate::agent_hooks::now_ms();
+            let now = crate::util::unix_ms();
             if now.saturating_sub(gone_at) >= 1_000 {
                 gone_at = now;
                 crate::agent_gone::poll(now);

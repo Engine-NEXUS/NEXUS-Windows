@@ -20,10 +20,7 @@ import {
   type FiredNotice,
   type ReminderEvent,
 } from "./reminderModel";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 const RING = 56.55; // circumference of a 9 px radius circle
 

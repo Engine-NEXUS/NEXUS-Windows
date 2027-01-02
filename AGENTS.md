@@ -55,6 +55,8 @@ CI ratchets, whose baselines in `scripts/baselines/` may only shrink:
 - Colours come from `frontend/src/theme/tokens.css`. New hard-coded colours fail.
 - Every early turn end in the frontend goes through the shared helper or carries `turn-end:keep-raw <reason>`.
 - Rust functions over 300 lines may only shrink (`long-functions.txt`); new ones stay under it.
+- Eight equal lines in two places count as copied code, which may only shrink (`copied-code.txt`): share a function instead.
+  Small helpers (clock, capital letter, words, encoding) are in `src-tauri/src/util.rs`; `frontend/src/tauri.ts` asks Rust.
 - A panic must never end the app: no `panic = "abort"`, and shared locks use `.lock().unwrap_or_else(|e| e.into_inner())`.
 - Never run a gate with `--update` to hide a new problem.
 

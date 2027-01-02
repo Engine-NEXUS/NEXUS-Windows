@@ -1,7 +1,6 @@
 // Pure resolver for app and website logos shown on the ActionReceipt card.
 // Maps a subject (app display name, executable name, or URL/host) to a known activity-logos SVG id.
 
-import { KNOWN_ICONS } from "../notify-toast/ProviderLogo";
 import activityIconColors from "../settings-sidebar/hub/activityIconColors.json";
 
 /**
@@ -103,13 +102,12 @@ export const KNOWN_ACTIVITY_LOGOS = new Set<string>([
 ]);
 
 /**
- * Returns true if the id exists in KNOWN_ICONS, activityIconColors.json, or KNOWN_ACTIVITY_LOGOS.
+ * Returns true if the id exists in KNOWN_ACTIVITY_LOGOS or activityIconColors.json.
  */
 export function isKnownLogoId(id: string): boolean {
   if (!id) return false;
   return (
     KNOWN_ACTIVITY_LOGOS.has(id) ||
-    KNOWN_ICONS.has(id) ||
     id in (activityIconColors as Record<string, string>)
   );
 }

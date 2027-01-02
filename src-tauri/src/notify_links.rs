@@ -49,19 +49,6 @@ pub enum OpenAction {
     FocusAgent { cwd: String },
 }
 
-/// Percent-encode everything except RFC 3986 unreserved characters. Pure.
-pub fn enc(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 fn no_bad_chars(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_URL && !s.chars().any(|c| c.is_control() || c.is_whitespace() || "\"'<>\\`".contains(c))
 }
@@ -169,7 +156,7 @@ fn url(v: &mut Vec<OpenAction>, u: String) {
 
 fn gmail_base(account: &Option<String>) -> String {
     match account {
-        Some(a) => format!("https://mail.google.com/mail/?authuser={}", enc(a)),
+        Some(a) => format!("https://mail.google.com/mail/?authuser={}", crate::util::url_encode(a)),
         None => "https://mail.google.com/mail/".to_string(),
     }
 }
@@ -208,7 +195,7 @@ pub fn open_ladder(provider: Provider, target: &Target, h: &OpenHints) -> Vec<Op
         Target::Gmail { thread_id, message_id } => {
             let base = gmail_base(&h.gmail_account);
             if let Some(m) = h.rfc822_id.as_deref() {
-                url(&mut v, format!("{base}#search/{}", enc(&format!("rfc822msgid:{m}"))));
+                url(&mut v, format!("{base}#search/{}", crate::util::url_encode(&format!("rfc822msgid:{m}"))));
             }
             if let Some(m) = message_id {
                 url(&mut v, format!("{base}#all/{m}"));

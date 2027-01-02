@@ -155,10 +155,6 @@ impl OpenError {
 
 // ── pure helpers ─────────────────────────────────────────────────────────────
 
-fn enc(s: &str) -> String {
-    crate::place_card::enc(s)
-}
-
 /// `"17.36,78.47"` -> a point, when the whole text is two valid numbers. Pure.
 pub fn parse_point(text: &str) -> Option<(f64, f64)> {
     let (a, b) = text.trim().split_once(',')?;
@@ -202,7 +198,7 @@ pub fn profile_path(base: &str, mode: TravelMode) -> Option<String> {
 
 /// The geocoder request address. Every byte of the query is percent-encoded. Pure.
 pub fn geocode_url(base: &str, query: &str) -> String {
-    format!("{}/search?q={}&format=jsonv2&limit=1&accept-language=en&extratags=1", base.trim_end_matches('/'), enc(query.trim()))
+    format!("{}/search?q={}&format=jsonv2&limit=1&accept-language=en&extratags=1", base.trim_end_matches('/'), crate::util::url_encode(query.trim()))
 }
 
 /// Like `geocode_url`, but asks for several candidates and, when `near` is known, prefers the ones around it. The
@@ -211,7 +207,7 @@ pub fn geocode_url_near(base: &str, query: &str, near: Option<(f64, f64)>) -> St
     let mut u = format!(
         "{}/search?q={}&format=jsonv2&limit=5&accept-language=en&extratags=1&addressdetails=1",
         base.trim_end_matches('/'),
-        enc(query.trim())
+        crate::util::url_encode(query.trim())
     );
     if let Some((lat, lon)) = near {
         u.push_str(&format!("&viewbox={:.4},{:.4},{:.4},{:.4}&bounded=0", lon - 2.0, lat + 2.0, lon + 2.0, lat - 2.0));

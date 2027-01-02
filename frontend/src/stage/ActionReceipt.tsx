@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useOrbRect, type OrbRect } from "./useOrbRect";
 import { actionReceiptSlot } from "./layoutSlots";
 import { getOrbFollow, placeReceipt, subscribeOrbFollow } from "./orbFollow";
 import {
@@ -9,13 +10,6 @@ import {
 } from "./actionReceiptModel";
 import { receiptDisplayName, receiptLogoId } from "./receiptLogo";
 import { ProviderLogo } from "../notify-toast/ProviderLogo";
-
-interface OrbRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 export interface ActionReceiptCardProps {
   receipt: ActionReceiptType;
@@ -130,25 +124,7 @@ export function ActionReceipt() {
   }, []);
 
   // Track stage orb rect
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    void (async () => {
-      const { listen } = await import("@tauri-apps/api/event");
-      unlisten = await listen<OrbRect>("stage:orb_rect", (event) => {
-        if (event.payload) setRect(event.payload);
-      });
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const pending = await invoke<OrbRect | null>("get_pending_orb_rect");
-        if (pending) setRect(pending);
-      } catch {
-        /* non-Tauri (tests) — no-op */
-      }
-    })();
-    return () => {
-      unlisten?.();
-    };
-  }, []);
+  useOrbRect(setRect);
 
   // Direct DOM mutation for positioning (CSP-safe, inline style props are dropped)
   const applyPosition = (el: HTMLDivElement | null) => {

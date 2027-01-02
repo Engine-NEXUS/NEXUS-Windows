@@ -499,10 +499,6 @@ fn read_request(stream: &mut TcpStream) -> Option<Result<HttpReq, HttpResp>> {
 static LIMITS: std::sync::Mutex<Option<Limits>> = std::sync::Mutex::new(None);
 static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 /// Get or create the token (keychain). Separate from the webhook's and the agent hooks'.
 pub fn token() -> String {
     if let Some(t) = crate::auth_vault::get_api_key(TOKEN_SERVICE).filter(|t| !t.is_empty()) {
@@ -567,7 +563,7 @@ fn serve<R: tauri::Runtime>(app: tauri::AppHandle<R>, mut stream: TcpStream) {
             let cfg = Cfg { enabled: true, token: &t, port: PORT };
             let mut g = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
             let limits = g.get_or_insert_with(Limits::default);
-            handle(&req, &cfg, limits, now_ms(), &AppBackend { app })
+            handle(&req, &cfg, limits, crate::util::unix_ms(), &AppBackend { app })
         }
     };
     write_resp(&mut stream, &response);

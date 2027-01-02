@@ -1,4 +1,5 @@
 import { useAssistant } from "../store/assistant";
+import { isTauri } from "../tauri";
 
 /**
  * Ghost hot-mic loop — keeps the command mic open across turns while a
@@ -82,13 +83,6 @@ export function clearGhostParked(): void {
 
 export function isGhostParked(): boolean {
   return parked;
-}
-
-function isTauri(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof (window as any).__TAURI_INTERNALS__ !== "undefined"
-  );
 }
 
 /**

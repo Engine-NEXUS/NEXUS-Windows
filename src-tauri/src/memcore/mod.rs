@@ -498,17 +498,6 @@ pub fn recall(app_data_dir: &Path, query: &str, limit: usize) -> Option<Vec<(Str
     })
 }
 
-fn md_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
 fn age_label(now: i64, ts: i64) -> String {
     let days = ((now - ts).max(0)) / 86_400;
     match days {
@@ -533,8 +522,8 @@ pub fn card_markdown(rows: &[store::Row], st: &Status, now: i64) -> String {
         for r in &said {
             md.push_str(&format!(
                 "- **{}**: {} — {}\n",
-                md_escape(&r.key.replace('_', " ")),
-                md_escape(&r.value),
+                crate::util::md_escape(&r.key.replace('_', " ")),
+                crate::util::md_escape(&r.value),
                 age_label(now, r.created)
             ));
         }
@@ -545,8 +534,8 @@ pub fn card_markdown(rows: &[store::Row], st: &Status, now: i64) -> String {
         for r in &learned {
             md.push_str(&format!(
                 "- **{}**: {} — {}, last used {}\n",
-                md_escape(&r.key.replace('_', " ")),
-                md_escape(&r.value),
+                crate::util::md_escape(&r.key.replace('_', " ")),
+                crate::util::md_escape(&r.value),
                 r.source.replace(':', " "),
                 age_label(now, r.last_seen)
             ));
@@ -557,7 +546,7 @@ pub fn card_markdown(rows: &[store::Row], st: &Status, now: i64) -> String {
         md.push_str(&format!("### Recent conversations ({})\n", eps.len()));
         for r in eps.iter().take(3) {
             let t: String = r.value.chars().take(60).collect();
-            md.push_str(&format!("- {} — {}\n", md_escape(&t), age_label(now, r.last_seen)));
+            md.push_str(&format!("- {} — {}\n", crate::util::md_escape(&t), age_label(now, r.last_seen)));
         }
         md.push('\n');
     }

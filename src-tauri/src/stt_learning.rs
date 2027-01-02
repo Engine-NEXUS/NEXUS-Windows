@@ -18,7 +18,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 use tokio::sync::Mutex;
 
 /// Number of consistent corrections required before auto-applying.
@@ -185,7 +185,7 @@ impl SttLearningState {
             }
 
             // Skip if the words are too different (Levenshtein > 3)
-            let dist = levenshtein(&from, &to);
+            let dist = crate::util::levenshtein(&from, &to);
             if dist > 3 {
                 tracing::debug!(
                     "stt_learning: \"{}\" ΓåÆ \"{}\" distance {} too large, skipping",
@@ -204,14 +204,14 @@ impl SttLearningState {
                 context_before: context_before.clone(),
                 count: 0,
                 auto_apply: false,
-                first_seen: now_unix(),
-                last_seen: now_unix(),
+                first_seen: crate::util::unix_secs(),
+                last_seen: crate::util::unix_secs(),
                 hits: 0,
                 last_hit: 0,
             });
 
             entry.count += 1;
-            entry.last_seen = now_unix();
+            entry.last_seen = crate::util::unix_secs();
 
             if entry.count >= LEARN_THRESHOLD && !entry.auto_apply {
                 entry.auto_apply = true;
@@ -260,7 +260,7 @@ impl SttLearningState {
             match corrections.values_mut().find(|c| c.from == from && c.to == to) {
                 Some(c) => {
                     c.hits = c.hits.saturating_add(1);
-                    c.last_hit = now_unix();
+                    c.last_hit = crate::util::unix_secs();
                     true
                 }
                 None => false,
@@ -349,48 +349,9 @@ fn word_diff(failed: &str, succeeded: &str) -> Vec<WordDiff> {
     diffs
 }
 
-/// Compute Levenshtein edit distance between two strings.
-fn levenshtein(a: &str, b: &str) -> usize {
-    let a_chars: Vec<char> = a.chars().collect();
-    let b_chars: Vec<char> = b.chars().collect();
-    let a_len = a_chars.len();
-    let b_len = b_chars.len();
-
-    if a_len == 0 {
-        return b_len;
-    }
-    if b_len == 0 {
-        return a_len;
-    }
-
-    let mut prev: Vec<usize> = (0..=b_len).collect();
-    let mut curr: Vec<usize> = vec![0; b_len + 1];
-
-    for i in 1..=a_len {
-        curr[0] = i;
-        for j in 1..=b_len {
-            let cost = if a_chars[i - 1] == b_chars[j - 1] { 0 } else { 1 };
-            curr[j] = (prev[j] + 1)
-                .min(curr[j - 1] + 1)
-                .min(prev[j - 1] + cost);
-        }
-        std::mem::swap(&mut prev, &mut curr);
-    }
-
-    prev[b_len]
-}
-
 /// Create a lookup key from context + from word.
 fn make_key(context: &str, from: &str) -> String {
     format!("{}|{}", context, from)
-}
-
-/// Get the current Unix timestamp in seconds.
-fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 /// Get the path to the learned corrections JSON file.
@@ -515,18 +476,18 @@ mod tests {
 
     #[test]
     fn test_levenshtein() {
-        assert_eq!(levenshtein("zink", "zync"), 2); // iΓåÆy + kΓåÆc
-        assert_eq!(levenshtein("cervix", "servx"), 2); // cΓåÆs + delete i
-        assert_eq!(levenshtein("hello", "hello"), 0);
-        assert_eq!(levenshtein("abc", "xyz"), 3);
-        assert_eq!(levenshtein("zinc", "zync"), 1); // iΓåÆy only
+        assert_eq!(crate::util::levenshtein("zink", "zync"), 2); // iΓåÆy + kΓåÆc
+        assert_eq!(crate::util::levenshtein("cervix", "servx"), 2); // cΓåÆs + delete i
+        assert_eq!(crate::util::levenshtein("hello", "hello"), 0);
+        assert_eq!(crate::util::levenshtein("abc", "xyz"), 3);
+        assert_eq!(crate::util::levenshtein("zinc", "zync"), 1); // iΓåÆy only
     }
 
     #[test]
     fn test_levenshtein_edge() {
-        assert_eq!(levenshtein("", "abc"), 3);
-        assert_eq!(levenshtein("abc", ""), 3);
-        assert_eq!(levenshtein("", ""), 0);
+        assert_eq!(crate::util::levenshtein("", "abc"), 3);
+        assert_eq!(crate::util::levenshtein("abc", ""), 3);
+        assert_eq!(crate::util::levenshtein("", ""), 0);
     }
 
     #[test]

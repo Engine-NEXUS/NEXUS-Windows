@@ -106,17 +106,7 @@ pub fn delivery_reason(
 /// Pure: is this provider muted? Muted providers drop the toast, but failures from GitHub or deploy
 /// services are never muted silently.
 pub fn is_muted(provider: Provider, status: Status, muted: &[String]) -> bool {
-    let id = match provider {
-        Provider::GitHub => "github",
-        Provider::Gmail => "mail",
-        Provider::Vercel => "vercel",
-        Provider::Render => "render",
-        Provider::Netlify => "netlify",
-        Provider::Supabase => "supabase",
-        Provider::WhatsApp => "whatsapp",
-        Provider::Calendar => "calendar",
-        Provider::Agent => "agent",
-    };
+    let id = crate::notify_hub::provider_id(provider);
     let is_in_muted = muted.iter().any(|m| {
         let m = m.trim().to_ascii_lowercase();
         m == id || (id == "mail" && m == "gmail") || (id == "gmail" && m == "mail")

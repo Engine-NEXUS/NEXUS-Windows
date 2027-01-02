@@ -1041,22 +1041,30 @@ pub async fn speak_text(
         "voiceId": voice_id,
     }));
     // Save and set system volume with RAII lease
-    let volume_lease = crate::volume::acquire_speech_lease(tts_volume_pct, crate::commands::read_pause_media(&app));
+    speak_out(app, &meeting, (audio, sample_rate, caption), tts_volume_pct, request_id.as_deref(), &text, my_generation).await
+}
+
+/// Play one line at the owner's volume, and hand the microphone back when its sound has died away.
+async fn speak_out(
+    app: tauri::AppHandle,
+    meeting: &MeetingState,
+    (audio, sample_rate, caption): (Vec<f32>, u32, CaptionTrack),
+    volume_pct: u8,
+    request_id: Option<&str>,
+    text: &str,
+    my_generation: usize,
+) -> Result<(), String> {
+    let volume_lease = crate::volume::acquire_speech_lease(volume_pct, crate::commands::read_pause_media(&app));
     let _keep_awake_lease = crate::keep_awake::acquire_lease();
-
-    // Play audio
     let play_result = play_audio(audio, sample_rate, my_generation, caption, app.clone()).await;
-
-    // Release lease
     drop(volume_lease);
 
-    // Grace period (short for the typing start line: the user speaks as soon as it ends)
-    tokio::time::sleep(tail_for(request_id.as_deref(), &text)).await;
+    // Grace period; short when the owner speaks as soon as the line ends (it asks something, or typing starts).
+    tokio::time::sleep(tail_for(request_id, text)).await;
     meeting.set_tts_playing(false);
     if play_result.is_ok() {
-        maybe_preopen_follow_up(&app, &meeting, request_id.as_deref(), &text, my_generation);
+        maybe_preopen_follow_up(&app, meeting, request_id, text, my_generation);
     }
-
     play_result
 }
 
@@ -1338,23 +1346,7 @@ pub async fn speak_cached(
 
     // Read TTS volume and acquire lease
     let tts_volume_pct = read_tts_volume(&app);
-    let volume_lease = crate::volume::acquire_speech_lease(tts_volume_pct, crate::commands::read_pause_media(&app));
-    let _keep_awake_lease = crate::keep_awake::acquire_lease();
-
-    // Play
-    let play_result = play_audio(audio, sample_rate, my_generation, caption, app.clone()).await;
-
-    // Release lease
-    drop(volume_lease);
-
-    // Grace period (short when the line asks something: the answer follows at once)
-    tokio::time::sleep(tail_for(request_id.as_deref(), &text)).await;
-    meeting.set_tts_playing(false);
-    if play_result.is_ok() {
-        maybe_preopen_follow_up(&app, &meeting, request_id.as_deref(), &text, my_generation);
-    }
-
-    play_result
+    speak_out(app, &meeting, (audio, sample_rate, caption), tts_volume_pct, request_id.as_deref(), &text, my_generation).await
 }
 
 /// 2-tier synthesis fallback: edge-tts (cloud, primary) → Kokoro (local, only when the cloud is
@@ -2953,6 +2945,8 @@ mod question_tail_tests {
     fn every_spoken_path_takes_its_wait_from_one_place() {
         let src = include_str!("tts.rs");
         let body = src.split("mod question_tail_tests").next().unwrap();
-        assert_eq!(body.matches("tail_for(request_id.as_deref(), &text)").count(), 4, "four speaking paths");
+        assert_eq!(body.matches("tail_for(request_id.as_deref(), &text)").count(), 2, "two speaking paths that play by themselves");
+        assert_eq!(body.matches(" speak_out(app, ").count(), 2, "and two that leave it to speak_out");
+        assert!(body.split("async fn speak_out(").nth(1).unwrap().split("\n}\n").next().unwrap().contains("tail_for(request_id, text)"));
     }
 }

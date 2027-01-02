@@ -8,6 +8,7 @@ fn install_new_request(_:Subsystem)->(String,Arc<AtomicBool>){("fixture".into(),
 fn is_cancelled(c:&Arc<AtomicBool>)->bool{c.load(Ordering::Relaxed)}
 fn speak_line<R:Runtime>(_:&AppHandle<R>,_:String,_:&str){}
 fn clear_active_request(_:&str){}
+fn local_result(request_id:String,subsystem:Subsystem)->ProcessResult{ProcessResult{request_id,subsystem,handled_locally:true}}
 fn say_and_finish<R:Runtime>(_:&AppHandle<R>,request_id:String,_:String)->Result<ProcessResult,String>{Ok(ProcessResult{request_id,subsystem:Subsystem::LocalCommand,handled_locally:true})}
 async fn drain_ghost_followups<R:Runtime>(_:&AppHandle<R>){}
 include!(concat!(env!("OUT_DIR"),"/orchestration.rs"));

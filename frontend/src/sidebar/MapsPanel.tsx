@@ -1,8 +1,5 @@
 import { useEffect, useState } from "react";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 /** Only Google's Maps Embed endpoint may be framed here; anything else (a stale or forged payload) is ignored. */
 export function isEmbedSrc(url: unknown): url is string {

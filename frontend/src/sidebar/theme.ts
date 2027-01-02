@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
+import { isTauri } from "../tauri";
 
 /** What a window actually renders. */
 export type ThemeMode = "light" | "dark";
@@ -8,10 +9,6 @@ export type ThemePreference = ThemeMode | "system";
 
 export const THEME_STORAGE_KEY = "nexus-theme-mode";
 export const THEME_EVENT = "nexus:theme-change";
-
-function isTauri(): boolean {
-  return typeof window !== "undefined" && typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
 
 /** Normalise any stored or legacy value to a preference; unknown falls back to dark (the long-standing default). */
 export function normalizePreference(raw: unknown): ThemePreference {

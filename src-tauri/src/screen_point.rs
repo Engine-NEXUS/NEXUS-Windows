@@ -252,23 +252,8 @@ fn words_of(name: &str) -> Vec<String> {
     plain
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(|w| DIGITS.iter().position(|d| *d == w).map_or_else(|| one_spelling(w), |n| n.to_string()))
+        .map(|w| DIGITS.iter().position(|d| *d == w).map_or_else(|| crate::click_target::one_spelling(w), |n| n.to_string()))
         .collect()
-}
-
-/// British and American spelling made the same: Windows says "Colours" in India and Britain, speech to text writes
-/// "colors". Only for comparing, so the result need not be a word ("rise" becomes "rize" on both sides). Pure.
-fn one_spelling(word: &str) -> String {
-    const PAIRS: &[(&str, &str)] = &[
-        ("colour", "color"), ("favour", "favor"), ("behaviour", "behavior"), ("neighbour", "neighbor"), ("flavour", "flavor"), ("honour", "honor"), ("labour", "labor"),
-        ("centre", "center"), ("theatre", "theater"), ("grey", "gray"), ("catalogue", "catalog"), ("dialogue", "dialog"), ("licence", "license"), ("programme", "program"),
-        ("cancelled", "canceled"), ("labelled", "labeled"), ("analyse", "analyze"),
-    ];
-    const ENDS: &[(&str, &str)] = &[("ise", "ize"), ("ised", "ized"), ("ises", "izes"), ("ising", "izing"), ("isation", "ization")];
-    if let Some((from, to)) = PAIRS.iter().find(|(from, _)| word.contains(from)) {
-        return word.replace(from, to);
-    }
-    ENDS.iter().find_map(|(from, to)| word.strip_suffix(from).map(|stem| format!("{stem}{to}"))).unwrap_or_else(|| word.to_string())
 }
 
 /// The same button under other names.

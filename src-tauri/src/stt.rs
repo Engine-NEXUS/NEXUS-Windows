@@ -510,115 +510,8 @@ pub async fn transcribe_audio(
 ) -> Result<String, String> {
     tracing::info!("stt: received {} samples for transcription", samples.len());
 
-    match check_audio_pre_gate(&samples) {
-        AudioPreGate::TooShort => {
-            tracing::info!("stt: buffer too short ({} samples), skipping STT", samples.len());
-            mark_path(5);
-            return Ok("".to_string());
-        }
-        AudioPreGate::LowEnergy => {
-            let rms = audio_rms(&samples);
-            tracing::info!("stt: audio energy below threshold (RMS {:.5} < 0.005), skipping STT", rms);
-            mark_path(6);
-            return Ok("".to_string());
-        }
-        AudioPreGate::Pass => {}
-    }
-
-    // Read API keys from settings
-    let deepgram_key = crate::commands::read_api_key(&app, "deepgram");
-    let groq_key = crate::commands::read_groq_api_key(&app);
-    let local_only = crate::commands::read_local_stt_only(&app);
-
-    let groq_refused = !groq_key.is_empty() && commands_refused(&app);
-    let plan = choose_route(local_only, !deepgram_key.is_empty() && !deepgram_refused(&app), !groq_key.is_empty() && !groq_refused);
-
-    if plan.first() == Some(&SttEngine::Local) {
-        if local_only {
-            tracing::info!("stt: localSttOnly=true, using local whisper (privacy mode)");
-            mark_path(4);
-        } else if groq_refused {
-            tracing::info!("stt: Groq refused lately, using the local engine at once");
-            mark_path(2);
-        } else {
-            tracing::info!("stt: no groq/deepgram key, using local whisper directly");
-            mark_path(3);
-        }
-    }
-
-    if plan.contains(&SttEngine::Deepgram) {
-        match crate::stt_deepgram::transcribe_with_deepgram(&samples, &deepgram_key, &state.client).await {
-            Ok(text) => {
-                let filtered = filter_transcript_counted(&text);
-                mark_path(8);
-                heard_by("deepgram");
-                mark_filtered(&text, &filtered);
-                tracing::info!("stt: deepgram transcript: '{}'", loggable(&filtered));
-                return Ok(filtered);
-            }
-            Err(e) => {
-                let err = SttError::from_error_message(&e);
-                if should_fall_back(&err) {
-                    tracing::warn!("stt: deepgram failed ({}), falling back to Groq LPU pipeline", e);
-                } else {
-                    tracing::warn!("stt: deepgram failed with non-fallback error ({})", e);
-                    return Err(e);
-                }
-            }
-        }
-    }
-
-    if plan.contains(&SttEngine::Groq) {
-        // Use the shared neutral decoder default. The legacy command vocabulary
-        // duplicated a single owner utterance in controlled same-clip replays.
-        let log = crate::commands::read_stt_log_confidence(&app);
-        let groq_result = groq_command(&app, &samples, &groq_key, &state.client, None, log).await;
-        match groq_result {
-            Ok((text, path)) => {
-                let filtered = filter_transcript_counted(&text);
-                mark_path(path);
-                heard_by(engine_of(path));
-                mark_filtered(&text, &filtered);
-                if filtered != text {
-                    tracing::info!("stt: filtered hallucination '{}' -> '{}'", loggable(&text), loggable(&filtered));
-                } else {
-                    tracing::info!("stt: groq transcript: '{}'", loggable(&filtered));
-                }
-                return Ok(filtered);
-            }
-            Err(e) => {
-                let err = SttError::from_error_message(&e);
-                if should_fall_back(&err) {
-                    tracing::warn!("stt: groq failed ({}), falling back to local whisper", e);
-                    println!("[STT-ERR] Groq STT failed, falling back to local (slower, may reorder turns): {e}");
-                    mark_path(2);
-                } else {
-                    tracing::warn!("stt: groq failed with non-fallback error ({})", e);
-                    return Err(e);
-                }
-            }
-        }
-    }
-
-    // Fallback: local faster-whisper Python sidecar
-    match transcribe_local(&samples, &state.client).await {
-        // already filtered by `transcribe_local`: the local engine confabulates on silence like the cloud one
-        Ok(text) => {
-            heard_by("local");
-            note_weaker_engine(&app);
-            Ok(text)
-        }
-        Err(e) => {
-            if let Some(text) = groq_after_all(&app, &samples, &state.client, None).await {
-                let filtered = filter_transcript_counted(&text);
-                mark_path(1);
-                mark_filtered(&text, &filtered);
-                return Ok(filtered);
-            }
-            mark_path(7);
-            Err(e)
-        }
-    }
+    let log = crate::commands::read_stt_log_confidence(&app);
+    transcribe_command(&samples, &state.client, Some(&app), None, log).await
 }
 
 /// Transcribe audio samples using the full STT pipeline (Groq → local fallback).
@@ -638,6 +531,17 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
 ) -> Result<String, String> {
     tracing::info!("stt: transcribing {} samples (Rust-side capture)", samples.len());
 
+    transcribe_command(samples, client, app, prompt, false).await
+}
+
+/// One spoken command. `log`: write Groq's confidence numbers to the log.
+async fn transcribe_command<R: tauri::Runtime>(
+    samples: &[i16],
+    client: &reqwest::Client,
+    app: Option<&tauri::AppHandle<R>>,
+    prompt: Option<&'static str>,
+    log: bool,
+) -> Result<String, String> {
     match check_audio_pre_gate(samples) {
         AudioPreGate::TooShort => {
             tracing::info!("stt: buffer too short ({} samples), skipping STT", samples.len());
@@ -653,7 +557,7 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
         AudioPreGate::Pass => {}
     }
 
-    let (text, engine) = raw_transcript(samples, client, app, prompt).await?;
+    let (text, engine) = raw_transcript(samples, client, app, prompt, log).await?;
     let filtered = filter_transcript_counted(&text);
     mark_filtered(&text, &filtered);
     if filtered != text {
@@ -723,6 +627,7 @@ async fn raw_transcript<R: tauri::Runtime>(
     client: &reqwest::Client,
     app: Option<&tauri::AppHandle<R>>,
     prompt: Option<&'static str>,
+    log: bool,
 ) -> Result<(String, &'static str), String> {
     // Read API keys from settings (if app handle is available)
     if let Some(app) = app {
@@ -767,7 +672,7 @@ async fn raw_transcript<R: tauri::Runtime>(
         }
 
         if plan.contains(&SttEngine::Groq) {
-            match groq_command(app, samples, &groq_key, client, prompt, false).await {
+            match groq_command(app, samples, &groq_key, client, prompt, log).await {
                 Ok((text, path)) => {
                     mark_path(path);
                     heard_by(engine_of(path));
@@ -891,7 +796,7 @@ async fn dictation_piece<R: tauri::Runtime>(
         AudioPreGate::Pass => {}
     }
     let prompt = crate::stt_groq::NEUTRAL_DECODER_PROMPT;
-    let (text, engine) = raw_transcript(samples, client, app, Some(prompt)).await?;
+    let (text, engine) = raw_transcript(samples, client, app, Some(prompt), false).await?;
     Ok(match evaluate_dictation(&text, prompt) {
         Ok(kept) => {
             tracing::info!("stt: {engine} dictation, {} chars", kept.chars().count());
@@ -970,11 +875,7 @@ fn engine_of(path: u8) -> &'static str {
 }
 
 fn heard_by(engine: &'static str) {
-    *LAST_HEARD.lock().unwrap_or_else(|e| e.into_inner()) = Some((engine, unix_ms()));
-}
-
-fn unix_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+    *LAST_HEARD.lock().unwrap_or_else(|e| e.into_inner()) = Some((engine, crate::util::unix_ms()));
 }
 
 /// Which engine takes a command right now, for Settings.
@@ -1046,7 +947,7 @@ fn note_weaker_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if crate::commands::read_local_stt_only(app) || crate::commands::read_groq_api_key(app).is_empty() {
         return;
     }
-    let now = unix_ms();
+    let now = crate::util::unix_ms();
     let wait = refused_until(GROQ, crate::stt_groq::GROQ_COMMAND_MODEL).map(|t| t - now.min(t));
     let Some((kind, text)) = weaker_engine_notice(key_refused(GROQ), wait) else { return };
     static SAID: std::sync::Mutex<Option<HashMap<String, u64>>> = std::sync::Mutex::new(None);
@@ -1926,15 +1827,15 @@ mod tests {
     #[test]
     fn a_refusing_groq_is_left_out_of_every_command_path() {
         let src = include_str!("stt.rs");
-        for (from, to) in [
-            ("pub async fn transcribe_audio(", "/// Transcribe audio samples using the full"),
-            ("async fn raw_transcript<", "/// What dictation got back"),
-        ] {
-            let body = src.split(from).nth(1).unwrap().split(to).next().unwrap();
-            for needle in ["!groq_key.is_empty() && !groq_refused)", "deepgram_refused(", "groq_after_all("] {
-                assert!(body.contains(needle), "{from}: {needle}");
-            }
+        let part = |from: &str, to: &str| src.split(from).nth(1).unwrap().split(to).next().unwrap();
+        let route = part("async fn raw_transcript<", "/// What dictation got back");
+        for needle in ["!groq_key.is_empty() && !groq_refused)", "deepgram_refused(", "groq_after_all("] {
+            assert!(route.contains(needle), "{needle}");
         }
+        for path in ["pub async fn transcribe_audio(", "pub async fn transcribe_samples<"] {
+            assert!(part(path, "\n}\n").contains("transcribe_command("), "{path}");
+        }
+        assert!(part("async fn transcribe_command<", "\n}\n").contains("raw_transcript(samples, client, app, prompt, log)"));
         let dictation = src.split("async fn transcribe_dictation<").nth(1).unwrap().split("fn join_pieces").next().unwrap();
         assert!(dictation.contains("commands_refused(a)"), "the local engine takes one piece at a time");
     }

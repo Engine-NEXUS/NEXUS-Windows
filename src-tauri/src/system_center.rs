@@ -38,7 +38,7 @@ impl Default for SystemCenter {
     }
 }
 
-fn slot_str(slots: &Value, key: &str) -> String {
+pub(crate) fn slot_str(slots: &Value, key: &str) -> String {
     slots
         .get(key)
         .and_then(|v| v.as_str())

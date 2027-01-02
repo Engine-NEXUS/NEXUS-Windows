@@ -121,24 +121,8 @@ pub(crate) fn scanning_payload_kind(title: &str, url: &str, kind: &str) -> serde
         "thin": [],
         "detections": [],
         "groups": [],
-        "security": {
-            "hsts": false,
-            "csp": false,
-            "x_frame_options": false,
-            "x_content_type_options": false,
-            "referrer_policy": false,
-            "permissions_policy": false,
-        },
-        "stats": {
-            "html_bytes": 0,
-            "script_count": 0,
-            "inline_script_count": 0,
-            "stylesheet_count": 0,
-            "image_count": 0,
-            "js_bytes_fetched": 0,
-            "css_bytes_fetched": 0,
-            "third_party_hosts": [],
-        },
+        "security": nothing_measured()["security"],
+        "stats": nothing_measured()["stats"],
         "notes": [],
         "sections": [],
         "markdown": "",
@@ -247,17 +231,7 @@ pub(crate) fn stack_payload_for_site(
     }
     markdown.push_str(PRIVACY_FOOTNOTE);
 
-    let sections_json: Vec<serde_json::Value> = sections
-        .iter()
-        .map(|s| {
-            serde_json::json!({
-                "idx": s.idx,
-                "title": s.title,
-                "summary": s.summary,
-                "stack_refs": s.stack_refs,
-            })
-        })
-        .collect();
+    let sections_json = sections_json(sections);
 
     let thin: Vec<String> = report.thin.iter().map(|t| t.spoken()).collect();
     serde_json::json!({
@@ -378,17 +352,7 @@ pub(crate) fn stack_payload_for_app(
         markdown.push_str(&sections_markdown(sections));
     }
 
-    let sections_json: Vec<serde_json::Value> = sections
-        .iter()
-        .map(|s| {
-            serde_json::json!({
-                "idx": s.idx,
-                "title": s.title,
-                "summary": s.summary,
-                "stack_refs": s.stack_refs,
-            })
-        })
-        .collect();
+    let sections_json = sections_json(sections);
 
     let title = if let Some(p) = &report.product {
         if !p.is_empty() {
@@ -416,24 +380,8 @@ pub(crate) fn stack_payload_for_app(
         "scanning": scanning,
         "detections": detections,
         "groups": groups,
-        "security": {
-            "hsts": false,
-            "csp": false,
-            "x_frame_options": false,
-            "x_content_type_options": false,
-            "referrer_policy": false,
-            "permissions_policy": false,
-        },
-        "stats": {
-            "html_bytes": 0,
-            "script_count": 0,
-            "inline_script_count": 0,
-            "stylesheet_count": 0,
-            "image_count": 0,
-            "js_bytes_fetched": 0,
-            "css_bytes_fetched": 0,
-            "third_party_hosts": [],
-        },
+        "security": nothing_measured()["security"],
+        "stats": nothing_measured()["stats"],
         "notes": report.notes,
         "sections": sections_json,
         "markdown": markdown,
@@ -490,19 +438,8 @@ pub(crate) fn summary_sentence_site(report: &crate::site_probe::SiteReport) -> S
         head = head.replacen("This is built with a site", "This is a site", 1);
     }
 
-    let total = report.detections.len();
-    let confirmed = report.detections.iter().filter(|d| d.confidence >= 0.8).count();
-    let tech_str = if total == 1 {
-        "1 technology".to_string()
-    } else {
-        format!("{total} technologies")
-    };
-    let conf_str = if confirmed == 1 {
-        "1 is confirmed".to_string()
-    } else {
-        format!("{confirmed} are confirmed")
-    };
-    format!("{head} I found {tech_str}; {conf_str}.{why}")
+    let found = how_many(report.detections.iter().map(|d| d.confidence));
+    format!("{head} I found {found}.{why}")
 }
 
 pub(crate) fn summary_sentence_app(report: &crate::app_probe::AppReport) -> String {
@@ -537,19 +474,8 @@ pub(crate) fn summary_sentence_app(report: &crate::app_probe::AppReport) -> Stri
             .replace(" .", "."),
     };
 
-    let total = report.detections.len();
-    let confirmed = report.detections.iter().filter(|d| d.confidence >= 0.8).count();
-    let tech_str = if total == 1 {
-        "1 technology".to_string()
-    } else {
-        format!("{total} technologies")
-    };
-    let conf_str = if confirmed == 1 {
-        "1 is confirmed".to_string()
-    } else {
-        format!("{confirmed} are confirmed")
-    };
-    format!("{head} I found {tech_str}; {conf_str}.")
+    let found = how_many(report.detections.iter().map(|d| d.confidence));
+    format!("{head} I found {found}.")
 }
 
 pub(crate) fn tech_brief(
@@ -769,6 +695,43 @@ pub(crate) async fn cancellable<F: std::future::Future>(
 /// The exe file name of a path ("C:\...\slack.exe" -> "slack.exe").
 pub(crate) fn exe_file_name(path: &str) -> String {
     path.rsplit(['\\', '/']).next().unwrap_or(path).to_string()
+}
+
+/// What the card shows while nothing has been measured, or for an app, where none of it exists.
+fn nothing_measured() -> serde_json::Value {
+    serde_json::json!({
+        "security": {
+            "hsts": false,
+            "csp": false,
+            "x_frame_options": false,
+            "x_content_type_options": false,
+            "referrer_policy": false,
+            "permissions_policy": false,
+        },
+        "stats": {
+            "html_bytes": 0,
+            "script_count": 0,
+            "inline_script_count": 0,
+            "stylesheet_count": 0,
+            "image_count": 0,
+            "js_bytes_fetched": 0,
+            "css_bytes_fetched": 0,
+            "third_party_hosts": [],
+        },
+    })
+}
+
+/// "3 technologies; 1 is confirmed"
+fn how_many(confidences: impl ExactSizeIterator<Item = f32>) -> String {
+    let total = confidences.len();
+    let confirmed = match confidences.filter(|c| *c >= 0.8).count() {
+        1 => "1 is confirmed".to_string(),
+        n => format!("{n} are confirmed"),
+    };
+    match total {
+        1 => format!("1 technology; {confirmed}"),
+        n => format!("{n} technologies; {confirmed}"),
+    }
 }
 
 fn sections_markdown(sections: &[Section]) -> String {
@@ -2313,21 +2276,17 @@ mod tests {
 
     /// Wiring pin: the first live run (build a3d6200b246d9b4a) showed the intent
     /// parsed and routed, then dropped, because only the Ghost-session table in
-    /// `orchestrator.rs` dispatched it. Both tables must call the runner.
+    /// `orchestrator.rs` dispatched it. There is one table now, asked in both modes
+    /// and before the few commands that only a Ghost session has.
     #[test]
     fn orchestrator_dispatches_reverse_engineer_in_normal_and_ghost_mode() {
         let src = include_str!("orchestrator.rs");
-        let arm = r#"if intent == "reverse_engineer" => {"#;
-        let function = |name: &str| {
-            let from = src.split(name).nth(1).unwrap_or_else(|| panic!("{name} in orchestrator.rs"));
-            from.split("\n}\n").next().unwrap()
-        };
-        let (normal, ghost) = (function("async fn screen_control_turn<"), function("async fn ghost_session_turn<"));
-        for (name, part) in [("normal", normal), ("ghost", ghost)] {
-            let at = part.find(arm).unwrap_or_else(|| panic!("{name}-mode table has no reverse_engineer arm"));
-            let body = &part[at..(at + 400).min(part.len())];
-            assert!(body.contains("crate::reverse_engineer::run("), "{name}-mode arm must call the runner");
-        }
+        let table = src.split("async fn own_labelled_turn<").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(table.contains(r#""reverse_engineer" => crate::reverse_engineer::run("#), "the table must call the runner");
+        let turn = src.find("own_command_turn(app.clone()").expect("the turn asks the shared table");
+        let ghost = src.find("ghost_session_turn(app.clone()").expect("the turn asks the Ghost table");
+        assert!(turn < ghost, "the shared table comes first");
+        assert!(src[..turn].trim_end().ends_with("if !queue_mid_drill {\n        if let Some(result) ="), "in every mode");
     }
 
     #[test]

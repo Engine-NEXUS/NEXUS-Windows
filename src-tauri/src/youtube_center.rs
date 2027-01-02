@@ -4,6 +4,7 @@
 //! providing zero-API-key video search, full timestamped transcript retrieval,
 //! and structured video-to-journal digestion integrated into `diary.rs`.
 
+use crate::system_center::slot_str;
 use crate::center::{ConfirmKind, SubCenter, Validity};
 use crate::diary;
 use serde_json::{json, Value};
@@ -29,15 +30,6 @@ impl Default for YouTubeCenter {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn slot_str(slots: &Value, key: &str) -> String {
-    slots
-        .get(key)
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string()
 }
 
 impl SubCenter for YouTubeCenter {

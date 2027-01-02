@@ -139,6 +139,19 @@ pub fn prewarm() {
     });
 }
 
+fn options_for(voice: &str) -> SpeakOptions {
+    let (base_rate, base_pitch) = crate::voice_catalog::persona_prosody(voice);
+    SpeakOptions {
+        voice: voice.to_string(),
+        rate: base_rate.to_string(),
+        volume: "+0%".to_string(),
+        pitch: base_pitch.to_string(),
+        boundary: Boundary::Word,
+        output_format: MP3_FORMAT.to_string(),
+        ..SpeakOptions::default()
+    }
+}
+
 /// Internal: synthesize + return the full edge-tts result (audio bytes +
 /// word-boundary timing events). `synthesize_to_mp3`/`_with_emotion` below
 /// (unchanged external shape, still used by the TTS benchmarks) wrap this
@@ -159,16 +172,7 @@ async fn synthesize_raw(
 
     let client = shared_client()?;
 
-    let (base_rate, base_pitch) = crate::voice_catalog::persona_prosody(voice);
-    let options = SpeakOptions {
-        voice: voice.to_string(),
-        rate: base_rate.to_string(),
-        volume: "+0%".to_string(),
-        pitch: base_pitch.to_string(),
-        boundary: Boundary::Word,
-        output_format: MP3_FORMAT.to_string(),
-        ..SpeakOptions::default()
-    };
+    let options = options_for(voice);
 
     let result = match client.synthesize(text, options).await {
         Ok(r) => {
@@ -240,16 +244,7 @@ pub(crate) fn note_stream_failed() {
 pub(crate) async fn first_audio_timing(text: &str, voice: &str) -> Result<(u64, u64, usize, usize), String> {
     use futures_util::StreamExt;
     let client = shared_client()?;
-    let (base_rate, base_pitch) = crate::voice_catalog::persona_prosody(voice);
-    let options = SpeakOptions {
-        voice: voice.to_string(),
-        rate: base_rate.to_string(),
-        volume: "+0%".to_string(),
-        pitch: base_pitch.to_string(),
-        boundary: Boundary::Word,
-        output_format: MP3_FORMAT.to_string(),
-        ..SpeakOptions::default()
-    };
+    let options = options_for(voice);
     let t = std::time::Instant::now();
     let mut stream = client.stream(text.to_string(), options).await.map_err(|e| e.to_string())?;
     let (mut first, mut chunks, mut bytes) = (None, 0, 0);

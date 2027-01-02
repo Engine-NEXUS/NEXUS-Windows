@@ -1,15 +1,11 @@
 # Rust functions over 300 lines and their size. Entries may only shrink or go (scripts/check-function-size.mjs).
  1231 src-tauri/src/wakeword_oww.rs::run
- 1201 src-tauri/src/lib.rs::run
- 1013 src-tauri/src/orchestrator.rs::process_transcript_inner
+ 1169 src-tauri/src/lib.rs::run
+ 1001 src-tauri/src/orchestrator.rs::process_transcript_inner
   647 src-tauri/src/wakeword_oww.rs::on_audio
   514 src-tauri/src/reverse_engineer.rs::run
-  506 src-tauri/src/orchestrator.rs::run_worker_turn
   500 src-tauri/src/app_probe.rs::analyse_files
+  463 src-tauri/src/orchestrator.rs::run_worker_turn
   404 src-tauri/src/task_loop/sentence.rs::read
   383 src-tauri/src/nlu_client.rs::nlu_to_parsed_intent
-  364 src-tauri/src/orchestrator.rs::ghost_session_turn
-  337 src-tauri/src/orchestrator.rs::run_screen_analysis
-  322 src-tauri/src/orchestrator.rs::screen_control_turn
   313 src-tauri/src/architect.rs::analyze_repo_deep_inner
-  309 src-tauri/src/orchestrator.rs::run_github_turn

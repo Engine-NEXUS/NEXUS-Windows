@@ -15,6 +15,7 @@ import { CircuitLabApp } from "../circuit/CircuitLabApp";
 import { PlaceCard } from "./PlaceCard";
 import "./unified.css";
 import { VIEWS, resolveSidebarView, type SidebarView } from "./sidebarView";
+import { isTauri } from "../tauri";
 
 /**
  * Unified Dynamic Sidebar shell.
@@ -29,10 +30,6 @@ import { VIEWS, resolveSidebarView, type SidebarView } from "./sidebarView";
  * zero and makes switches feel instant).
  */
 export type { SidebarView };
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
 
 /** `?pin=architect` makes this window a dedicated Architect window: it never follows `sidebar:set_view`. */
 export function pinnedView(search: string = typeof window !== "undefined" ? window.location.search : ""): SidebarView | null {

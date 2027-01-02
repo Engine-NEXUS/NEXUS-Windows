@@ -341,10 +341,6 @@ fn jobs() -> &'static std::sync::Mutex<HashMap<(String, u32), AiJob>> {
     J.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 /// Spoken when the analysis ends.
 pub fn finish_line(pr: u32, r: &Result<AiReport, String>) -> String {
     match r {
@@ -400,7 +396,7 @@ async fn analyse<R: tauri::Runtime>(app: &tauri::AppHandle<R>, repo: &str, pr: u
     if plan.batches.is_empty() {
         return Err("There is nothing reviewable in this diff (only lockfiles, generated or binary files).".to_string());
     }
-    let delim = format!("=====NEXUS-{:x}", now_ms() ^ 0x9e37_79b9);
+    let delim = format!("=====NEXUS-{:x}", crate::util::unix_ms() ^ 0x9e37_79b9);
     let system = system_prompt(&delim);
     let (mut findings, mut summary_parts, mut dropped, mut provider, mut model, mut calls) = (Vec::new(), Vec::new(), 0u32, String::new(), String::new(), 0u32);
     for (i, batch) in plan.batches.iter().enumerate() {
@@ -452,7 +448,7 @@ pub fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>, repo: String, pr: u32)
             return Ok(j.clone());
         }
     }
-    let job = AiJob { state: AiState::Running, started_ms: now_ms(), report: None, error: None };
+    let job = AiJob { state: AiState::Running, started_ms: crate::util::unix_ms(), report: None, error: None };
     jobs().lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), job.clone());
     let task_id = format!("ai-review:{}#{pr}", repo.to_lowercase());
     crate::background_tasks::start(&app, &task_id, "ai-review", &format!("AI analysis of PR {pr}"));
@@ -475,7 +471,7 @@ pub fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>, repo: String, pr: u32)
                 }
             }
         }
-        crate::proactive_policy::submit(&app, format!("ai-review-{}-{pr}-{}", repo.replace('/', "_"), now_ms()), line, crate::google::types::AlertUrgency::Medium);
+        crate::proactive_policy::submit(&app, format!("ai-review-{}-{pr}-{}", repo.replace('/', "_"), crate::util::unix_ms()), line, crate::google::types::AlertUrgency::Medium);
     });
     Ok(job)
 }

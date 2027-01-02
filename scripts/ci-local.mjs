@@ -44,6 +44,7 @@ add("frontend", "Hard-coded colour ratchet", "frontend", "node ../scripts/check-
 add("frontend", "IPC + event contract gate", "frontend", "node ../scripts/check-ipc-contract.mjs");
 add("frontend", "Panic safety gate", ".", "node scripts/check-panic-safety.mjs --selftest && node scripts/check-panic-safety.mjs");
 add("frontend", "Function size ratchet", ".", "node scripts/check-function-size.mjs --selftest && node scripts/check-function-size.mjs");
+add("frontend", "Copied code ratchet", ".", "node scripts/check-copied-code.mjs --selftest && node scripts/check-copied-code.mjs");
 add("frontend", "Features page registry", ".", "node scripts/check-feature-registry.mjs");
 add("frontend", "Feature readiness drift", ".", "node scripts/gen-feature-readiness.mjs --check");
 add("frontend", "Window opacity registry", ".", "node scripts/check-window-opacity.mjs");

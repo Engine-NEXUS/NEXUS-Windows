@@ -330,40 +330,33 @@ async fn transcribe_plain(
 
     crate::usage_counter::bump(counter);
     let purpose = if counter == "stt_interim" { "captions" } else { "command" };
-    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
-    let request = client
-        .post(stt_url())
-        .bearer_auth(api_key)
-        .multipart(form)
-        .timeout(std::time::Duration::from_secs(15));
-    let resp = ai_use
-        .send(request)
-        .await
-        .map_err(|e| format!("Groq STT request failed: {}", e))?;
+    let ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
+    let (_, text) = ask_groq(client, stt_url(), api_key, form, model, ai_use).await?;
 
-    let elapsed = start.elapsed();
+    tracing::info!("stt-groq: transcript '{}' in {}ms", crate::stt::loggable(&text), start.elapsed().as_millis());
 
+    Ok(text)
+}
+
+/// Send one recording. The whole answer, and its text.
+async fn ask_groq(
+    client: &Client,
+    url: impl reqwest::IntoUrl,
+    api_key: &str,
+    form: reqwest::multipart::Form,
+    model: &str,
+    mut ai_use: crate::ai_usage::Call,
+) -> Result<(serde_json::Value, String), String> {
+    let request = client.post(url).bearer_auth(api_key).multipart(form).timeout(std::time::Duration::from_secs(15));
+    let resp = ai_use.send(request).await.map_err(|e| format!("Groq STT request failed: {e}"))?;
     if !resp.status().is_success() {
         return Err(refused_reply(model, resp).await);
     }
     crate::cloud_refusals::note_answer(crate::cloud_refusals::GROQ, model);
     crate::cloud_refusals::log_remaining(crate::cloud_refusals::GROQ, model, resp.headers());
-
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Groq response parse error: {}", e))?;
-
-    let text = json
-        .get("text")
-        .and_then(|t| t.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    tracing::info!("stt-groq: transcript '{}' in {}ms", crate::stt::loggable(&text), elapsed.as_millis());
-
-    Ok(text)
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("Groq response parse error: {e}"))?;
+    let text = json["text"].as_str().unwrap_or("").trim().to_string();
+    Ok((json, text))
 }
 
 /// An error reply from Groq: remember it for this model when it is a refusal, and put it in words for the fallback.
@@ -404,38 +397,10 @@ pub async fn transcribe_bytes_with_groq(
 
     crate::usage_counter::bump("stt");
     // the length of a compressed voice note is not known here
-    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, fields.model, "voice note");
-    let request = client
-        .post(GROQ_STT_URL)
-        .bearer_auth(api_key)
-        .multipart(form)
-        .timeout(std::time::Duration::from_secs(15));
-    let resp = ai_use
-        .send(request)
-        .await
-        .map_err(|e| format!("Groq STT request failed: {}", e))?;
+    let ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, fields.model, "voice note");
+    let (_, text) = ask_groq(client, GROQ_STT_URL, api_key, form, fields.model, ai_use).await?;
 
-    let elapsed = start.elapsed();
-
-    if !resp.status().is_success() {
-        return Err(refused_reply(fields.model, resp).await);
-    }
-    crate::cloud_refusals::note_answer(crate::cloud_refusals::GROQ, fields.model);
-    crate::cloud_refusals::log_remaining(crate::cloud_refusals::GROQ, fields.model, resp.headers());
-
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Groq response parse error: {}", e))?;
-
-    let text = json
-        .get("text")
-        .and_then(|t| t.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    tracing::info!("stt-groq: transcript '{}' in {}ms", crate::stt::loggable(&text), elapsed.as_millis());
+    tracing::info!("stt-groq: transcript '{}' in {}ms", crate::stt::loggable(&text), start.elapsed().as_millis());
 
     Ok(text)
 }
@@ -528,59 +493,17 @@ async fn transcribe_verbose(
     let form = groq_transcription_form(wav_bytes, &fields)?;
 
     crate::usage_counter::bump("stt");
-    let mut ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
-    let request = client
-        .post(GROQ_STT_URL)
-        .bearer_auth(api_key)
-        .multipart(form)
-        .timeout(std::time::Duration::from_secs(15));
-    let resp = ai_use
-        .send(request)
-        .await
-        .map_err(|e| format!("Groq STT request failed: {}", e))?;
+    let ai_use = crate::ai_usage::call(crate::cloud_refusals::GROQ, model, purpose).audio(samples.len() as u64 / 16);
+    let (json, text) = ask_groq(client, GROQ_STT_URL, api_key, form, model, ai_use).await?;
 
-    if !resp.status().is_success() {
-        return Err(refused_reply(model, resp).await);
-    }
-    crate::cloud_refusals::note_answer(crate::cloud_refusals::GROQ, model);
-    crate::cloud_refusals::log_remaining(crate::cloud_refusals::GROQ, model, resp.headers());
-
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Groq response parse error: {}", e))?;
-
-    let text = json
-        .get("text")
-        .and_then(|t| t.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    let mut segments = Vec::new();
-    if let Some(arr) = json.get("segments").and_then(|s| s.as_array()) {
-        for seg in arr {
-            segments.push(GroqSegment {
-                text: seg
-                    .get("text")
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                avg_logprob: seg
-                    .get("avg_logprob")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32,
-                no_speech_prob: seg
-                    .get("no_speech_prob")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32,
-                compression_ratio: seg
-                    .get("compression_ratio")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32,
-            });
-        }
-    }
+    let number = |seg: &serde_json::Value, name: &str| seg[name].as_f64().unwrap_or(0.0) as f32;
+    let segments = json["segments"].as_array().into_iter().flatten().map(|seg| GroqSegment {
+        text: seg["text"].as_str().unwrap_or("").to_string(),
+        avg_logprob: number(seg, "avg_logprob"),
+        no_speech_prob: number(seg, "no_speech_prob"),
+        compression_ratio: number(seg, "compression_ratio"),
+    });
+    let segments = segments.collect();
 
     Ok((text, segments))
 }

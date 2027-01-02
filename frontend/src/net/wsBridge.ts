@@ -1,5 +1,6 @@
 import { useAssistant, transition } from "../store/assistant";
 import { speak, stopTts } from "../audio/ttsPlayer";
+import { isTauri } from "../tauri";
 
 /**
  * Sidebar event helpers — emit events to the sidebar window.
@@ -67,10 +68,6 @@ const DEVICE_TOKEN = (import.meta.env.VITE_DEVICE_TOKEN as string) ?? "";
 /**
  * Check if we're running inside the Tauri WebView (has IPC bridge).
  */
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
-
 /** Lazy-load Tauri APIs only when running inside the Tauri WebView. */
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");

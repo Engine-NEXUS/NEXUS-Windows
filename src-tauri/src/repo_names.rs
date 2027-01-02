@@ -67,7 +67,7 @@ fn slips(said: &str, name: &str) -> Option<usize> {
     if allowed == 0 || a.abs_diff(b) > allowed || digits(said) != digits(name) {
         return None;
     }
-    Some(crate::intent_parser::levenshtein(said, name)).filter(|d| *d <= allowed)
+    Some(crate::util::levenshtein(said, name)).filter(|d| *d <= allowed)
 }
 
 /// How a few words fit the list. A smaller value fits better.
@@ -316,7 +316,7 @@ pub(crate) fn in_sentence(names: &[String], words: &[&str], to_the_end: bool) ->
                 // the last word must belong to the name: "shopkart a nice change" is not "shopkarta" for shopkart
                 if let (false, Fit::Slips(d), true) = (to_the_end, how, n > 1) {
                     let shorter = readings(&said[..n - 1]);
-                    if list.iter().any(|&i| shorter.iter().any(|r| crate::intent_parser::levenshtein(r, &cleaned[i]) < d + 2)) {
+                    if list.iter().any(|&i| shorter.iter().any(|r| crate::util::levenshtein(r, &cleaned[i]) < d + 2)) {
                         continue;
                     }
                 }

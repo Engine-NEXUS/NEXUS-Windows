@@ -673,7 +673,7 @@ async fn run_loop<R: Runtime>(app: AppHandle<R>) {
                 Vec::new()
             }
         };
-        let wall_ms = agent_hooks::now_ms();
+        let wall_ms = crate::util::unix_ms();
 
         // who is part of this plan: the named ones, or (for "all") every agent on the machine that can be followed
         if stored.plan.all && (all_candidates.is_empty() || ticks % 10 == 1) {
@@ -853,7 +853,7 @@ fn spawn_followup<R: Runtime>(app: &AppHandle<R>, agent: Agent, verdict: Verdict
         if let Ok(mut g) = FOLLOWUP_LINES.lock() {
             g.push(said.clone());
         }
-        crate::proactive_policy::submit(&app, format!("watchpower_followup_{}_{}", agent.name(), agent_hooks::now_ms()), said, crate::google::types::AlertUrgency::High);
+        crate::proactive_policy::submit(&app, format!("watchpower_followup_{}_{}", agent.name(), crate::util::unix_ms()), said, crate::google::types::AlertUrgency::High);
         FOLLOWUPS_RUNNING.fetch_sub(1, Ordering::SeqCst);
     });
 }
@@ -923,7 +923,7 @@ async fn tidy_up<R: Runtime>(app: AppHandle<R>) {
     }
     if !notes.is_empty() {
         notes.dedup();
-        crate::proactive_policy::submit_event(&app, format!("watchpower_tidy_{}", agent_hooks::now_ms()), notes.join(" "), crate::google::types::AlertUrgency::Medium, Some("watchpower:tidy".into()));
+        crate::proactive_policy::submit_event(&app, format!("watchpower_tidy_{}", crate::util::unix_ms()), notes.join(" "), crate::google::types::AlertUrgency::Medium, Some("watchpower:tidy".into()));
     }
 
     // the screen goes off only when nobody is using the laptop
@@ -974,7 +974,7 @@ async fn carry_out<R: Runtime>(app: &AppHandle<R>, actions: Vec<Action>, countdo
             }
             Action::Say(text) => {
                 println!("[WATCH-POWER] say: {text}");
-                crate::proactive_policy::submit(app, format!("watchpower_{}", agent_hooks::now_ms()), text, crate::google::types::AlertUrgency::High);
+                crate::proactive_policy::submit(app, format!("watchpower_{}", crate::util::unix_ms()), text, crate::google::types::AlertUrgency::High);
             }
             Action::SayAndAsk(text, kind) => {
                 println!("[WATCH-POWER] say+ask: {text}");
@@ -982,7 +982,7 @@ async fn carry_out<R: Runtime>(app: &AppHandle<R>, actions: Vec<Action>, countdo
                 crate::memcore::offer::set(crate::memcore::offer::Offer::Power { kind: kind.as_str().to_string() }, false);
                 crate::proactive_policy::submit(
                     app,
-                    format!("sentinel_offer_watchpower_{}", agent_hooks::now_ms()),
+                    format!("sentinel_offer_watchpower_{}", crate::util::unix_ms()),
                     text,
                     crate::google::types::AlertUrgency::High,
                 );

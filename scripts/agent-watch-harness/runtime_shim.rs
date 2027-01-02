@@ -70,7 +70,9 @@ pub mod agent_hooks{
  pub enum EventKind{Start,Notification,Stop,Message}
  pub struct StopInfo{pub fully_idle:Option<bool>,pub ok:Option<bool>}
  pub struct ParsedEvent{pub agent:Agent,pub kind:EventKind,pub cwd:Option<String>,pub identity:crate::agent_lifecycle::Identity,pub info:StopInfo,pub tail:Option<String>}
- pub fn now_ms()->u64{super::NOW.load(super::Ordering::SeqCst)}
+}
+pub mod util{
+ pub fn unix_ms()->u64{super::NOW.load(super::Ordering::SeqCst)}
 }
 
 // Include as text with namespace adaptation only. The harness build script creates this from the real glue.

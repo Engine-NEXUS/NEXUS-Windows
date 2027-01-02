@@ -2,10 +2,7 @@ import { useEffect, useState } from "react";
 import type { SpatialData } from "./sidebarStore";
 import type { AnnotElement, AnnotTool } from "../stage/annotationTypes";
 import { toAnnotJson, toMermaid, toPlantUml } from "./diagramSerializer";
-
-function isTauri(): boolean {
-  return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
-}
+import { isTauri } from "../tauri";
 
 async function emit(event: string, payload?: Record<string, unknown>): Promise<void> {
   // Logged boundary (log-completeness P2): canvas control events

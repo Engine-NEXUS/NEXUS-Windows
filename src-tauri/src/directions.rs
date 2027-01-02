@@ -204,15 +204,6 @@ pub struct LineInput<'a> {
     pub notes: Vec<String>,
 }
 
-/// The first letter upper-case ("charminar" -> "Charminar"). Pure.
-pub fn cap_first(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
-}
-
 /// What a follow-up did, in a few words, for the start of the answer. Pure.
 pub fn update_phrase(action: &str, value: Option<&str>, mode: TravelMode) -> String {
     let v = value.unwrap_or("").trim();
@@ -256,7 +247,7 @@ pub fn route_line(i: &LineInput) -> String {
                 detail.push_str(&format!(", arriving around {}", arrival_clock(now, min)));
             }
             if i.question {
-                format!("{} is {dist} away{detail}, sir.", cap_first(i.dest))
+                format!("{} is {dist} away{detail}, sir.", crate::util::capitalize(i.dest))
             } else if let Some(u) = i.update.as_deref().filter(|u| !(f.open && u.starts_with("Avoiding "))) {
                 format!("{u}, sir. It's {dist}{detail}.")
             } else {
@@ -437,7 +428,7 @@ pub fn arrive_epoch_for(now: chrono::DateTime<chrono::Local>, arrive_min: u16) -
 /// The answer when a trip reminder is asked for after its leave time: whether the arrival can still be made is said
 /// as it is (the buffer for parking may be gone while the drive still fits). Pure.
 fn leave_now_line(destination: &str, mins: u32, arrive: &str, late: bool) -> String {
-    let start = format!("{} is about {} away, sir", cap_first(destination), minutes_phrase(mins));
+    let start = format!("{} is about {} away, sir", crate::util::capitalize(destination), minutes_phrase(mins));
     if late {
         format!("{start}, so you'd be late for {arrive}. Leave right now.")
     } else {
@@ -1162,8 +1153,8 @@ mod tests {
 
     #[test]
     fn follow_up_answers_say_what_changed_and_names_start_with_a_capital() {
-        assert_eq!(cap_first("charminar"), "Charminar");
-        assert_eq!(cap_first(""), "");
+        assert_eq!(crate::util::capitalize("charminar"), "Charminar");
+        assert_eq!(crate::util::capitalize(""), "");
         assert_eq!(update_phrase("mode", Some("walking"), TravelMode::Walking), "Switched to walking");
         assert_eq!(update_phrase("avoid", Some("tolls"), TravelMode::Driving), "Avoiding tolls");
         assert_eq!(update_phrase("stop", Some("ATM"), TravelMode::Driving), "Added ATM as a stop");

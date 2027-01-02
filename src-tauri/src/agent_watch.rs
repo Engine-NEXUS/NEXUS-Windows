@@ -81,7 +81,7 @@ pub fn voice_watch_mutes(until: Option<u64>, now: u64) -> bool {
 
 /// Is a watch the owner asked for (by voice) running, or just finished, for this agent?
 pub fn is_voice_watched(agent_name: &str) -> bool {
-    let now = crate::agent_hooks::now_ms();
+    let now = crate::util::unix_ms();
     VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(_, a, until)| a == agent_name && voice_watch_mutes(*until, now))
 }
 
@@ -605,9 +605,9 @@ async fn poll_watch_until_done<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: 
 /// A watch is over: let the laptop sleep, keep muting the background announcer for a short grace, then forget the watch.
 fn watch_ended(id: &str) {
     ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(wid,_)|wid!=id);
-    let until=crate::agent_hooks::now_ms()+VOICE_WATCH_GRACE_MS;
+    let until=crate::util::unix_ms()+VOICE_WATCH_GRACE_MS;
     let mut g=VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner());
-    let now=crate::agent_hooks::now_ms();
+    let now=crate::util::unix_ms();
     for e in g.iter_mut() { if e.0==id && e.2.is_none() {e.2=Some(until);} }
     g.retain(|(_,_,u)| voice_watch_mutes(*u,now));
 }
@@ -638,7 +638,7 @@ pub async fn start_desktop_or_ide_watch<R: tauri::Runtime>(
 
 async fn poll_desktop_task_quiescence<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: String, target_name: String, workdir: Option<String>) {
     let started=Instant::now();
-    let since=crate::agent_hooks::now_ms();
+    let since=crate::util::unix_ms();
     loop {
         tokio::time::sleep(POLL_INTERVAL).await;
         if !ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(wid,_)|wid==&id) {break}

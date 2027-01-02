@@ -75,6 +75,10 @@ jobs:
       - name: Function size ratchet
         run: node ../scripts/check-function-size.mjs --selftest && node ../scripts/check-function-size.mjs
 
+      # The same code twice may only get less (scripts/baselines/copied-code.txt).
+      - name: Copied code ratchet
+        run: node ../scripts/check-copied-code.mjs --selftest && node ../scripts/check-copied-code.mjs
+
       # Panel windows must stay solid; a new window surface class has to be listed in window-opacity-registry.json.
       - name: Window opacity gate
         run: node ../scripts/check-window-opacity.mjs

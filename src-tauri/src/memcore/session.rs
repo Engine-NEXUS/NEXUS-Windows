@@ -518,46 +518,7 @@ mod win {
     static EXPLORER_CACHE: Mutex<Option<(i64, Vec<String>)>> = Mutex::new(None);
 
     pub fn enumerate_windows() -> Vec<RawWindow> {
-        use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-            IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
-        };
-
-        struct Item {
-            pid: u32,
-            title: String,
-        }
-        let mut items: Vec<Item> = vec![];
-
-        unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-            let items = &mut *(lparam.0 as *mut Vec<Item>);
-            if !IsWindowVisible(hwnd).as_bool() {
-                return BOOL(1);
-            }
-            // Dialogs and owned popups belong to another window.
-            if GetWindow(hwnd, GW_OWNER).0 != 0 {
-                return BOOL(1);
-            }
-            if (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW.0 != 0 {
-                return BOOL(1);
-            }
-            let _ = IsIconic(hwnd); // minimised windows still count as open
-            let mut buf = [0u16; 512];
-            let n = GetWindowTextW(hwnd, &mut buf);
-            if n <= 0 {
-                return BOOL(1);
-            }
-            let mut pid: u32 = 0;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            items.push(Item { pid, title: String::from_utf16_lossy(&buf[..n as usize]) });
-            BOOL(1)
-        }
-
-        unsafe {
-            let _ = EnumWindows(Some(collect), LPARAM(&mut items as *mut Vec<Item> as isize));
-        }
-
+        let items = crate::power_close::open_windows();
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
         let pids: Vec<sysinfo::Pid> = items.iter().map(|i| sysinfo::Pid::from_u32(i.pid)).collect();
         let mut sys = System::new();
