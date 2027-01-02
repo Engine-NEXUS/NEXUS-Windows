@@ -39,6 +39,7 @@ jobs:
           - { group: office, who: hand }
           - { group: system, who: hand }
           - { group: long, who: hand }
+          - { group: disk, who: hand }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1

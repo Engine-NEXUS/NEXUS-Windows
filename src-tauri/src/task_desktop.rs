@@ -284,7 +284,7 @@ mod on_windows {
     use super::{chord, pieces, program, read, Kind, Node};
     use crate::desktop_native::{check_identity, foreground, ui_automation, window_identity};
     use crate::desktop_control::WindowIdentity;
-    use crate::task_loop::{Act, Blocked, Desktop, Halt, Risk, Role, View, Window};
+    use crate::task_loop::{Act, Blocked, Desktop, FileJob, FileReply, Halt, Risk, Role, View, Window};
     use std::collections::HashMap;
     use std::hash::{Hash, Hasher};
     use std::time::{Duration, Instant};
@@ -316,6 +316,8 @@ mod on_windows {
         /// What pressing something with this name costs, in all languages NEXUS knows (`needs_yes`).
         pub costs: Box<dyn Fn(&str) -> Option<Risk> + Send>,
         pub halted: Box<dyn Fn() -> Option<Halt> + Send>,
+        /// Files themselves (`task_files`).
+        pub files: Box<dyn Fn(&FileJob, bool) -> FileReply + Send>,
     }
 
     pub(crate) struct Screen {
@@ -826,6 +828,14 @@ mod on_windows {
                 Act::Scroll { down } => self.scroll(*down, &w),
                 Act::Open { .. } | Act::Wait { .. } => Ok(()),
             }
+        }
+
+        fn files(&mut self, job: &FileJob, sure: bool) -> FileReply {
+            (self.tools.files)(job, sure)
+        }
+
+        fn file_there(&self, path: &str) -> Option<bool> {
+            crate::task_files::there(path)
         }
 
         fn costs(&self, name: &str) -> Option<Risk> {

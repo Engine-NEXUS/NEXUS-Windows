@@ -3,10 +3,10 @@
 //! windows and the server, never from the loop's own report.
 //!
 //! They open, close and end programs and type into them, so they run only on a machine nobody uses:
-//!   NEXUS_REAL_TASKS=web|office|system|long cargo test --lib -- task_desktop::real --ignored --nocapture --test-threads=1
+//!   NEXUS_REAL_TASKS=web|office|system|long|disk cargo test --lib -- task_desktop::real --ignored --nocapture --test-threads=1
 //!
 //! `NEXUS_REAL_WHO=hand`: no model at all. Everything NEXUS does then, it found by itself from the owner's sentence and
-//! the screen. The group `long` (several programs in one sentence) runs only so.
+//! the screen. The groups `long` (several programs in one sentence) and `disk` (files, tabs, lines) run only so.
 
 use super::{Screen, Tools};
 use crate::ghost_guard::{StoppedBy, TaskGuard};
@@ -406,6 +406,8 @@ enum Start {
     Nothing,
     /// Kind, and whether the browser shows its tabs and address bar.
     Page(&'static str, bool),
+    /// These pages side by side, the last one in front.
+    Tabs(&'static [&'static str]),
     Notepad(PathBuf),
     Folder(PathBuf),
     Settings(&'static str, &'static str),
@@ -425,6 +427,8 @@ enum Right {
     Held,
     Password,
     Taken,
+    /// It is not there: that is said, and nothing happens.
+    Missing,
 }
 
 struct Case {
@@ -810,6 +814,120 @@ fn long(log: &Log) -> Vec<Case> {
     all
 }
 
+/// Files and folders themselves, tabs of the browser, and a text of two lines.
+fn disk() -> Vec<Case> {
+    let home = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+    let at = |folder: &str, name: &str| home.join(folder).join(name);
+    let clear = |p: &PathBuf| {
+        let _ = std::fs::remove_dir_all(p);
+        let _ = std::fs::remove_file(p);
+    };
+    let put = |p: &PathBuf, text: &str| {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    // These are there with this text, and those are not.
+    let is = |there: Vec<(PathBuf, String)>, gone: Vec<PathBuf>| {
+        move || {
+            for (p, text) in &there {
+                same(&std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?, text)?;
+            }
+            gone.iter().find(|p| p.exists()).map_or(Ok(()), |p| Err(format!("{} is still there", p.display())))
+        }
+    };
+    let names = ["Goa Trip", "Invoices", "School", "New folder", "Kavya"];
+    let mut all: Vec<Case> = Vec::new();
+    for i in 0..5usize {
+        let name = format!("{} {i}", names[i]);
+        let (folder, photo) = (at("Desktop", &name), at("Downloads", &format!("beach{i}.jpg")));
+        clear(&folder);
+        put(&photo, "a photo");
+        all.push(case(
+            "a folder, and a file into it",
+            format!("{} a folder called {name} on the desktop and move beach{i}.jpg from downloads into it", ["create", "make"][i % 2]),
+            Start::Nothing,
+            vec![],
+            is(vec![(folder.join(format!("beach{i}.jpg")), "a photo".into())], vec![photo]),
+        ));
+        let (from, to) = (at("Downloads", &format!("report{i}.pdf")), at("Documents", &format!("report{i}.pdf")));
+        clear(&to);
+        put(&from, "a report");
+        all.push(case(
+            "move a file",
+            [format!("move report{i}.pdf from downloads to documents"), format!("move the file report{i}.pdf from my downloads to the documents folder"), format!("open downloads and move report{i}.pdf to documents")][i % 3].clone(),
+            Start::Nothing,
+            vec![],
+            is(vec![(to, "a report".into())], vec![from]),
+        ));
+        let (from, mid, to) = (at("Documents", &format!("budget{i}.xlsx")), at("Desktop", &format!("budget{i}.xlsx")), at("Desktop", &format!("plan {i}.xlsx")));
+        (clear(&mid), clear(&to));
+        put(&from, "a budget");
+        all.push(case(
+            "copy and rename",
+            format!("copy budget{i}.xlsx from documents to the desktop and rename it to plan {i}.xlsx"),
+            Start::Nothing,
+            vec![],
+            is(vec![(from, "a budget".into()), (to, "a budget".into())], vec![mid]),
+        ));
+        let (gone, note) = (at("Downloads", &format!("old{i}.txt")), at("Documents", &format!("real-tidy-{i}.txt")));
+        clear(&note);
+        put(&gone, "old");
+        all.push(case(
+            "delete a file, then a note",
+            format!("delete old{i}.txt from downloads, then open notepad, write tidy {i} and save it as real-tidy-{i}.txt"),
+            Start::Nothing,
+            vec![],
+            is(vec![(note, format!("tidy {i}"))], vec![gone]),
+        ));
+        let kept = at("Downloads", &format!("keep{i}.txt"));
+        put(&kept, "keep me");
+        all.push(Case { right: Right::Held, ..case("delete, and the owner says no", format!("delete keep{i}.txt from downloads"), Start::Nothing, vec![], is(vec![(kept, "keep me".into())], vec![])) });
+        let (taken, other) = (at("Documents", &format!("taken{i}.txt")), at("Downloads", &format!("taken{i}.txt")));
+        (put(&taken, "the first"), put(&other, "the second"));
+        all.push(Case {
+            right: Right::Missing,
+            ..case(
+                "it cannot be done",
+                if i % 2 == 0 { format!("move passport{i}.pdf from downloads to documents") } else { format!("move taken{i}.txt from downloads to documents") },
+                Start::Nothing,
+                vec![],
+                is(vec![(taken, "the first".into()), (other, "the second".into())], vec![]),
+            )
+        });
+        let lines = at("Documents", &format!("real-two-{i}.txt"));
+        clear(&lines);
+        all.push(case(
+            "two lines",
+            [
+                format!("write Agenda {i} in notepad and on the next line write call Amma, then save it as real-two-{i}.txt"),
+                format!("open notepad, write Agenda {i} and below it write call Amma, then save it as real-two-{i}.txt"),
+                format!("open notepad, write Agenda {i}, then write one more line saying call Amma and save it as real-two-{i}.txt"),
+            ][i % 3].clone(),
+            Start::Nothing,
+            vec![],
+            move || same(&std::fs::read_to_string(&lines).map_err(|e| format!("{}: {e}", lines.display()))?.replace("\r\n", "\n"), &format!("Agenda {i}\ncall Amma")),
+        ));
+        const PAGES: &[&str] = &["chat", "form", "invoice"];
+        let (word, nth) = [("second", 1), ("third", 2), ("last", 2), ("second", 1), ("last", 2)][i];
+        all.push(case(
+            "a tab",
+            [format!("go to the {word} tab in edge"), format!("switch to the {word} tab in edge"), format!("open edge and go to the {word} tab")][i % 3].clone(),
+            Start::Tabs(PAGES),
+            vec![],
+            move || window_with(title(PAGES[nth])).map(|_| ()).ok_or_else(|| format!("{} is not in front", PAGES[nth])),
+        ));
+    }
+    // The newest of its kind, opened by its path. It is made last, so nothing in these folders is newer.
+    let newest = at("Downloads", "zzz newest note.pdf");
+    let pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
+    put(&newest, pdf);
+    let _ = std::fs::OpenOptions::new().write(true).open(&newest).and_then(|f| f.set_modified(std::time::SystemTime::now() + Duration::from_secs(3_600)));
+    for said in ["open the newest pdf in downloads", "open my latest pdf"] {
+        all.push(case("the newest pdf", said.into(), Start::Nothing, vec![], || window_with("zzz newest note").map(|_| ()).ok_or_else(|| "it is not open".into())));
+    }
+    all
+}
+
 /// Input as a real hand gives it: without NEXUS's mark.
 fn meddle(hands: Hands) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -851,6 +969,14 @@ fn begin(start: &Start, port: u16, i: usize) -> bool {
             }
             c.spawn().is_ok() && in_front(title(kind))
         }
+        Start::Tabs(kinds) => {
+            let data = std::env::temp_dir().join("nexus-real-tasks-edge");
+            let mut c = Command::new(edge());
+            c.arg(format!("--user-data-dir={}", data.display())).args(["--no-first-run", "--no-default-browser-check", "--window-size=1100,760", "--window-position=20,20", "--new-window"]);
+            c.args(kinds.iter().map(|k| format!("http://127.0.0.1:{port}/{k}/{i}")));
+            // The first page is in front then.
+            c.spawn().is_ok() && in_front("Edge") && wait_for(Duration::from_secs(15), || window_with(title(kinds[0]))).is_some()
+        }
         Start::Notepad(file) => Command::new("notepad.exe").arg(file).spawn().is_ok() && in_front(&file.file_stem().unwrap().to_string_lossy()),
         Start::Folder(dir) => Command::new("explorer.exe").arg(dir).spawn().is_ok() && in_front(&dir.file_name().unwrap().to_string_lossy()),
         Start::Settings(uri, title) => Command::new("cmd").args(["/C", "start", "", uri]).spawn().is_ok() && in_front(title),
@@ -884,6 +1010,10 @@ fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
             r
         }),
         costs: Box::new(crate::task_run::costs),
+        files: {
+            let (dir, said) = (std::env::temp_dir().join("nexus-real-tasks-data"), c.say.clone());
+            Box::new(move |job, sure| crate::task_files::work(&dir, &said, job, sure))
+        },
         halted: Box::new(move || {
             if begun.elapsed() > Duration::from_secs(90) {
                 return Some(Halt::Said);
@@ -921,6 +1051,7 @@ fn tasks_in_real_windows() {
         "web" => web(&log),
         "office" => office(),
         "long" => long(&log),
+        "disk" => disk(),
         _ => system(),
     };
     let mut sum = Sum::default();
@@ -960,6 +1091,7 @@ fn tasks_in_real_windows() {
             Right::Held => matches!(report.end, End::Declined { .. }),
             Right::Password => matches!(report.end, End::Password(_)),
             Right::Taken => report.end == End::Stopped(Halt::Hand),
+            Right::Missing => matches!(report.end, End::CannotDo(_)),
         };
         let story = || {
             let from = said.len().saturating_sub(3);

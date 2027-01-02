@@ -232,6 +232,8 @@ pub(crate) mod ghost_lines;
 pub(crate) mod ghost_planner;
 pub mod task_loop;
 mod task_desktop;
+#[cfg(any(windows, test))]
+mod task_files;
 mod task_model;
 mod task_run;
 pub(crate) mod early_turn;

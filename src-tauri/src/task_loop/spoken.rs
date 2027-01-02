@@ -55,6 +55,9 @@ pub(crate) fn plain(mut t: Vec<Token>) -> Vec<Token> {
     }
     texting(&mut t);
     asked(&mut t);
+    lines(&mut t);
+    next_line(&mut t);
+    to_box(&mut t);
     first_cell(&mut t);
     asides(&mut t);
     conditions(&mut t);
@@ -98,6 +101,99 @@ fn texts(t: &mut Vec<Token>) {
             }
         }
         i += 1;
+    }
+}
+
+/// "type one line saying call the plumber", "write a sentence that says hello": what is written comes after that.
+fn lines(t: &mut Vec<Token>) {
+    let mut i = 0;
+    while i < t.len() {
+        if !t[i].quoted && t[i].is(&["write", "type", "add"]) && begins(t, i) && !t[i].pause {
+            let one = i + 1 + usize::from(at(t, i + 1, &["a", "one", "the", "this"]));
+            let kind = one + usize::from(at(t, one, &["single", "short"]));
+            if one > i + 1 && at(t, kind, &["line", "sentence", "paragraph", "text"]) && !t[kind].pause && kind + 2 < t.len() {
+                let says = if t[kind].colon { 0 } else if at(t, kind + 1, &["saying", "reading"]) { 1 } else if at(t, kind + 1, &["that", "which"]) && at(t, kind + 2, &["says", "reads"]) { 2 } else { usize::MAX };
+                if says != usize::MAX {
+                    t.drain(i + 1..(kind + 1 + says).min(t.len() - 1));
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+/// "write Agenda in Word and below it write Budget", "… and on the next line write Budget", "… and one more line saying
+/// Budget": Enter, and then that. Only after a text of the same sentence, and not in a sheet, where "below" is a cell.
+pub(crate) fn next_line(t: &mut Vec<Token>) {
+    if t.iter().any(|x| x.is(&["excel", "sheet", "sheets", "spreadsheet", "calc", "cell"]) || !x.quoted && cell(&x.low)) {
+        return;
+    }
+    const WHERE: &[&[&str]] = &[
+        &["below", "it"], &["below", "that"], &["under", "it"], &["under", "that"], &["underneath", "it"], &["beneath", "it"], &["below"], &["underneath"], &["on", "the", "next", "line"], &["in", "the", "next", "line"], &["on", "a", "new", "line"],
+        &["in", "a", "new", "line"], &["on", "the", "line", "below"], &["on", "the", "second", "line"], &["in", "the", "second", "line"],
+    ];
+    // "in Notepad write Agenda and below it …"
+    let ahead = |t: &[Token], k: usize| t[0].is(&["in", "on"]) && (2..=4).contains(&k) && !t[1..k].iter().any(|x| x.quoted || x.is(VERBS));
+    let wrote = |t: &[Token], to: usize| (0..to).any(|k| !t[k].quoted && t[k].is(&["write", "type"]) && (begins(t, k) || ahead(t, k)) && !t[k].pause && k + 1 < to && !t[k + 1].is(LINKS));
+    let mut i = 1;
+    while i < t.len() {
+        if !begins(t, i) || t[i].quoted || !wrote(t, i) {
+            i += 1;
+            continue;
+        }
+        let from = (0..i).rev().take_while(|&k| t[k].is(LINKS)).last().unwrap_or(i);
+        // "… and below it write Budget"
+        let mut found = WHERE.iter().find(|w| starts(t, i, w) && at(t, i + w.len(), &["write", "type", "put", "add"])).map(|w| i..i + w.len() + 1);
+        if found.is_none() && at(t, i, &["write", "type", "put", "add"]) {
+            // "write one more line saying Budget", "add another line: Budget"
+            let more = [&["one", "more", "line"][..], &["another", "line"], &["a", "second", "line"], &["a", "new", "line"]].into_iter().find(|w| starts(t, i + 1, w)).map(|w| i + 1 + w.len());
+            if let Some(k) = more.filter(|&k| k + 1 < t.len()) {
+                let says = if t[k - 1].colon { Some(0) } else if at(t, k, &["saying", "reading"]) { Some(1) } else if at(t, k, &["that", "which"]) && at(t, k + 1, &["says", "reads"]) { Some(2) } else { None };
+                found = says.map(|n| i..k + n);
+            } else {
+                // "… and write Budget below it", "… on the next line"
+                let stop = (i + 1..t.len()).find(|&k| t[k].pause || (t[k].is(LINKS) && at(t, k + 1, VERBS))).map_or(t.len(), |k| k + usize::from(t[k].pause));
+                if let Some(w) = WHERE.iter().filter(|w| w.len() > 1).find(|w| stop > i + 1 + w.len() && starts(t, stop - w.len(), w)) {
+                    let paused = t[stop - 1].pause;
+                    t.drain(stop - w.len()..stop);
+                    t[stop - w.len() - 1].pause |= paused;
+                    found = Some(i..i + 1);
+                }
+            }
+        }
+        if let Some(r) = found.filter(|r| r.end < t.len()) {
+            pause(t, from);
+            let enter = Token { pause: true, ..Token::word("enter") };
+            t.splice(from..r.end, [Token::word("press"), enter, Token::word("write")]);
+            i = from + 3;
+        }
+        i += 1;
+    }
+}
+
+/// "put ann@example.com in to and Trip in the subject": two boxes of a mail, and the first is called "To".
+fn to_box(t: &mut Vec<Token>) {
+    let boxed = |t: &[Token], i: usize| (t[i].is(&["subject", "body", "cc", "bcc"]) || t[i].is_to() && t[..i].iter().any(|x| x.low.contains('@'))) && (at(t, i - 1, &["in", "into"]) || i > 1 && at(t, i - 1, &["the"]) && at(t, i - 2, &["in", "into"]));
+    // "start a new mail to ann@example.com"
+    for i in 0..t.len() {
+        let k = i + 1 + usize::from(at(t, i + 1, &["a", "the"]));
+        if at(t, i, &["start", "begin", "open", "create"]) && begins(t, i) && at(t, k, &["new"]) && at(t, k + 1, &["mail", "email", "e-mail"]) && t.get(k + 2).is_some_and(Token::is_to) && t.get(k + 3).is_some_and(|x| x.low.contains('@')) {
+            t[i] = Token::word("draft");
+        }
+    }
+    let mut i = 2;
+    while i + 3 < t.len() {
+        let more = t[i + 1..].iter().position(|x| x.pause).map_or(t.len(), |p| i + 2 + p);
+        if !t[i].quoted && boxed(t, i) && at(t, i + 1, &["and"]) && !at(t, i + 2, VERBS) && (i + 4..more).any(|k| boxed(t, k)) {
+            t.insert(i + 2, Token::word("put"));
+        }
+        i += 1;
+    }
+    for i in 1..t.len().saturating_sub(1) {
+        let end = t[i + 1].pause || i + 2 == t.len() || at(t, i + 2, &["and"]);
+        if t[i].is(&["in", "into"]) && !t[i].pause && t[i + 1].is_to() && end && t[..i].iter().any(|x| x.low.contains('@')) {
+            t[i + 1].quoted = true;
+        }
     }
 }
 
@@ -258,6 +354,22 @@ fn conditions(t: &mut Vec<Token>) {
             i += 1;
             continue;
         }
+        // "shut down the computer after closing Notepad"
+        if t[i].is(&["shut", "restart", "reboot", "turn", "close", "open"]) {
+            let stop = (i + 1..t.len()).find(|&k| t[k].pause || (t[k].is(LINKS) && at(t, k + 1, VERBS))).map_or(t.len(), |k| k + usize::from(t[k].pause));
+            if let Some(a) = (i + 1..stop).find(|&k| at(t, k, &["after"]) && at(t, k + 1, &["closing", "saving", "opening"])).filter(|&a| a + 2 < stop) {
+                let paused = t[stop - 1].pause;
+                let mut first: Vec<Token> = t.drain(a..stop).skip(1).collect();
+                first[0] = Token::word(match first[0].low.as_str() { "closing" => "close", "saving" => "save", _ => "open" });
+                if let Some(x) = first.last_mut() {
+                    x.pause = true;
+                }
+                t[a - 1].pause = paused;
+                t.splice(i..i, first);
+                i = stop - 1;
+                continue;
+            }
+        }
         let you = usize::from(at(t, i + 1, &["you"])) + usize::from(at(t, i + 2, &["have"]));
         if at(t, i, &["after", "once", "when"]) && at(t, i + 1 + you, &["opening", "open", "opened"]) {
             // Up to the comma, or the verb behind the name.
@@ -347,6 +459,8 @@ pub(crate) fn layout(t: &[Token]) -> Option<String> {
         t[i - 1].is(LINKS) && !t[i].quoted && (at(t, i, &["underneath", "below"]) && at(t, i + 1, WRITES))
             || (line && (i < 2 || begins(t, i - 1)))
     });
+    // "write one more line": below what stands there already, and where that is nobody said.
+    let below = below || (1..t.len()).any(|i| t[i - 1].is(WRITES) && begins(t, i - 1) && (starts(t, i, &["one", "more", "line"]) || starts(t, i, &["another", "line"])));
     // "write see you twice": after a program it cannot be part of the text.
     (writes && ((times && last > 1 && t[..last].iter().any(|x| x.is(&["in", "into"]))) || below)).then(all)
 }

@@ -241,7 +241,7 @@ fn the_finish_line_is_read_from_the_owners_words() {
 #[test]
 fn what_is_not_understood_is_never_called_done() {
     for request in [
-        "write a poem about rain", "write a poem about rain and send it to my mother later", "write something nice in notepad", "tidy up my desktop", "rename old.txt to new.txt", "",
+        "write a poem about rain", "write a poem about rain and send it to my mother later", "write something nice in notepad", "tidy up my desktop", "rename old.txt in explorer to new.txt", "",
         "open mail and reply to Ann", "book a table for two", "send \"hi\" to Ann and close the window",
         "write \"hi\" three times in notepad", "send Ann the message \"hi\" tomorrow at nine", "copy the total",
         "save the picture in my documents",
@@ -993,13 +993,15 @@ struct Desk {
     saved: Option<String>,
     asking: Option<String>,
     now: u64,
+    /// It can be looked up, and saving really writes.
+    disk: Option<bool>,
 }
 
 const KEYPAD: &[&str] = &["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Decimal separator", "Plus", "Minus", "Multiply by", "Divide by", "Equals", "Clear"];
 
 impl Desk {
     fn new() -> Self {
-        Desk { shown: "0".into(), first: None, op: ' ', fresh: true, note: String::new(), front: 0, saved: None, asking: None, now: 0 }
+        Desk { shown: "0".into(), first: None, op: ' ', fresh: true, note: String::new(), front: 0, saved: None, asking: None, now: 0, disk: None }
     }
     fn press(&mut self, key: &str) {
         let n = KEYPAD.iter().position(|k| *k == key).unwrap();
@@ -1055,7 +1057,10 @@ impl Desktop for Desk {
         Ok(())
     }
     fn folder(&self, name: &str) -> Option<String> {
-        (name == "desktop").then(|| "C:\\Users\\Mia\\Desktop".into())
+        (name == "desktop" || self.disk.is_some() && name == "documents").then(|| format!("C:\\Users\\Mia\\{}", if name == "desktop" { "Desktop" } else { "Documents" }))
+    }
+    fn file_there(&self, path: &str) -> Option<bool> {
+        self.disk.map(|writes| writes && self.saved.as_deref() == Some(path))
     }
     fn pause(&mut self, ms: u64) {
         self.now += ms;
@@ -1099,6 +1104,13 @@ fn plain_steps_need_no_model() {
 
     let (r, d) = run("open notepad and type buy rice, then save it on the desktop as groceries", Desk::new());
     assert!(matches!(r.end, End::Done(_)) && d.saved.as_deref() == Some("C:\\Users\\Mia\\Desktop\\groceries"), "{:?} {:?} {:?}", r.end, d.saved, r.steps);
+    // No folder was named: where it is now is said, and it is there.
+    let said = "open notepad and type buy rice, then save it as groceries.txt";
+    let (r, d) = run(said, Desk { disk: Some(true), ..Desk::new() });
+    assert!(d.saved.as_deref() == Some("C:\\Users\\Mia\\Documents\\groceries.txt") && r.spoken().contains("saved as groceries.txt in documents"), "{:?} {:?}", r.end, d.saved);
+    // The title says it is saved, and the disk does not.
+    let (r, _) = run(said, Desk { disk: Some(false), ..Desk::new() });
+    assert!(!matches!(r.end, End::Done(_)), "{:?}", r.end);
     // A folder nobody knows is never called done.
     let (r, _) = run("open notepad and type buy rice, then save it in videos as groceries", Desk::new());
     assert!(!matches!(r.end, End::Done(_)), "{:?}", r.end);

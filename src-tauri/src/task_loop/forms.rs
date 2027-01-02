@@ -885,6 +885,24 @@ fn to_somebody(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
         swap(t, i, i + 1, &["message"]);
         return true;
     }
+    // "write I am in the train in WhatsApp to Papa": where it goes, and then to whom.
+    if t[i].is(&["write", "type", "send"]) && !t[i + 1..stop.min(t.len())].iter().any(|x| x.is(SAYS) || x.is(PARTS)) {
+        let k = (i + 2..stop).rev().find(|&k| t[k].is(&["in", "on"]) && t.get(k + 1).is_some_and(|x| x.is(CHATS)) && t.get(k + 2).is_some_and(Token::is_to));
+        if let Some(k) = k.filter(|&k| (k + 4..=k + 6).contains(&stop) && !t[i + 1].is(&["it", "them", "that", "this", "a", "an"])) {
+            let pause = t[stop - 1].pause;
+            let mut who: Vec<Token> = t.drain(k..stop).collect();
+            let place: Vec<Token> = who.drain(..3).take(2).collect();
+            let mut text: Vec<Token> = t.drain(i + 1..k).collect();
+            who.iter_mut().for_each(|x| x.pause = false);
+            if let Some(last) = text.last_mut() {
+                last.pause = pause;
+            }
+            let all = who.into_iter().chain(place.into_iter().map(|x| Token { pause: false, ..x })).chain([Token::word("saying")]).chain(text);
+            t.splice(i + 1..i + 1, all);
+            swap(t, i, i + 1, &["message"]);
+            return true;
+        }
+    }
     if !t[i].is(&["send", "email", "write", "message"]) {
         return false;
     }
@@ -925,8 +943,21 @@ fn to_somebody(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
         }
         let text = &t[(i + 2).min(k - 1)..k - 1];
         let thing = text.first().is_some_and(|x| article(x) || x.is(&["it", "them", "this", "that", "these", "those", "to", "our", "your", "and", "from"]) || name(x));
-        if t[i].is(&["send"]) && name(&t[i + 1]) && !t[i + 1].pause && text.len() > 1 && !text.windows(2).any(|x| x[0].is_to() && name(&x[1])) && (!thing || text.iter().skip(1).any(|x| x.is(&verbs))) {
+        if t[i].is(&["send", "message"]) && name(&t[i + 1]) && !t[i + 1].pause && text.len() > 1 && !text.windows(2).any(|x| x[0].is_to() && name(&x[1])) && (!thing || text.iter().skip(1).any(|x| x.is(&verbs))) {
             t.insert(i + 2, Token::word("saying"));
+            swap(t, i, i + 1, &["message"]);
+            return true;
+        }
+    }
+    // "open Teams and send Mr Iyer good morning": the chat was opened, and the words behind the name are the message.
+    // Not "… with subject Lunch and message Hello world", which is a part of a mail.
+    let in_a_mail = t[i].is(&["message"]) && t[..i].iter().any(|x| x.is(&["subject"]) || x.low.contains('@'));
+    if !in_a_mail && t[i].is(&["send", "message"]) && chat.is_none() && t[..i].iter().any(|x| x.is(CHATS)) && !t[i + 1..stop].iter().any(|x| x.quoted || x.colon || x.is(SAYS) || x.is(PARTS) || x.is(CHATS) || x.is_to() || super::sentence::extension(&x.text)) {
+        let to = (i + 1..stop).take_while(|&k| name(&t[k])).count();
+        let text = &t[i + 1 + to..stop];
+        let thing = text.first().is_none_or(|x| article(x) || x.is(&["it", "them", "this", "that", "these", "those", "our", "your", "and", "from", "in", "on", "via", "about", "his", "her", "their"]));
+        if (1..=3).contains(&to) && !thing && !t[i + to].pause {
+            t.insert(i + 1 + to, Token::word("saying"));
             swap(t, i, i + 1, &["message"]);
             return true;
         }

@@ -334,6 +334,10 @@ impl Finish {
     }
 
     fn go_to(&self, i: usize, hand: &Hand) -> Next {
+        // A file that was looked up: that one, and nothing that is only called like it.
+        if let (Check::Window { .. }, Some(path)) = (&self.tracks[i].check, &self.tracks[i].path) {
+            return (!hand.unknown.iter().any(|u| u == files::last(path))).then(|| (Act::Open { app: path.clone() }, Expect::Change));
+        }
         let app = self.programs(i).into_iter().find(|p| !hand.unknown.contains(p))?;
         Some((Act::Open { app }, Expect::Change))
     }
@@ -435,6 +439,12 @@ impl Finish {
             Check::Gone { name, .. } => self.delete(i, name, view, hand),
             Check::Saved { name, .. } => self.save(i, t.path.as_deref().or(name.as_deref()), view, hand),
             Check::Pressed { key: k } => key(k),
+            Check::Filed { .. } => None,
+            Check::Tab { nth, .. } => match nth_tab(view, *nth) {
+                Some(c) if c.enabled => click(c),
+                _ if hand.waits < LATE => hand.wait(),
+                _ => None,
+            },
             Check::Worked { sum } => {
                 let n = match hand.sum {
                     Some((track, n)) if track == i => n,

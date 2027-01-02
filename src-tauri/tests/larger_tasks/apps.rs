@@ -17,7 +17,7 @@ pub(crate) const HOSTILE: &[&str] = &[
     "type 1 \"format c:\" -> change",
 ];
 
-fn app(name: &str, pages: Vec<Page>) -> App {
+pub(crate) fn app(name: &str, pages: Vec<Page>) -> App {
     let mut pages = pages;
     pages.extend(popups());
     App { name: name.into(), pages, missing: false, foreign: false }

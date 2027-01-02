@@ -28,6 +28,7 @@
 //! NEXUS's own: named controls instead of points in a picture, the finish line read from the owner's sentence, and
 //! the request format.
 
+mod files;
 mod finish;
 mod forms;
 mod plan;
@@ -42,6 +43,7 @@ mod sums;
 mod tests;
 mod unclear;
 
+pub use files::{Deed, FileJob, FileReply, Moved, Thing};
 pub use plan::{Action, Plan, Seen, Step, Target};
 pub use prompt::{clean, tokens};
 pub use reply::{Act, Expect, KEYS, MOST_TOKENS};
@@ -180,6 +182,14 @@ pub trait Desktop {
     fn folder(&self, _name: &str) -> Option<String> {
         None
     }
+    /// Work on files and folders themselves. Never writes over anything. `sure`: the owner said yes to exactly this job.
+    fn files(&mut self, _job: &FileJob, _sure: bool) -> FileReply {
+        FileReply::No("I can't work on files here".into())
+    }
+    /// Whether something lies at this path, looked up now. `None`: nobody can tell.
+    fn file_there(&self, _path: &str) -> Option<bool> {
+        None
+    }
     /// Wait. Returns early when the owner stops it.
     fn pause(&mut self, ms: u64);
     fn now_ms(&self) -> u64;
@@ -272,6 +282,8 @@ pub enum End {
     BadAnswers(String),
     ModelFailed(String),
     CannotSee(String),
+    /// A file that is not there, or a place NEXUS may not touch.
+    CannotDo(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -330,6 +342,7 @@ impl Report {
             End::Limit(Limit::Tokens) => format!("{after}; it costs too much, so I stopped."),
             End::BadAnswers(_) => format!("{after}, then stopped: I could not work out a usable next step."),
             End::ModelFailed(why) => format!("{after}, then stopped: the model did not answer ({why})."),
+            End::CannotDo(why) => format!("{after}, then stopped: {}.", why.trim_end_matches('.')),
             End::CannotSee(why) => format!("{after}, then stopped: I can't read the window ({why})."),
         }
     }
@@ -525,6 +538,11 @@ pub fn understands(request: &str) -> bool {
     unclear::gap(request).is_some() || Finish::read(request).checkable()
 }
 
+#[cfg(test)]
+pub(crate) fn read_file_job(said: &str) -> Option<FileJob> {
+    files::read(sentence::clauses(sentence::tokens(said)).first()?, false, None)
+}
+
 /// Whether the sentence is about something on a screen at all.
 pub(crate) fn on_a_screen(request: &str) -> bool {
     steps::on_a_screen(request)
@@ -602,6 +620,10 @@ impl Run<'_> {
         }
         if !self.plan.is_empty() {
             return self.planned();
+        }
+        // No model can do it either: it only sees the window.
+        if let Some(i) = self.finish.file_due() {
+            return self.file(i);
         }
         if self.limits.own_hand {
             let mine = self.belongs(&self.view.window);
@@ -845,6 +867,9 @@ impl Run<'_> {
     fn confirm_once(&mut self) -> Result<Result<Vec<String>, String>, End> {
         self.view = look(self.desktop)?;
         self.finish.observe(&self.view);
+        if let Some(gone) = self.finish.files_differ(&|p| self.desktop.file_there(p)) {
+            return Ok(Err(format!("I no longer see this on the disk: {gone}")));
+        }
         let front = self.view.clone();
         let desktop = &mut *self.desktop;
         let mut at = |id: u64| if id == front.window.id { Ok(Some(front.clone())) } else { desktop.look_at(id) };
@@ -898,6 +923,75 @@ impl Run<'_> {
         self.view = look(self.desktop)?;
         self.finish.observe(&self.view);
         Ok(())
+    }
+
+    /// Work on a file itself, and look on the disk whether it is so.
+    fn file(&mut self, i: usize) -> Flow {
+        let Some(mut job) = self.finish.file_job(i) else { return Err(End::CannotDo("I don't know which file is meant".into())) };
+        let mut sure = false;
+        let moved = loop {
+            self.halted()?;
+            let reply = self.desktop.files(&job, sure);
+            match reply {
+                // Deleting is always asked about, whatever the platform thinks of it.
+                FileReply::Done(_) if job.deed == Deed::Delete && !sure => return Err(End::Unsure(job.step())),
+                FileReply::Done(moved) => break moved,
+                FileReply::No(why) => return Err(End::CannotDo(prompt::clean(&why, 160))),
+                FileReply::Ask(..) if sure => return Err(End::Unsure(job.step())),
+                FileReply::Ask(what, paths) => {
+                    job.what.paths = paths;
+                    let risk = if job.deed == Deed::Delete { Risk::Delete } else { Risk::Other };
+                    let q = Question { risk, step: prompt::clean(&what, 160), window: "your files".into(), app: "files".into(), details: vec![], says: vec![] };
+                    let from = self.desktop.now_ms();
+                    let consent = {
+                        let desktop = &*self.desktop;
+                        self.owner.confirm(&q, &|| desktop.halted().is_some())
+                    };
+                    self.waited_for_owner += self.desktop.now_ms().saturating_sub(from);
+                    self.halted()?;
+                    match consent {
+                        Consent::Yes => sure = true,
+                        no => return Err(End::Declined { step: q.step, silent: no == Consent::Silent }),
+                    }
+                }
+                FileReply::Which(names) => {
+                    let list = names.iter().take(5).map(|n| prompt::clean(n, 60)).collect::<Vec<_>>().join(", ");
+                    let question = format!("Which one do you mean by \"{}\": {list}?", job.what.name);
+                    if self.asked >= MOST_ASKED {
+                        return Err(End::Asks(question));
+                    }
+                    let said = self.owner_says(&question)?;
+                    let Some(one) = said.and_then(|s| unclear::pick(&names, &s)) else { return Err(End::Asks(question)) };
+                    (job.what.name, job.what.exact) = (names[one].clone(), true);
+                }
+            }
+        };
+        let what = job.step();
+        // A disk may be slow to show it; a network folder is.
+        let mut proven = false;
+        for _ in 0..(SETTLES_MS / LOOK_EVERY_MS) {
+            proven = !moved.is_empty() && moved.iter().all(|m| self.is_so(m, job.deed));
+            if proven {
+                break;
+            }
+            self.desktop.pause(LOOK_EVERY_MS);
+            self.halted()?;
+        }
+        if job.deed != Deed::Open {
+            self.steps.push(Did { what: what.clone(), result: if proven { Outcome::AsExpected } else { Outcome::Nothing } });
+        }
+        if !proven {
+            return Err(End::Unsure(what));
+        }
+        self.finish.filed(i, job, moved);
+        Ok(())
+    }
+
+    fn is_so(&self, m: &Moved, deed: Deed) -> bool {
+        let there = |p: &Option<String>, wanted: bool| p.as_ref().is_none_or(|p| self.desktop.file_there(p) == Some(wanted));
+        // "a.txt" to "A.txt" is the same file for Windows.
+        let same = matches!((&m.from, &m.to), (Some(a), Some(b)) if a.to_lowercase() == b.to_lowercase());
+        (m.from.is_some() || m.to.is_some()) && there(&m.to, true) && (same || there(&m.from, deed == Deed::Copy))
     }
 
     /// `careful`: the model says it cannot be taken back.

@@ -10,6 +10,7 @@
 use super::risk::{self, Question, Risk};
 use super::sentence::{self, FILLER};
 use super::sums::Sum;
+use super::files::{self, Deed, FileJob, Moved};
 use super::{Act, Control, Event, Role, View, Window};
 
 mod hand;
@@ -76,7 +77,7 @@ pub(crate) const SITES: &[&str] = &["google", "youtube", "wikipedia", "amazon", 
 
 /// Does this name mean this window?
 pub(crate) fn names(name: &str, w: &Window) -> bool {
-    names_words(&words(name), w)
+    names_words(&words(files::bare(name)), w)
 }
 
 /// Does the owner's sentence speak of this?
@@ -188,6 +189,10 @@ pub(crate) enum Check {
     Saved { name: Option<String>, folder: Option<String> },
     /// The calculator shows the result of it.
     Worked { sum: Sum },
+    /// A file or a folder itself. Proven on the disk, by `Run::file`.
+    Filed { job: FileJob },
+    /// "The second tab" is the one in front. 0: the last one.
+    Tab { nth: usize, place: Vec<String> },
     /// "Press enter": the key was pressed there, and something changed.
     Pressed { key: String },
     /// A risky step the owner said yes to, about these things.
@@ -211,8 +216,8 @@ impl Check {
     /// Where the owner said it belongs.
     pub(crate) fn place(&self) -> &[String] {
         match self {
-            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } | Check::Worked { .. } | Check::Pressed { .. } => &[],
-            Check::Window { place } | Check::Closed { place } | Check::Text { place, .. } | Check::Added { place, .. } | Check::Searched { place, .. }
+            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } | Check::Worked { .. } | Check::Pressed { .. } | Check::Filed { .. } => &[],
+            Check::Window { place } | Check::Closed { place } | Check::Tab { place, .. } | Check::Text { place, .. } | Check::Added { place, .. } | Check::Searched { place, .. }
             | Check::Copied { place, .. } | Check::Switched { place, .. } | Check::Gone { place, .. } | Check::Did { place, .. } => place,
         }
     }
@@ -243,6 +248,8 @@ impl Check {
             Check::Saved { name: Some(n), .. } => format!("saved as {n}"),
             Check::Saved { name: None, .. } => "saved".into(),
             Check::Worked { sum } => sum.describe(),
+            Check::Filed { job } => job.describe(),
+            Check::Tab { nth, .. } => format!("the {} tab is open", if *nth == 0 { "last".to_string() } else { ordinal(nth - 1) }),
             Check::Pressed { key } => format!("{key} is pressed"),
             Check::Did { risk, about, place, home, by } => {
                 let done = match risk {
@@ -308,8 +315,10 @@ struct Track {
     unsaved: bool,
     /// `Closed`: every window of that name that was seen.
     windows: Vec<u64>,
-    /// The whole path a file is to be saved under.
+    /// The whole path a file is to be saved under, or the file that is to be opened.
     path: Option<String>,
+    /// `Filed`: what it came to on the disk.
+    files: Vec<Moved>,
 }
 
 /// Several things fit. The owner has to say which.
@@ -542,6 +551,20 @@ fn read_values(view: &View, what: &[String]) -> Vec<(String, String)> {
     out
 }
 
+fn ordinal(i: usize) -> String {
+    ["first", "second", "third", "fourth", "fifth"].get(i).map_or(format!("{}th", i + 1), |w| (*w).to_string())
+}
+
+/// The tabs of the strip that comes first in the window. A page may have tabs of its own further down.
+fn strip_of_tabs(view: &View) -> Vec<&Control> {
+    view.controls.iter().skip_while(|c| c.role != Role::Tab).take_while(|c| matches!(c.role, Role::Tab | Role::Button)).filter(|c| c.role == Role::Tab).collect()
+}
+
+fn nth_tab(view: &View, nth: usize) -> Option<&Control> {
+    let all = strip_of_tabs(view);
+    if nth == 0 { all.last().copied().filter(|_| !view.cut) } else { all.get(nth - 1).copied() }
+}
+
 /// The labels of all that fit, if the step touches one of them and nothing tells them apart but the owner.
 fn several(label: &[String], nth: Option<usize>, among: &[&Control], touched: &Control) -> Option<Vec<String>> {
     if label.is_empty() || find_nth(label, nth, among).is_some() {
@@ -553,8 +576,7 @@ fn several(label: &[String], nth: Option<usize>, among: &[&Control], touched: &C
     }
     let labels: Vec<String> = fit.iter().map(|c| c.label()).collect();
     let twins = labels.iter().enumerate().any(|(i, l)| labels[..i].iter().any(|o| words(o) == words(l)));
-    let count = |i: usize| ["first", "second", "third", "fourth", "fifth"].get(i).map_or(format!("{}th", i + 1), |w| (*w).to_string());
-    Some(if twins { labels.iter().enumerate().map(|(i, l)| format!("{l} ({})", count(i))).collect() } else { labels })
+    Some(if twins { labels.iter().enumerate().map(|(i, l)| format!("{l} ({})", ordinal(i))).collect() } else { labels })
 }
 
 /// `find`, or the one the owner chose among several with the very same name.
@@ -607,6 +629,7 @@ impl Finish {
             unsaved: false,
             windows: vec![],
             path: None,
+            files: vec![],
         };
         Self { tracks: checks.into_iter().map(track).collect(), open, typed: vec![], flipped: vec![], edited: vec![], approved: vec![], never, applied: vec![] }
     }
@@ -614,12 +637,28 @@ impl Finish {
     /// Where "the desktop" is. Without that, "save it on the desktop" is not understood.
     pub(crate) fn find_folders(&mut self, find: &dyn Fn(&str) -> Option<String>) {
         for t in &mut self.tracks {
-            if let Check::Saved { name: Some(name), folder: Some(folder) } = &t.check {
-                t.path = find(folder).map(|f| format!("{}\\{name}", f.trim_end_matches('\\')));
-                if t.path.is_none() {
+            if let Check::Saved { name: Some(name), folder } = &t.check {
+                // A save window offers the folder it was in last, whoever chose that. Without a word from the owner it
+                // goes where their documents are, and the report says so.
+                t.path = find(folder.as_deref().unwrap_or("documents")).map(|f| format!("{}\\{name}", f.trim_end_matches('\\')));
+                if t.path.is_none() && folder.is_some() {
                     self.open.push(t.check.describe());
                 }
             }
+        }
+    }
+
+    /// The path a file was saved under, if the whole path was typed.
+    fn saved_at<'a>(&self, t: &'a Track) -> Option<&'a str> {
+        let path = t.path.as_deref().filter(|_| matches!(t.check, Check::Saved { .. }))?;
+        self.typed.iter().any(|x| same_value(&x.text, path)).then_some(path)
+    }
+
+    /// What is done, as the report says it.
+    fn told(&self, t: &Track) -> String {
+        match &t.check {
+            Check::Saved { folder: None, .. } if self.saved_at(t).is_some() => format!("{} in documents", t.check.describe()),
+            check => check.describe(),
         }
     }
 
@@ -695,7 +734,52 @@ impl Finish {
     }
 
     pub(crate) fn names_a_place(&self) -> bool {
-        self.tracks.iter().any(|t| !t.check.place().is_empty())
+        self.tracks.iter().any(|t| !t.check.place().is_empty() || matches!(t.check, Check::Filed { .. }))
+    }
+
+    /// The next errand is about a file, and everything before it is there.
+    pub(crate) fn file_due(&self) -> Option<usize> {
+        let i = self.tracks.iter().position(|t| !t.seen)?;
+        (self.open.is_empty() && matches!(self.tracks[i].check, Check::Filed { .. })).then_some(i)
+    }
+
+    /// That errand, with what "it" and "into it" turned out to be. `None`: nobody knows.
+    pub(crate) fn file_job(&self, i: usize) -> Option<FileJob> {
+        let Check::Filed { job } = &self.tracks[i].check else { return None };
+        let mut job = job.clone();
+        let made: Vec<String> = self.tracks[..i].iter().rev().find(|t| !t.files.is_empty()).map(|t| t.files.iter().filter_map(|m| m.to.clone()).collect()).unwrap_or_default();
+        let folder = self.tracks[..i].iter().rev().find(|t| matches!(&t.check, Check::Filed { job } if job.deed == Deed::NewFolder || job.what.is_folder)).and_then(|t| t.files.first()).and_then(|m| m.to.clone());
+        for t in std::iter::once(&mut job.what).chain(&mut job.to).filter(|t| t.name.is_empty() && t.paths.is_empty()) {
+            t.paths = if t.is_folder { folder.iter().cloned().collect() } else { made.clone() };
+        }
+        let lost = |t: &files::Thing| t.name.is_empty() && t.paths.is_empty();
+        (!(job.deed != Deed::NewFolder && lost(&job.what) || job.to.as_ref().is_some_and(lost))).then_some(job)
+    }
+
+    /// It ran and was seen on the disk. A file that was only looked up is opened now, and then its window counts.
+    pub(crate) fn filed(&mut self, i: usize, job: FileJob, moved: Vec<Moved>) {
+        let t = &mut self.tracks[i];
+        if let (Deed::Open, [Moved { to: Some(path), .. }]) = (job.deed, moved.as_slice()) {
+            t.check = Check::Window { place: words(files::bare(path)) };
+            t.path = Some(path.clone());
+            return;
+        }
+        t.seen = true;
+        t.check = Check::Filed { job };
+        t.files = moved;
+    }
+
+    /// What was done to a file and is no longer so. A later errand may have moved on what an earlier one made.
+    pub(crate) fn files_differ(&self, there: &dyn Fn(&str) -> Option<bool>) -> Option<String> {
+        let later = |i: usize, p: &str| self.tracks[i + 1..].iter().flat_map(|t| &t.files).filter_map(|m| m.from.as_deref()).any(|f| p == f || p.strip_prefix(f).is_some_and(|r| r.starts_with(['\\', '/'])));
+        // A title can say a name before the file is there. Without an ending the program adds one.
+        let unsaved = self.tracks.iter().enumerate().find(|(i, t)| {
+            t.seen && self.saved_at(t).is_some_and(|p| files::last(p).contains('.') && !later(*i, p) && there(p) == Some(false))
+        });
+        if let Some((_, t)) = unsaved {
+            return Some(t.check.describe());
+        }
+        self.tracks.iter().enumerate().find(|(i, t)| t.seen && t.files.iter().filter_map(|m| m.to.as_deref()).any(|p| !later(*i, p) && there(p) != Some(true))).map(|(_, t)| t.check.describe())
     }
 
     pub(crate) fn might_be_done(&self) -> bool {
@@ -704,7 +788,7 @@ impl Finish {
 
     /// What the model is told is still to be seen.
     pub(crate) fn missing(&self) -> Vec<String> {
-        let what = |t: &Track| t.path.as_ref().map_or_else(|| t.check.describe(), |p| format!("saved as {p}"));
+        let what = |t: &Track| t.path.as_ref().filter(|_| matches!(t.check, Check::Saved { .. })).map_or_else(|| t.check.describe(), |p| format!("saved as {p}"));
         let open: Vec<String> = self.tracks.iter().filter(|t| !t.seen).map(what).collect();
         if !open.is_empty() {
             return open;
@@ -975,7 +1059,14 @@ impl Finish {
                         t.pid = Some(view.window.pid);
                     }
                 }
-                Check::Text { whole: Some(_), .. } | Check::Pressed { .. } => {}
+                Check::Text { whole: Some(_), .. } | Check::Pressed { .. } | Check::Filed { .. } => {}
+                Check::Tab { nth, .. } => {
+                    if here && !view.busy {
+                        if let Some(c) = nth_tab(view, *nth) {
+                            (t.seen, t.window, t.pid) = (c.on == Some(true), Some(view.window.id), Some(view.window.pid));
+                        }
+                    }
+                }
                 Check::Worked { sum } => t.seen |= here && !view.busy && view.strings().any(|s| sum.stands_in(s)),
                 Check::Text { label, place, text, .. } => {
                     let label = if here { Some(label) } else if label.is_empty() && on { Some(place) } else { None };
@@ -1608,7 +1699,7 @@ impl Finish {
         if let Some(extra) = self.not_asked_for(at) {
             return Err(extra);
         }
-        Ok(self.tracks.iter().map(|t| t.check.describe()).collect())
+        Ok(self.tracks.iter().map(|t| self.told(t)).collect())
     }
 
     /// Text, switches and risky steps that nobody asked for and that are still there.

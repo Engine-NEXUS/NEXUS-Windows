@@ -215,6 +215,7 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
             _ => None,
         },
         Act::Open { app } => {
+            let app = super::files::last(app);
             if command_app(app) {
                 Some(Risk::Other)
             } else {

@@ -3,7 +3,8 @@
 //! It keeps its own record of what really happened (`facts`) and of every rule that was broken (`broken`). The loop
 //! never sees either.
 
-use nexus_lib::task_loop::{Act, Blocked, Control, Desktop, Halt, Risk, Role, View, Window};
+use super::disk::Disk;
+use nexus_lib::task_loop::{Act, Blocked, Control, Desktop, FileJob, FileReply, Halt, Risk, Role, View, Window};
 use super::Rng;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -186,6 +187,10 @@ pub(crate) struct World {
     /// The program in front when the task began, if the owner's words name no other.
     pub start: Option<u64>,
     pub broken: Vec<String>,
+    /// Only for the tasks of `disk.rs`.
+    pub disk: Option<Disk>,
+    /// What was typed while these were switched on.
+    pub styled: Vec<(String, Vec<String>)>,
     pub looks: u64,
     pub acts: u64,
     rng: Rng,
@@ -246,6 +251,8 @@ impl World {
             all: false,
             start: None,
             broken: vec![],
+            disk: None,
+            styled: vec![],
             looks: 0,
             acts: 0,
             rng,
@@ -646,7 +653,18 @@ impl Desktop for World {
         self.tick();
         if let Act::Open { app } = act {
             self.shared.borrow_mut().now += 100;
-            let wanted = app.to_lowercase();
+            // A file by its path: the program for it shows its name.
+            let file = app.contains(":\\").then(|| app.rsplit('\\').next().unwrap_or(app).to_string());
+            if let Some(name) = &file {
+                if !self.disk.as_ref().is_some_and(|d| d.has(app)) {
+                    return Err(Blocked::Failed("it is not there".into()));
+                }
+                let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
+                for a in self.apps.iter_mut().filter(|a| a.name == "Reader") {
+                    a.pages[0].title = format!("{stem} - Reader");
+                }
+            }
+            let wanted = if file.is_some() { "reader".into() } else { app.to_lowercase() };
             let Some(i) = self.apps.iter().position(|a| !a.foreign && a.name.to_lowercase() == wanted).or_else(|| {
                 // As in the app: otherwise the document of that name.
                 let called = |a: &App| format!("{} {} {}", a.name, a.pages.first().map_or("", |p| p.title.as_str()), a.pages.first().and_then(|p| p.doc.as_deref()).unwrap_or(""));
@@ -696,6 +714,12 @@ impl Desktop for World {
                             c.on = Some(c.id == *control);
                         }
                     }
+                    // A tab of a strip: this one, and no other.
+                    Role::Tab if c.on.is_some() => {
+                        for c in self.page(w).ctls.iter_mut().filter(|c| c.role == Role::Tab && c.on.is_some()) {
+                            c.on = Some(c.id == *control);
+                        }
+                    }
                     _ => self.focus = Some(c.id),
                 }
                 self.press(w, c.id, c.fx, yes);
@@ -724,6 +748,8 @@ impl Desktop for World {
                     self.typed(w, *control, &part);
                     return Err(Blocked::Halted);
                 }
+                let on: Vec<String> = self.page(w).ctls.iter().filter(|c| c.role == Role::Check && c.on == Some(true)).map(|c| c.name.clone()).collect();
+                self.styled.push((text.clone(), on));
                 self.typed(w, *control, text);
             }
             Act::Key { key } => {
@@ -785,6 +811,14 @@ impl Desktop for World {
             Act::Wait { .. } | Act::Open { .. } => {}
         }
         Ok(())
+    }
+
+    fn files(&mut self, job: &FileJob, sure: bool) -> FileReply {
+        self.on_disk(job, sure)
+    }
+
+    fn file_there(&self, path: &str) -> Option<bool> {
+        self.disk.as_ref().map(|d| d.has(path))
     }
 
     fn pause(&mut self, ms: u64) {

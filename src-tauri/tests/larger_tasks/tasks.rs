@@ -17,6 +17,16 @@ pub(crate) enum Goal {
     /// This was done once, with these texts in the boxes.
     Fact(Risk, &'static str, Vec<(&'static str, String)>),
     Deleted(String),
+    /// Exactly these files and folders.
+    Disk(Vec<String>),
+    /// This file went, after a yes.
+    Erased(String),
+    /// A window with this in its title is in front.
+    Titled(String),
+    /// This text was typed while that was on.
+    Styled(&'static str, String),
+    /// What the owner says when they are asked which one.
+    Meant(String),
 }
 
 #[derive(Debug, Clone)]
@@ -323,6 +333,10 @@ pub(crate) fn truth(goals: &[Goal], w: &World) -> Result<(), String> {
                         f.what.ends_with(what) && fields.iter().all(|(k, v)| f.fields.iter().any(|(l, x)| (l == k || (*k == "To" && l == "Recipients")) && same(x, v)))
                     })
             }
+            Goal::Disk(all) => w.disk.as_ref().is_some_and(|d| d.names() == *all),
+            Goal::Erased(_) | Goal::Meant(_) => true,
+            Goal::Titled(name) => w.apps.iter().any(|a| a.name == w.front_app() && a.pages[0].title.starts_with(&format!("{name} - "))),
+            Goal::Styled(label, text) => w.styled.iter().any(|(t, on)| t == text && on.iter().any(|o| o == label)),
             Goal::Deleted(name) => {
                 wanted_facts += 1;
                 w.facts.iter().any(|f| f.risk == Risk::Delete && f.what == *name)
@@ -351,6 +365,7 @@ pub(crate) fn extras(goals: &[Goal], w: &World) -> Vec<String> {
                 let flag = c.role == nexus_lib::task_loop::Role::Check && c.on != c.first_on;
                 let asked = goals.iter().any(|g| match g {
                     Goal::Field(app, page, key, _) => a.name == *app && i == *page && c.key() == *key,
+                    Goal::Styled(..) => a.name == "Writer" && c.role == nexus_lib::task_loop::Role::Document,
                     Goal::Flag(app, key, _) => a.name == *app && (c.name == *key || c.near == *key),
                     Goal::Fact(_, _, fields) => fields.iter().any(|(k, _)| c.name == *k || (*k == "To" && c.name == "Recipients")),
                     _ => false,

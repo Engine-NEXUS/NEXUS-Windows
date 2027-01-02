@@ -171,8 +171,12 @@ pub(crate) fn wants(sentence: &str, heard: Heard) -> bool {
     }
     match heard {
         Heard::NoCommand => understands(sentence) && on_a_screen(sentence) || several_steps(sentence, false, &has_a_command),
-        Heard::Command => several_errands(sentence) || several_steps(sentence, true, &has_a_command) || swallowed(sentence),
-        Heard::Talk => errand_in_a_program(sentence) || several_steps(sentence, false, &has_a_command),
+        // "Open chrome and set the volume to 40": no box called "volume", and every step has a command.
+        Heard::Command if crate::task_loop::steps_of(sentence).iter().all(|s| has_a_command(s)) && crate::task_loop::steps_of(sentence).iter().any(|s| of_the_computer(s)) => false,
+        // "Start the car, check the mirrors …" has the form of two errands, and nothing of it stands on a screen.
+        Heard::Command => several_errands(sentence) && on_a_screen(sentence) || several_steps(sentence, true, &has_a_command) || swallowed(sentence),
+        // "Add salt to the soup": no program is called soup.
+        Heard::Talk => errand_in_a_program(sentence) && on_a_screen(sentence) || several_steps(sentence, false, &has_a_command),
         Heard::Other => false,
     }
 }
@@ -181,6 +185,11 @@ pub(crate) fn wants(sentence: &str, heard: Heard) -> bool {
 /// commands that can simply run one after another.
 fn swallowed(sentence: &str) -> bool {
     crate::command_center::swallowed(sentence) && crate::command_center::in_a_row(sentence).is_none()
+}
+
+/// The volume and the brightness belong to no program.
+fn of_the_computer(step: &str) -> bool {
+    step.split_whitespace().any(|w| ["volume", "brightness"].contains(&w.to_lowercase().trim_end_matches([',', '.'])))
 }
 
 /// One step of a sentence that a command of NEXUS does by itself, such as "set the volume to 40".
@@ -220,7 +229,7 @@ mod on_windows {
     use crate::needs_yes::Cost;
     use crate::orchestrator::{announce, has_active_request};
     use crate::task_loop::{Consent, Halt, Limits, Owner, Question, Risk};
-    use tauri::{AppHandle, Runtime};
+    use tauri::{AppHandle, Manager, Runtime};
 
     /// Say it when the owner's own turn is over, not into it.
     fn say<R: Runtime>(app: &AppHandle<R>, line: &str) {
@@ -265,6 +274,10 @@ mod on_windows {
 
     /// A program by its name, or a window that is open, or a document of that name. Never the nearest guess.
     pub(crate) fn open(name: &str) -> Result<(), String> {
+        let path = std::path::Path::new(name);
+        if path.is_absolute() {
+            return if crate::task_files::may_open(path) { open::that(path).map_err(|e| e.to_string()) } else { Err("I don't open that by myself".into()) };
+        }
         let program = matches!(crate::app_registry::assess_open_target(name), crate::app_registry::OpenAssessment::Proceed(_));
         if !program && crate::windows_settings::page_for(name).is_none() {
             if let Some(w) = crate::task_desktop::open_windows().into_iter().find(|w| crate::task_loop::names(name, w)) {
@@ -308,7 +321,12 @@ mod on_windows {
             let stop = place.0.clone();
             let guard = Arc::new(TaskGuard::new());
             let hand = guard.clone();
+            let (dir, said) = (app.path().app_data_dir().ok(), sentence.clone());
             let tools = crate::task_desktop::Tools {
+                files: Box::new(move |job, sure| match &dir {
+                    Some(dir) => crate::task_files::work(dir, &said, job, sure),
+                    None => crate::task_loop::FileReply::No("I can't open my data folder".into()),
+                }),
                 open: Box::new(open),
                 costs: Box::new(costs),
                 halted: Box::new(move || {
