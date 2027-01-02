@@ -1,0 +1,460 @@
+[full] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"squash"}
+  > GET /repos/o/r/pulls/7
+  > PUT /repos/o/r/pulls/7/merge {"commit_title":"Fix the door","merge_method":"squash"}
+  < {"type":"text","text":"PR #7 has been squash merged into o/r, sir."}
+[full] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"rebase"}
+  > GET /repos/o/r/pulls/7
+  > PUT /repos/o/r/pulls/7/merge {"commit_title":"Fix the door","merge_method":"rebase"}
+  < {"type":"text","text":"PR #7 has been rebase merged into o/r, sir."}
+[full] {"command":"approve_pr","repo":"o/r","pr_number":7}
+  > POST /repos/o/r/pulls/7/reviews {"event":"APPROVE"}
+  < {"type":"text","text":"PR #7 in o/r has been approved, sir."}
+[full] {"command":"close_pr","repo":"o/r","pr_number":7}
+  > PATCH /repos/o/r/pulls/7 {"state":"closed"}
+  < {"type":"text","text":"PR #7 in o/r has been closed, sir."}
+[full] {"command":"list_prs","repo":"o/r","state":"open"}
+  > GET /repos/o/r/pulls?state=open&per_page=20
+  < {"type":"pr_list","repo":"o/r","state":"open","prs":[{"number":7,"title":"Fix the door","author":"ann","repo":"o/r","state":"open","created_at":"2026-12-01T10:00:00+00:00"}]}
+[full] {"command":"list_prs","repo":"o/r","state":"closed"}
+  > GET /repos/o/r/pulls?state=closed&per_page=20
+  < {"type":"pr_list","repo":"o/r","state":"closed","prs":[{"number":7,"title":"Fix the door","author":"ann","repo":"o/r","state":"closed","created_at":"2026-12-01T10:00:00+00:00"}]}
+[full] {"command":"get_pr","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7
+  < {"type":"text","text":"PR #7: Fix the door\nState: open\nAuthor: ann\nMergeable: Clean\nChanges: +3 -1 across 2 files\n\nWhat it does."}
+[full] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":null,"draft":true}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"","draft":true}
+  < {"type":"text","text":"Created PR #7: New door in o/r. (draft) View at: https://example.com/pull/7"}
+[full] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  < {"type":"text","text":"Created PR #7: New door in o/r. View at: https://example.com/pull/7"}
+[full] {"command":"update_branch","repo":"o/r","pr_number":7}
+  > PUT /repos/o/r/pulls/7/update-branch
+  < {"type":"text","text":"Updated branch for PR #7 in o/r with the latest changes from the base branch, sir."}
+[full] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":null}
+  > GET /repos/o/r/pulls/7
+  > POST /repos/o/r/pulls/7/revert {"body":"This reverts PR #7.","commit_sha":"c3","title":"Revert \"Fix the door\""}
+  < {"type":"text","text":"Created revert PR #8 for PR #7 in o/r. View at: https://example.com/pull/8"}
+[full] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":"Undo the door"}
+  > GET /repos/o/r/pulls/7
+  > POST /repos/o/r/pulls/7/revert {"body":"This reverts PR #7.","commit_sha":"c3","title":"Undo the door"}
+  < {"type":"text","text":"Created revert PR #8 for PR #7 in o/r. View at: https://example.com/pull/8"}
+[full] {"command":"list_pr_files","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7/files
+  < {"type":"text","text":"PR #7 in o/r changes 2 files:\n1. a.rs (added): +3 -0\n2. b.rs (modified): +0 -0"}
+[full] {"command":"comment_pr","repo":"o/r","pr_number":7,"body":"Nice"}
+  > POST /repos/o/r/issues/7/comments {"body":"Nice"}
+  < {"type":"text","text":"Comment added to PR #7 in o/r, sir."}
+[full] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"push"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"push"}
+  < {"type":"text","text":"Added bob as a collaborator to o/r with push permission, sir. An invitation has been sent."}
+[full] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"maintain"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"maintain"}
+  < {"type":"text","text":"Added bob as a collaborator to o/r with maintain permission, sir. An invitation has been sent."}
+[full] {"command":"remove_collaborator","repo":"o/r","username":"bob"}
+  > DELETE /repos/o/r/collaborators/bob
+  < {"type":"text","text":"Removed bob as a collaborator from o/r, sir."}
+[full] {"command":"list_collaborators","repo":"o/r"}
+  > GET /repos/o/r/collaborators
+  < {"type":"text","text":"Collaborators of o/r:\n1. ann (push)\n2. bob (admin)\n3. (unknown) (unknown)"}
+[full] {"command":"add_org_member","org":"acme","username":"bob","role":"member"}
+  > PUT /orgs/acme/memberships/bob {"role":"member"}
+  < {"type":"text","text":"Invitation sent to bob to join acme as member. They must accept the invitation."}
+[full] {"command":"add_org_member","org":"acme","username":"bob","role":"admin"}
+  > PUT /orgs/acme/memberships/bob {"role":"admin"}
+  < {"type":"text","text":"Invitation sent to bob to join acme as admin. They must accept the invitation."}
+[full] {"command":"remove_org_member","org":"acme","username":"bob"}
+  > DELETE /orgs/acme/memberships/bob
+  < {"type":"text","text":"Removed bob from the acme organization, sir."}
+[full] {"command":"list_org_members","org":"acme"}
+  > GET /orgs/acme/members
+  < {"type":"text","text":"Members of acme:\n1. ann\n2. (unknown)"}
+[full] {"command":"convert_to_outside_collaborator","org":"acme","username":"bob"}
+  > PUT /orgs/acme/outside_collaborators/bob
+  < {"type":"text","text":"Converted bob to an outside collaborator in acme, sir."}
+[full] {"command":"list_outside_collaborators","org":"acme"}
+  > GET /orgs/acme/outside_collaborators
+  < {"type":"text","text":"Outside collaborators of acme:\n1. ann\n2. (unknown)"}
+[full] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":[],"require_pr_reviews":false,"required_review_count":0,"enforce_admins":false}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":false,"required_pull_request_reviews":null,"required_status_checks":{"contexts":[],"strict":true},"restrictions":null}
+  < {"type":"text","text":"Branch protection set for main in o/r, sir. Reviews required: none, Status checks: none."}
+[full] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":["ci","lint"],"require_pr_reviews":true,"required_review_count":2,"enforce_admins":true}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":true,"required_pull_request_reviews":{"dismiss_stale_reviews":true,"require_code_owner_reviews":false,"required_approving_review_count":2},"required_status_checks":{"contexts":["ci","lint"],"strict":true},"restrictions":null}
+  < {"type":"text","text":"Branch protection set for main in o/r, sir. Reviews required: 2, Status checks: ci, lint."}
+[full] {"command":"delete_branch","repo":"o/r","branch":"fix"}
+  > DELETE /repos/o/r/git/refs/heads/fix
+  < {"type":"text","text":"Deleted branch fix in o/r, sir."}
+[full] {"command":"list_branches","repo":"o/r"}
+  > GET /repos/o/r/branches
+  < {"type":"text","text":"Branches in o/r:\n1. main (protected)\n2. fix"}
+[full] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":null,"draft":false,"prerelease":false,"target_commitish":null}
+  > POST /repos/o/r/releases {"body":"","draft":false,"name":"One","prerelease":false,"tag_name":"v1"}
+  < {"type":"text","text":"Created release One in o/r. View at: https://example.com/r"}
+[full] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":"Notes","draft":true,"prerelease":true,"target_commitish":"main"}
+  > POST /repos/o/r/releases {"body":"Notes","draft":true,"name":"One","prerelease":true,"tag_name":"v1","target_commitish":"main"}
+  < {"type":"text","text":"Created release One in o/r. View at: https://example.com/r"}
+[full] {"command":"list_releases","repo":"o/r"}
+  > GET /repos/o/r/releases
+  < {"type":"text","text":"Releases in o/r:\n1. One (tag: v1) [prerelease]\n2. v0 (tag: v0) [draft]"}
+[full] {"command":"delete_release","repo":"o/r","release_id":4}
+  > DELETE /repos/o/r/releases/4
+  < {"type":"text","text":"Deleted release 4 in o/r, sir."}
+[full] {"command":"list_workflows","repo":"o/r"}
+  > GET /repos/o/r/actions/workflows
+  < {"type":"text","text":"Workflows in o/r:\n1. CI (ci.yml) — active"}
+[full] {"command":"list_workflow_runs","repo":"o/r","workflow_file":null}
+  > GET /repos/o/r/actions/runs
+  < {"type":"text","text":"Recent workflow runs in o/r:\n1. #5 [completed / success] Fix (main)\n2. #6 [unknown / —] (no title) (?)"}
+[full] {"command":"list_workflow_runs","repo":"o/r","workflow_file":"ci.yml"}
+  > GET /repos/o/r/actions/workflows/ci.yml/runs
+  < {"type":"text","text":"Recent workflow runs in o/r:\n1. #5 [completed / success] Fix (main)\n2. #6 [unknown / —] (no title) (?)"}
+[full] {"command":"rerun_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/rerun
+  < {"type":"text","text":"Rerun workflow 5 in o/r, sir."}
+[full] {"command":"cancel_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/cancel
+  < {"type":"text","text":"Cancelled workflow 5 in o/r, sir."}
+[nothing there] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"squash"}
+  > GET /repos/o/r/pulls/7
+  > PUT /repos/o/r/pulls/7/merge {"commit_title":"Fix the door","merge_method":"squash"}
+  < {"type":"text","text":"PR #7 has been squash merged into o/r, sir."}
+[nothing there] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"rebase"}
+  > GET /repos/o/r/pulls/7
+  > PUT /repos/o/r/pulls/7/merge {"commit_title":"Fix the door","merge_method":"rebase"}
+  < {"type":"text","text":"PR #7 has been rebase merged into o/r, sir."}
+[nothing there] {"command":"approve_pr","repo":"o/r","pr_number":7}
+  > POST /repos/o/r/pulls/7/reviews {"event":"APPROVE"}
+  < {"type":"text","text":"PR #7 in o/r has been approved, sir."}
+[nothing there] {"command":"close_pr","repo":"o/r","pr_number":7}
+  > PATCH /repos/o/r/pulls/7 {"state":"closed"}
+  < {"type":"text","text":"PR #7 in o/r has been closed, sir."}
+[nothing there] {"command":"list_prs","repo":"o/r","state":"open"}
+  > GET /repos/o/r/pulls?state=open&per_page=20
+  < {"type":"text","text":"There are no open pull requests in o/r."}
+[nothing there] {"command":"list_prs","repo":"o/r","state":"closed"}
+  > GET /repos/o/r/pulls?state=closed&per_page=20
+  < {"type":"text","text":"There are no closed pull requests in o/r."}
+[nothing there] {"command":"get_pr","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7
+  < {"type":"text","text":"PR #7: Fix the door\nState: open\nAuthor: ann\nMergeable: Clean\nChanges: +3 -1 across 2 files\n\nWhat it does."}
+[nothing there] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":null,"draft":true}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"","draft":true}
+  < {"type":"text","text":"Created PR #7: New door in o/r. (draft) View at: https://example.com/pull/7"}
+[nothing there] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  < {"type":"text","text":"Created PR #7: New door in o/r. View at: https://example.com/pull/7"}
+[nothing there] {"command":"update_branch","repo":"o/r","pr_number":7}
+  > PUT /repos/o/r/pulls/7/update-branch
+  < {"type":"text","text":"Updated branch for PR #7 in o/r with the latest changes from the base branch, sir."}
+[nothing there] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":null}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"PR #7 has not been merged yet — cannot revert an unmerged PR.","status":null,"is_auth_error":false}
+[nothing there] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":"Undo the door"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"PR #7 has not been merged yet — cannot revert an unmerged PR.","status":null,"is_auth_error":false}
+[nothing there] {"command":"list_pr_files","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7/files
+  < {"type":"text","text":"PR #7 in o/r has no changed files."}
+[nothing there] {"command":"comment_pr","repo":"o/r","pr_number":7,"body":"Nice"}
+  > POST /repos/o/r/issues/7/comments {"body":"Nice"}
+  < {"type":"text","text":"Comment added to PR #7 in o/r, sir."}
+[nothing there] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"push"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"push"}
+  < {"type":"text","text":"Added bob as a collaborator to o/r with push permission, sir. An invitation has been sent."}
+[nothing there] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"maintain"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"maintain"}
+  < {"type":"text","text":"Added bob as a collaborator to o/r with maintain permission, sir. An invitation has been sent."}
+[nothing there] {"command":"remove_collaborator","repo":"o/r","username":"bob"}
+  > DELETE /repos/o/r/collaborators/bob
+  < {"type":"text","text":"Removed bob as a collaborator from o/r, sir."}
+[nothing there] {"command":"list_collaborators","repo":"o/r"}
+  > GET /repos/o/r/collaborators
+  < {"type":"text","text":"o/r has no collaborators."}
+[nothing there] {"command":"add_org_member","org":"acme","username":"bob","role":"member"}
+  > PUT /orgs/acme/memberships/bob {"role":"member"}
+  < {"type":"text","text":"Added bob to acme as member, sir."}
+[nothing there] {"command":"add_org_member","org":"acme","username":"bob","role":"admin"}
+  > PUT /orgs/acme/memberships/bob {"role":"admin"}
+  < {"type":"text","text":"Added bob to acme as admin, sir."}
+[nothing there] {"command":"remove_org_member","org":"acme","username":"bob"}
+  > DELETE /orgs/acme/memberships/bob
+  < {"type":"text","text":"Removed bob from the acme organization, sir."}
+[nothing there] {"command":"list_org_members","org":"acme"}
+  > GET /orgs/acme/members
+  < {"type":"text","text":"acme has no members."}
+[nothing there] {"command":"convert_to_outside_collaborator","org":"acme","username":"bob"}
+  > PUT /orgs/acme/outside_collaborators/bob
+  < {"type":"text","text":"Converted bob to an outside collaborator in acme, sir."}
+[nothing there] {"command":"list_outside_collaborators","org":"acme"}
+  > GET /orgs/acme/outside_collaborators
+  < {"type":"text","text":"acme has no outside collaborators."}
+[nothing there] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":[],"require_pr_reviews":false,"required_review_count":0,"enforce_admins":false}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":false,"required_pull_request_reviews":null,"required_status_checks":{"contexts":[],"strict":true},"restrictions":null}
+  < {"type":"text","text":"Branch protection set for main in o/r, sir. Reviews required: none, Status checks: none."}
+[nothing there] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":["ci","lint"],"require_pr_reviews":true,"required_review_count":2,"enforce_admins":true}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":true,"required_pull_request_reviews":{"dismiss_stale_reviews":true,"require_code_owner_reviews":false,"required_approving_review_count":2},"required_status_checks":{"contexts":["ci","lint"],"strict":true},"restrictions":null}
+  < {"type":"text","text":"Branch protection set for main in o/r, sir. Reviews required: 2, Status checks: ci, lint."}
+[nothing there] {"command":"delete_branch","repo":"o/r","branch":"fix"}
+  > DELETE /repos/o/r/git/refs/heads/fix
+  < {"type":"text","text":"Deleted branch fix in o/r, sir."}
+[nothing there] {"command":"list_branches","repo":"o/r"}
+  > GET /repos/o/r/branches
+  < {"type":"text","text":"o/r has no branches."}
+[nothing there] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":null,"draft":false,"prerelease":false,"target_commitish":null}
+  > POST /repos/o/r/releases {"body":"","draft":false,"name":"One","prerelease":false,"tag_name":"v1"}
+  < {"type":"text","text":"Created release One in o/r. "}
+[nothing there] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":"Notes","draft":true,"prerelease":true,"target_commitish":"main"}
+  > POST /repos/o/r/releases {"body":"Notes","draft":true,"name":"One","prerelease":true,"tag_name":"v1","target_commitish":"main"}
+  < {"type":"text","text":"Created release One in o/r. "}
+[nothing there] {"command":"list_releases","repo":"o/r"}
+  > GET /repos/o/r/releases
+  < {"type":"text","text":"o/r has no releases."}
+[nothing there] {"command":"delete_release","repo":"o/r","release_id":4}
+  > DELETE /repos/o/r/releases/4
+  < {"type":"text","text":"Deleted release 4 in o/r, sir."}
+[nothing there] {"command":"list_workflows","repo":"o/r"}
+  > GET /repos/o/r/actions/workflows
+  < {"type":"text","text":"o/r has no GitHub Actions workflows."}
+[nothing there] {"command":"list_workflow_runs","repo":"o/r","workflow_file":null}
+  > GET /repos/o/r/actions/runs
+  < {"type":"text","text":"No workflow runs found in o/r."}
+[nothing there] {"command":"list_workflow_runs","repo":"o/r","workflow_file":"ci.yml"}
+  > GET /repos/o/r/actions/workflows/ci.yml/runs
+  < {"type":"text","text":"No workflow runs found in o/r."}
+[nothing there] {"command":"rerun_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/rerun
+  < {"type":"text","text":"Rerun workflow 5 in o/r, sir."}
+[nothing there] {"command":"cancel_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/cancel
+  < {"type":"text","text":"Cancelled workflow 5 in o/r, sir."}
+[not found] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"squash"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Error trying to fetch PR #7 for merge: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"rebase"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Error trying to fetch PR #7 for merge: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"approve_pr","repo":"o/r","pr_number":7}
+  > POST /repos/o/r/pulls/7/reviews {"event":"APPROVE"}
+  < {"type":"error","message":"Error trying to approve PR #7: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"close_pr","repo":"o/r","pr_number":7}
+  > PATCH /repos/o/r/pulls/7 {"state":"closed"}
+  < {"type":"error","message":"Error trying to close PR #7: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_prs","repo":"o/r","state":"open"}
+  > GET /repos/o/r/pulls?state=open&per_page=20
+  < {"type":"error","message":"Error trying to list PRs in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_prs","repo":"o/r","state":"closed"}
+  > GET /repos/o/r/pulls?state=closed&per_page=20
+  < {"type":"error","message":"Error trying to list PRs in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"get_pr","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Error trying to fetch PR #7: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":null,"draft":true}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"","draft":true}
+  < {"type":"error","message":"Error trying to create PR in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  < {"type":"error","message":"Error trying to create PR in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"update_branch","repo":"o/r","pr_number":7}
+  > PUT /repos/o/r/pulls/7/update-branch
+  < {"type":"error","message":"Error trying to update branch for PR #7: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":null}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Error trying to fetch PR #7 for revert: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":"Undo the door"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Error trying to fetch PR #7 for revert: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_pr_files","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7/files
+  < {"type":"error","message":"Error trying to list files for PR #7: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"comment_pr","repo":"o/r","pr_number":7,"body":"Nice"}
+  > POST /repos/o/r/issues/7/comments {"body":"Nice"}
+  < {"type":"error","message":"Error trying to comment on PR #7: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"push"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"push"}
+  < {"type":"error","message":"Error trying to add collaborator bob to o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"maintain"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"maintain"}
+  < {"type":"error","message":"Error trying to add collaborator bob to o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"remove_collaborator","repo":"o/r","username":"bob"}
+  > DELETE /repos/o/r/collaborators/bob
+  < {"type":"error","message":"Error trying to remove collaborator bob from o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_collaborators","repo":"o/r"}
+  > GET /repos/o/r/collaborators
+  < {"type":"error","message":"Error trying to list collaborators of o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"add_org_member","org":"acme","username":"bob","role":"member"}
+  > PUT /orgs/acme/memberships/bob {"role":"member"}
+  < {"type":"error","message":"Error trying to add bob to org acme: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"add_org_member","org":"acme","username":"bob","role":"admin"}
+  > PUT /orgs/acme/memberships/bob {"role":"admin"}
+  < {"type":"error","message":"Error trying to add bob to org acme: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"remove_org_member","org":"acme","username":"bob"}
+  > DELETE /orgs/acme/memberships/bob
+  < {"type":"error","message":"Error trying to remove bob from org acme: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_org_members","org":"acme"}
+  > GET /orgs/acme/members
+  < {"type":"error","message":"Error trying to list members of org acme: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"convert_to_outside_collaborator","org":"acme","username":"bob"}
+  > PUT /orgs/acme/outside_collaborators/bob
+  < {"type":"error","message":"Error trying to convert bob to outside collaborator in acme: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_outside_collaborators","org":"acme"}
+  > GET /orgs/acme/outside_collaborators
+  < {"type":"error","message":"Error trying to list outside collaborators of acme: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":[],"require_pr_reviews":false,"required_review_count":0,"enforce_admins":false}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":false,"required_pull_request_reviews":null,"required_status_checks":{"contexts":[],"strict":true},"restrictions":null}
+  < {"type":"error","message":"Error trying to set branch protection on main in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":["ci","lint"],"require_pr_reviews":true,"required_review_count":2,"enforce_admins":true}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":true,"required_pull_request_reviews":{"dismiss_stale_reviews":true,"require_code_owner_reviews":false,"required_approving_review_count":2},"required_status_checks":{"contexts":["ci","lint"],"strict":true},"restrictions":null}
+  < {"type":"error","message":"Error trying to set branch protection on main in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"delete_branch","repo":"o/r","branch":"fix"}
+  > DELETE /repos/o/r/git/refs/heads/fix
+  < {"type":"error","message":"Error trying to delete branch fix in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_branches","repo":"o/r"}
+  > GET /repos/o/r/branches
+  < {"type":"error","message":"Error trying to list branches in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":null,"draft":false,"prerelease":false,"target_commitish":null}
+  > POST /repos/o/r/releases {"body":"","draft":false,"name":"One","prerelease":false,"tag_name":"v1"}
+  < {"type":"error","message":"Error trying to create release One in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":"Notes","draft":true,"prerelease":true,"target_commitish":"main"}
+  > POST /repos/o/r/releases {"body":"Notes","draft":true,"name":"One","prerelease":true,"tag_name":"v1","target_commitish":"main"}
+  < {"type":"error","message":"Error trying to create release One in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_releases","repo":"o/r"}
+  > GET /repos/o/r/releases
+  < {"type":"error","message":"Error trying to list releases in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"delete_release","repo":"o/r","release_id":4}
+  > DELETE /repos/o/r/releases/4
+  < {"type":"error","message":"Error trying to delete release 4 in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_workflows","repo":"o/r"}
+  > GET /repos/o/r/actions/workflows
+  < {"type":"error","message":"Error trying to list workflows in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_workflow_runs","repo":"o/r","workflow_file":null}
+  > GET /repos/o/r/actions/runs
+  < {"type":"error","message":"Error trying to list workflow runs in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"list_workflow_runs","repo":"o/r","workflow_file":"ci.yml"}
+  > GET /repos/o/r/actions/workflows/ci.yml/runs
+  < {"type":"error","message":"Error trying to list workflow runs in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"rerun_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/rerun
+  < {"type":"error","message":"Error trying to rerun workflow 5 in o/r: GitHub","status":404,"is_auth_error":false}
+[not found] {"command":"cancel_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/cancel
+  < {"type":"error","message":"Error trying to cancel workflow 5 in o/r: GitHub","status":404,"is_auth_error":false}
+[no access] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"squash"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to fetch PR #7 for merge.","status":401,"is_auth_error":true}
+[no access] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"rebase"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to fetch PR #7 for merge.","status":401,"is_auth_error":true}
+[no access] {"command":"approve_pr","repo":"o/r","pr_number":7}
+  > POST /repos/o/r/pulls/7/reviews {"event":"APPROVE"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to approve PR #7.","status":401,"is_auth_error":true}
+[no access] {"command":"close_pr","repo":"o/r","pr_number":7}
+  > PATCH /repos/o/r/pulls/7 {"state":"closed"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to close PR #7.","status":401,"is_auth_error":true}
+[no access] {"command":"list_prs","repo":"o/r","state":"open"}
+  > GET /repos/o/r/pulls?state=open&per_page=20
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list PRs in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_prs","repo":"o/r","state":"closed"}
+  > GET /repos/o/r/pulls?state=closed&per_page=20
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list PRs in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"get_pr","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to fetch PR #7.","status":401,"is_auth_error":true}
+[no access] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":null,"draft":true}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"","draft":true}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to create PR in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"create_pr","repo":"o/r","title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  > POST /repos/o/r/pulls {"title":"New door","head":"fix","base":"main","body":"Why","draft":false}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to create PR in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"update_branch","repo":"o/r","pr_number":7}
+  > PUT /repos/o/r/pulls/7/update-branch
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to update branch for PR #7.","status":401,"is_auth_error":true}
+[no access] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":null}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to fetch PR #7 for revert.","status":401,"is_auth_error":true}
+[no access] {"command":"revert_pr","repo":"o/r","pr_number":7,"title":"Undo the door"}
+  > GET /repos/o/r/pulls/7
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to fetch PR #7 for revert.","status":401,"is_auth_error":true}
+[no access] {"command":"list_pr_files","repo":"o/r","pr_number":7}
+  > GET /repos/o/r/pulls/7/files
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list files for PR #7.","status":401,"is_auth_error":true}
+[no access] {"command":"comment_pr","repo":"o/r","pr_number":7,"body":"Nice"}
+  > POST /repos/o/r/issues/7/comments {"body":"Nice"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to comment on PR #7.","status":401,"is_auth_error":true}
+[no access] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"push"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"push"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to add collaborator bob to o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"add_collaborator","repo":"o/r","username":"bob","permission":"maintain"}
+  > PUT /repos/o/r/collaborators/bob {"permission":"maintain"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to add collaborator bob to o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"remove_collaborator","repo":"o/r","username":"bob"}
+  > DELETE /repos/o/r/collaborators/bob
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to remove collaborator bob from o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_collaborators","repo":"o/r"}
+  > GET /repos/o/r/collaborators
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list collaborators of o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"add_org_member","org":"acme","username":"bob","role":"member"}
+  > PUT /orgs/acme/memberships/bob {"role":"member"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to add bob to org acme.","status":401,"is_auth_error":true}
+[no access] {"command":"add_org_member","org":"acme","username":"bob","role":"admin"}
+  > PUT /orgs/acme/memberships/bob {"role":"admin"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to add bob to org acme.","status":401,"is_auth_error":true}
+[no access] {"command":"remove_org_member","org":"acme","username":"bob"}
+  > DELETE /orgs/acme/memberships/bob
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to remove bob from org acme.","status":401,"is_auth_error":true}
+[no access] {"command":"list_org_members","org":"acme"}
+  > GET /orgs/acme/members
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list members of org acme.","status":401,"is_auth_error":true}
+[no access] {"command":"convert_to_outside_collaborator","org":"acme","username":"bob"}
+  > PUT /orgs/acme/outside_collaborators/bob
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to convert bob to outside collaborator in acme.","status":401,"is_auth_error":true}
+[no access] {"command":"list_outside_collaborators","org":"acme"}
+  > GET /orgs/acme/outside_collaborators
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list outside collaborators of acme.","status":401,"is_auth_error":true}
+[no access] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":[],"require_pr_reviews":false,"required_review_count":0,"enforce_admins":false}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":false,"required_pull_request_reviews":null,"required_status_checks":{"contexts":[],"strict":true},"restrictions":null}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to set branch protection on main in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"set_branch_protection","repo":"o/r","branch":"main","required_status_checks":["ci","lint"],"require_pr_reviews":true,"required_review_count":2,"enforce_admins":true}
+  > PUT /repos/o/r/branches/main/protection {"enforce_admins":true,"required_pull_request_reviews":{"dismiss_stale_reviews":true,"require_code_owner_reviews":false,"required_approving_review_count":2},"required_status_checks":{"contexts":["ci","lint"],"strict":true},"restrictions":null}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to set branch protection on main in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"delete_branch","repo":"o/r","branch":"fix"}
+  > DELETE /repos/o/r/git/refs/heads/fix
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to delete branch fix in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_branches","repo":"o/r"}
+  > GET /repos/o/r/branches
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list branches in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":null,"draft":false,"prerelease":false,"target_commitish":null}
+  > POST /repos/o/r/releases {"body":"","draft":false,"name":"One","prerelease":false,"tag_name":"v1"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to create release One in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"create_release","repo":"o/r","tag":"v1","name":"One","body":"Notes","draft":true,"prerelease":true,"target_commitish":"main"}
+  > POST /repos/o/r/releases {"body":"Notes","draft":true,"name":"One","prerelease":true,"tag_name":"v1","target_commitish":"main"}
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to create release One in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_releases","repo":"o/r"}
+  > GET /repos/o/r/releases
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list releases in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"delete_release","repo":"o/r","release_id":4}
+  > DELETE /repos/o/r/releases/4
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to delete release 4 in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_workflows","repo":"o/r"}
+  > GET /repos/o/r/actions/workflows
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list workflows in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_workflow_runs","repo":"o/r","workflow_file":null}
+  > GET /repos/o/r/actions/runs
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list workflow runs in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"list_workflow_runs","repo":"o/r","workflow_file":"ci.yml"}
+  > GET /repos/o/r/actions/workflows/ci.yml/runs
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to list workflow runs in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"rerun_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/rerun
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to rerun workflow 5 in o/r.","status":401,"is_auth_error":true}
+[no access] {"command":"cancel_workflow","repo":"o/r","run_id":5}
+  > POST /repos/o/r/actions/runs/5/cancel
+  < {"type":"error","message":"Your GitHub token has expired or lacks permissions. Please reconnect GitHub in the NEXUS setup to cancel workflow 5 in o/r.","status":401,"is_auth_error":true}
+[conflict] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"squash"}
+  > GET /repos/o/r/pulls/7
+  > PUT /repos/o/r/pulls/7/merge {"commit_title":"Fix the door","merge_method":"squash"}
+  > GET /repos/o/r/pulls/7/files
+  < {"type":"merge_conflict","pr_number":7,"repo":"o/r","conflict_files":[{"filename":"a.rs","conflict_count":1,"blocks":[{"start_line":1,"head_content":"old","branch_content":"new"}]}],"message":"PR #7 has merge conflicts and cannot be merged."}
+[conflict] {"command":"merge_pr","repo":"o/r","pr_number":7,"method":"rebase"}
+  > GET /repos/o/r/pulls/7
+  > PUT /repos/o/r/pulls/7/merge {"commit_title":"Fix the door","merge_method":"rebase"}
+  > GET /repos/o/r/pulls/7/files
+  < {"type":"merge_conflict","pr_number":7,"repo":"o/r","conflict_files":[{"filename":"a.rs","conflict_count":1,"blocks":[{"start_line":1,"head_content":"old","branch_content":"new"}]}],"message":"PR #7 has merge conflicts and cannot be merged."}

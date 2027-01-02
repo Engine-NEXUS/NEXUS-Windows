@@ -3,7 +3,7 @@
 //! This module is a sub-architecture under the central orchestrator. It owns
 //! ALL GitHub operations that previously went through the Worker's regex-based
 //! `handleGitHubWrite()`. Instead of regex soup, every operation is a typed
-//! variant of `GitHubCommand` implementing the `GitHubExecutable` trait.
+//! variant of `GitHubCommand`; most of them are one entry in `GitHubCommand::call`.
 //!
 //! Architecture:
 //!
@@ -26,7 +26,9 @@
 //! Why octocrab: 16.8M downloads, actively maintained, typed semantic API
 //! + low-level HTTP fallback for endpoints not yet covered.
 
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
@@ -464,6 +466,37 @@ pub struct PrSummary {
     pub mergeable: Option<bool>,
 }
 
+impl PrSummary {
+    fn new(pr: &octocrab::models::pulls::PullRequest, repo: &str, asked_state: &str) -> Self {
+        PrSummary {
+            number: pr.number,
+            title: pr.title.clone().unwrap_or_else(|| "(no title)".to_string()),
+            author: pr.user.as_ref().map_or_else(|| "unknown".to_string(), |u| u.login.clone()),
+            repo: repo.to_string(),
+            state: match pr.state {
+                Some(octocrab::models::IssueState::Open) => "open".to_string(),
+                Some(octocrab::models::IssueState::Closed) => "closed".to_string(),
+                _ => asked_state.to_string(),
+            },
+            created_at: pr.created_at.map(|d| d.to_rfc3339()).unwrap_or_default(),
+            mergeable: None,
+        }
+    }
+}
+
+/// The newest pull requests of one repository. `state`: "open", "closed" or "all".
+async fn pull_requests_of(client: &octocrab::Octocrab, repo: &str, state: &str) -> Result<Vec<PrSummary>, octocrab::Error> {
+    use octocrab::params::State;
+    let (owner, name) = split_repo(repo);
+    let wanted = match state.to_lowercase().as_str() {
+        "closed" => State::Closed,
+        "all" => State::All,
+        _ => State::Open,
+    };
+    let page = client.pulls(owner, name).list().state(wanted).per_page(20).send().await?;
+    Ok(page.items.iter().map(|pr| PrSummary::new(pr, repo, state)).collect())
+}
+
 /// A file with merge conflicts.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConflictFile {
@@ -485,55 +518,15 @@ pub struct ConflictBlock {
     pub branch_content: String,
 }
 
-// ─── Trait: GitHubExecutable ───────────────────────────────────────────
+// ─── What a command asks and does ──────────────────────────────────────
 
-/// Every GitHubCommand variant implements this trait.
-/// The trait provides:
-///   - `is_destructive()` — does this command modify state?
-///   - `confirmation_prompt()` — what to ask the user before executing
-///   - `required_scopes()` — what OAuth scopes are needed
-///   - `pre_check()` — validate before executing (e.g., check mergeable state)
-///   - `execute()` — the actual API call via octocrab
-#[async_trait::async_trait]
-pub trait GitHubExecutable {
+impl GitHubCommand {
     /// Does this command change something others see? `needs_yes::github` decides, for every command.
-    fn is_destructive(&self) -> bool;
-
-    /// The confirmation prompt for destructive commands.
-    /// Returns None for non-destructive commands.
-    fn confirmation_prompt(&self) -> Option<String>;
-
-    /// Required OAuth scopes for this command.
-    #[allow(dead_code)]
-    fn required_scopes(&self) -> &'static [&'static str] {
-        &["repo"]
-    }
-
-    /// Pre-check before execution. For merge commands, this checks
-    /// mergeable_state and returns a MergeConflict result if dirty.
-    /// Returns Ok(()) if safe to proceed, Err(GitHubResult) if not.
-    async fn pre_check(
-        &self,
-        _client: &octocrab::Octocrab,
-    ) -> Result<(), GitHubResult> {
-        Ok(())
-    }
-
-    /// Execute the command against the GitHub API.
-    async fn execute(
-        &self,
-        client: &octocrab::Octocrab,
-    ) -> GitHubResult;
-}
-
-// ─── Trait Implementations ─────────────────────────────────────────────
-
-#[async_trait::async_trait]
-impl GitHubExecutable for GitHubCommand {
-    fn is_destructive(&self) -> bool {
+    pub fn is_destructive(&self) -> bool {
         crate::needs_yes::github(self)
     }
 
+    /// The question before a command that changes something. None for the others.
     fn confirmation_prompt(&self) -> Option<String> {
         match self {
             GitHubCommand::MergePr { repo, pr_number, method } => Some(format!(
@@ -609,199 +602,40 @@ impl GitHubExecutable for GitHubCommand {
         }
     }
 
-    async fn pre_check(
-        &self,
-        client: &octocrab::Octocrab,
-    ) -> Result<(), GitHubResult> {
-        match self {
-            GitHubCommand::MergePr { repo, pr_number, .. } => {
-                // Check mergeable_state before attempting merge
-                let (owner, repo_name) = split_repo(repo);
-                let pr = client
-                    .pulls(owner, repo_name)
-                    .get(*pr_number)
-                    .await
-                    .map_err(|e| GitHubResult::Error {
-                        message: format!("Failed to fetch PR for conflict check: {e}"),
-                        status: None,
-                        is_auth_error: false,
-                    })?;
-
-                let mergeable = pr.mergeable.unwrap_or(false);
-                let mergeable_state = pr.mergeable_state.unwrap_or(octocrab::models::pulls::MergeableState::Unknown);
-
-                if !mergeable || matches!(mergeable_state, octocrab::models::pulls::MergeableState::Dirty) {
-                    // Fetch conflict details
-                    let conflict_files = fetch_conflict_details(client, repo, *pr_number).await;
-                    return Err(GitHubResult::MergeConflict {
-                        pr_number: *pr_number,
-                        repo: repo.clone(),
-                        conflict_files,
-                        message: format!(
-                            "PR #{} has merge conflicts and cannot be merged automatically.",
-                            pr_number
-                        ),
-                    });
-                }
-
-                Ok(())
-            }
-            _ => Ok(()),
+    /// Before a merge: would it conflict? `Err` carries what to say instead.
+    async fn pre_check(&self, client: &octocrab::Octocrab) -> Result<(), GitHubResult> {
+        let GitHubCommand::MergePr { repo, pr_number, .. } = self else { return Ok(()) };
+        let (owner, repo_name) = split_repo(repo);
+        let pr = client.pulls(owner, repo_name).get(*pr_number).await.map_err(|e| GitHubResult::Error {
+            message: format!("Failed to fetch PR for conflict check: {e}"),
+            status: None,
+            is_auth_error: false,
+        })?;
+        let dirty = matches!(pr.mergeable_state, Some(octocrab::models::pulls::MergeableState::Dirty));
+        if pr.mergeable.unwrap_or(false) && !dirty {
+            return Ok(());
         }
+        let message = format!("PR #{pr_number} has merge conflicts and cannot be merged automatically.");
+        Err(merge_conflict(client, repo, *pr_number, message).await)
     }
 
-    async fn execute(
-        &self,
-        client: &octocrab::Octocrab,
-    ) -> GitHubResult {
+    /// The work itself, against the GitHub API.
+    async fn execute(&self, client: &octocrab::Octocrab) -> GitHubResult {
         match self {
-            GitHubCommand::MergePr { repo, pr_number, method } => {
-                execute_merge_pr(client, repo, *pr_number, method).await
-            }
-            GitHubCommand::ApprovePr { repo, pr_number } => {
-                execute_approve_pr(client, repo, *pr_number).await
-            }
-            GitHubCommand::ClosePr { repo, pr_number } => {
-                execute_close_pr(client, repo, *pr_number).await
-            }
-            GitHubCommand::ListPrs { repo, state } => {
-                execute_list_prs(client, repo, state).await
-            }
-            GitHubCommand::GetPr { repo, pr_number } => {
-                execute_get_pr(client, repo, *pr_number).await
-            }
-            GitHubCommand::CreatePr {
-                repo,
-                title,
-                head,
-                base,
-                body,
-                draft,
-            } => {
+            GitHubCommand::MergePr { repo, pr_number, method } => execute_merge_pr(client, repo, *pr_number, method).await,
+            GitHubCommand::ListPrs { repo, state } => execute_list_prs(client, repo, state).await,
+            GitHubCommand::GetPr { repo, pr_number } => execute_get_pr(client, repo, *pr_number).await,
+            GitHubCommand::CreatePr { repo, title, head, base, body, draft } => {
                 execute_create_pr(client, repo, title, head, base, body.as_deref(), *draft).await
             }
-            GitHubCommand::UpdateBranch { repo, pr_number } => {
-                execute_update_branch(client, repo, *pr_number).await
-            }
-            GitHubCommand::RevertPr {
-                repo,
-                pr_number,
-                title,
-            } => {
+            GitHubCommand::RevertPr { repo, pr_number, title } => {
                 execute_revert_pr(client, repo, *pr_number, title.as_deref()).await
             }
-            GitHubCommand::ListPrFiles { repo, pr_number } => {
-                execute_list_pr_files(client, repo, *pr_number).await
-            }
-            GitHubCommand::CommentPr {
-                repo,
-                pr_number,
-                body,
-            } => {
-                execute_comment_pr(client, repo, *pr_number, body).await
-            }
-            GitHubCommand::AddCollaborator {
-                repo,
-                username,
-                permission,
-            } => {
-                execute_add_collaborator(client, repo, username, permission).await
-            }
-            GitHubCommand::RemoveCollaborator { repo, username } => {
-                execute_remove_collaborator(client, repo, username).await
-            }
-            GitHubCommand::ListCollaborators { repo } => {
-                execute_list_collaborators(client, repo).await
-            }
-            GitHubCommand::AddOrgMember {
-                org,
-                username,
-                role,
-            } => {
-                execute_add_org_member(client, org, username, role).await
-            }
-            GitHubCommand::RemoveOrgMember { org, username } => {
-                execute_remove_org_member(client, org, username).await
-            }
-            GitHubCommand::ListOrgMembers { org } => {
-                execute_list_org_members(client, org).await
-            }
-            GitHubCommand::ConvertToOutsideCollaborator { org, username } => {
-                execute_convert_to_outside_collaborator(client, org, username).await
-            }
-            GitHubCommand::ListOutsideCollaborators { org } => {
-                execute_list_outside_collaborators(client, org).await
-            }
-            GitHubCommand::SetBranchProtection {
-                repo,
-                branch,
-                required_status_checks,
-                require_pr_reviews,
-                required_review_count,
-                enforce_admins,
-            } => {
-                execute_set_branch_protection(
-                    client,
-                    repo,
-                    branch,
-                    required_status_checks,
-                    *require_pr_reviews,
-                    *required_review_count,
-                    *enforce_admins,
-                )
-                .await
-            }
-            GitHubCommand::DeleteBranch { repo, branch } => {
-                execute_delete_branch(client, repo, branch).await
-            }
-            GitHubCommand::ListBranches { repo } => {
-                execute_list_branches(client, repo).await
-            }
-            GitHubCommand::CreateRelease {
-                repo,
-                tag,
-                name,
-                body,
-                draft,
-                prerelease,
-                target_commitish,
-            } => {
-                execute_create_release(
-                    client,
-                    repo,
-                    tag,
-                    name,
-                    body.as_deref(),
-                    *draft,
-                    *prerelease,
-                    target_commitish.as_deref(),
-                )
-                .await
-            }
-            GitHubCommand::ListReleases { repo } => {
-                execute_list_releases(client, repo).await
-            }
-            GitHubCommand::DeleteRelease { repo, release_id } => {
-                execute_delete_release(client, repo, *release_id).await
-            }
-            GitHubCommand::ListWorkflows { repo } => {
-                execute_list_workflows(client, repo).await
-            }
-            GitHubCommand::ListWorkflowRuns {
-                repo,
-                workflow_file,
-            } => {
-                execute_list_workflow_runs(client, repo, workflow_file.as_deref()).await
-            }
-            GitHubCommand::RerunWorkflow { repo, run_id } => {
-                execute_rerun_workflow(client, repo, *run_id).await
-            }
-            GitHubCommand::CancelWorkflow { repo, run_id } => {
-                execute_cancel_workflow(client, repo, *run_id).await
-            }
-            GitHubCommand::FindPr { pr_number } => {
-                execute_find_pr(client, *pr_number).await
-            }
+            GitHubCommand::FindPr { pr_number } => execute_find_pr(client, *pr_number).await,
+            simple => match simple.call() {
+                Some(call) => call.send(client).await,
+                None => GitHubResult::Error { message: "I can't do that on GitHub, sir.".into(), status: None, is_auth_error: false },
+            },
         }
     }
 }
@@ -842,127 +676,379 @@ fn map_octocrab_error(e: octocrab::Error, context: &str) -> GitHubResult {
     }
 }
 
-// ─── Merge PR ──────────────────────────────────────────────────────────
+// ─── Commands that are one request ─────────────────────────────────────
 
-async fn execute_merge_pr(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-    method: &MergeMethod,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
+/// One request to GitHub and the words for it.
+struct Call {
+    method: Method,
+    path: String,
+    body: Option<Value>,
+    /// "Error trying to {trying}: ...".
+    trying: String,
+    /// What is said about GitHub's answer.
+    say: Box<dyn Fn(&Value) -> String + Send + Sync>,
+}
 
-    // Fetch PR info for the commit title
-    let pr = match client.pulls(owner, repo_name).get(pr_number).await {
-        Ok(pr) => pr,
-        Err(e) => return map_octocrab_error(e, &format!("fetch PR #{} for merge", pr_number)),
-    };
+impl Call {
+    fn new(method: Method, path: String, body: Option<Value>, trying: String, say: String) -> Self {
+        Call { method, path, body, trying, say: Box::new(move |_| say.clone()) }
+    }
 
-    let commit_title = pr
-        .title
-        .clone()
-        .unwrap_or_else(|| format!("Merge PR #{}", pr_number));
+    /// A question for a list: numbered lines under `title`, or `empty` when there is nothing. `line` gives one entry's text.
+    fn list(path: String, trying: String, title: String, empty: String, line: fn(&Value) -> String) -> Self {
+        Self::list_in(path, trying, |reply| reply, usize::MAX, title, empty, line)
+    }
 
-    // Perform the merge using the low-level API (octocrab's typed merge
-    // API may not support all options, so we use the HTTP method directly).
-    let merge_method_str = match method {
-        MergeMethod::Merge => "merge",
-        MergeMethod::Squash => "squash",
-        MergeMethod::Rebase => "rebase",
-    };
-
-    let url = format!("/repos/{}/{}/pulls/{}/merge", owner, repo_name, pr_number);
-    let body = serde_json::json!({
-        "commit_title": commit_title,
-        "merge_method": merge_method_str,
-    });
-
-    let result: Result<serde_json::Value, octocrab::Error> = client
-        .put(&url, Some(&body))
-        .await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!(
-                "PR #{} has been {} merged into {}, sir.",
-                pr_number,
-                merge_method_str,
-                repo
-            ),
-        },
-        Err(e) => {
-            // Check if it's a 405 (merge conflict) — shouldn't happen
-            // because pre_check should catch this, but handle it anyway.
-            if let octocrab::Error::GitHub { source, .. } = &e {
-                if source.status_code.as_u16() == 405 {
-                    let conflict_files = fetch_conflict_details(client, repo, pr_number).await;
-                    return GitHubResult::MergeConflict {
-                        pr_number,
-                        repo: repo.to_string(),
-                        conflict_files,
-                        message: format!(
-                            "PR #{} has merge conflicts and cannot be merged.",
-                            pr_number
-                        ),
-                    };
-                }
+    /// The same for a list that is a part of the answer, or long: `most` entries are read out.
+    fn list_in(
+        path: String,
+        trying: String,
+        part: fn(&Value) -> &Value,
+        most: usize,
+        title: String,
+        empty: String,
+        line: fn(&Value) -> String,
+    ) -> Self {
+        let say = move |reply: &Value| match part(reply).as_array() {
+            Some(items) if !items.is_empty() => {
+                let lines: Vec<String> =
+                    items.iter().take(most).enumerate().map(|(i, item)| format!("{}. {}", i + 1, line(item))).collect();
+                format!("{}:\n{}", title.replace("{count}", &items.len().to_string()), lines.join("\n"))
             }
-            map_octocrab_error(e, &format!("merge PR #{}", pr_number))
+            _ => empty.clone(),
+        };
+        Call { method: Method::GET, path, body: None, trying, say: Box::new(say) }
+    }
+
+    async fn send(self, client: &octocrab::Octocrab) -> GitHubResult {
+        match request(client, self.method, &self.path, self.body.as_ref()).await {
+            Ok(reply) => GitHubResult::Text { text: (self.say)(&reply) },
+            Err(e) => map_octocrab_error(e, &self.trying),
         }
     }
 }
 
-// ─── Approve PR ────────────────────────────────────────────────────────
+/// One request; `Null` when GitHub answers without a body, as it does after a delete. (octocrab's own typed calls
+/// report that as an error, although the work was done.)
+async fn request(client: &octocrab::Octocrab, method: Method, path: &str, body: Option<&Value>) -> Result<Value, octocrab::Error> {
+    let response = match method {
+        Method::GET => client._get(path).await?,
+        Method::POST => client._post(path, body).await?,
+        Method::PUT => client._put(path, body).await?,
+        Method::PATCH => client._patch(path, body).await?,
+        _ => client._delete(path, body).await?,
+    };
+    let response = octocrab::map_github_error(response).await?;
+    let empty = response.status().as_u16() == 204 || response.headers().get("content-length").is_some_and(|n| n == "0");
+    if empty {
+        return Ok(Value::Null);
+    }
+    <Value as octocrab::FromResponse>::from_response(response).await
+}
 
-async fn execute_approve_pr(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
+/// `value[key]` as text, or `other`.
+fn text<'a>(value: &'a Value, key: &str, other: &'a str) -> &'a str {
+    value[key].as_str().unwrap_or(other)
+}
 
-    // Use the low-level API to submit an APPROVE review
-    let url = format!("/repos/{}/{}/pulls/{}/reviews", owner, repo_name, pr_number);
-    let body = serde_json::json!({
-        "event": "APPROVE",
-    });
+fn yes(value: &Value, key: &str) -> bool {
+    value[key].as_bool().unwrap_or(false)
+}
 
-    let result: Result<serde_json::Value, octocrab::Error> = client
-        .post(&url, Some(&body))
-        .await;
+fn login(user: &Value) -> String {
+    text(user, "login", "(unknown)").to_string()
+}
 
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("PR #{} in {} has been approved, sir.", pr_number, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("approve PR #{}", pr_number)),
+fn login_and_permission(user: &Value) -> String {
+    let permission = ["admin", "push", "pull"].into_iter().find(|p| yes(&user["permissions"], p)).unwrap_or("unknown");
+    format!("{} ({permission})", login(user))
+}
+
+fn changed_file(file: &Value) -> String {
+    let lines = |key: &str| file[key].as_u64().unwrap_or(0);
+    let (name, status) = (text(file, "filename", "(unknown)"), text(file, "status", "modified"));
+    format!("{name} ({status}): +{} -{}", lines("additions"), lines("deletions"))
+}
+
+fn branch(branch: &Value) -> String {
+    format!("{}{}", text(branch, "name", "(unknown)"), if yes(branch, "protected") { " (protected)" } else { "" })
+}
+
+fn release(release: &Value) -> String {
+    let tag = text(release, "tag_name", "");
+    let name = text(release, "name", text(release, "tag_name", "(unknown)"));
+    let kind = if yes(release, "prerelease") { " [prerelease]" } else if yes(release, "draft") { " [draft]" } else { "" };
+    format!("{name} (tag: {tag}){kind}")
+}
+
+fn workflow(workflow: &Value) -> String {
+    let (name, path) = (text(workflow, "name", "(unknown)"), text(workflow, "path", ""));
+    format!("{name} ({path}) — {}", text(workflow, "state", "unknown"))
+}
+
+fn workflow_run(run: &Value) -> String {
+    let (status, conclusion) = (text(run, "status", "unknown"), text(run, "conclusion", "—"));
+    let (title, branch) = (text(run, "display_title", "(no title)"), text(run, "head_branch", "?"));
+    format!("#{} [{status} / {conclusion}] {title} ({branch})", run["id"].as_u64().unwrap_or(0))
+}
+
+/// The name a setting has in the API ("maintain", "admin").
+fn api_name(setting: &impl Serialize) -> String {
+    serde_json::to_value(setting).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
+}
+
+impl GitHubCommand {
+    /// The commands that are one request with one sentence about it. `None` for those that need more steps.
+    fn call(&self) -> Option<Call> {
+        use GitHubCommand as C;
+        Some(match self {
+            C::ApprovePr { repo, pr_number: n } => Call::new(
+                Method::POST,
+                format!("/repos/{repo}/pulls/{n}/reviews"),
+                Some(json!({ "event": "APPROVE" })),
+                format!("approve PR #{n}"),
+                format!("PR #{n} in {repo} has been approved, sir."),
+            ),
+            C::ClosePr { repo, pr_number: n } => Call::new(
+                Method::PATCH,
+                format!("/repos/{repo}/pulls/{n}"),
+                Some(json!({ "state": "closed" })),
+                format!("close PR #{n}"),
+                format!("PR #{n} in {repo} has been closed, sir."),
+            ),
+            C::UpdateBranch { repo, pr_number: n } => Call::new(
+                Method::PUT,
+                format!("/repos/{repo}/pulls/{n}/update-branch"),
+                None,
+                format!("update branch for PR #{n}"),
+                format!("Updated branch for PR #{n} in {repo} with the latest changes from the base branch, sir."),
+            ),
+            C::ListPrFiles { repo, pr_number: n } => Call::list(
+                format!("/repos/{repo}/pulls/{n}/files"),
+                format!("list files for PR #{n}"),
+                format!("PR #{n} in {repo} changes {{count}} files"),
+                format!("PR #{n} in {repo} has no changed files."),
+                changed_file,
+            ),
+            // PRs are issues in GitHub's API — comments go to the issues endpoint
+            C::CommentPr { repo, pr_number: n, body } => Call::new(
+                Method::POST,
+                format!("/repos/{repo}/issues/{n}/comments"),
+                Some(json!({ "body": body })),
+                format!("comment on PR #{n}"),
+                format!("Comment added to PR #{n} in {repo}, sir."),
+            ),
+            C::AddCollaborator { repo, username, permission } => {
+                let permission = api_name(permission);
+                Call::new(
+                    Method::PUT,
+                    format!("/repos/{repo}/collaborators/{username}"),
+                    Some(json!({ "permission": permission })),
+                    format!("add collaborator {username} to {repo}"),
+                    format!("Added {username} as a collaborator to {repo} with {permission} permission, sir. An invitation has been sent."),
+                )
+            }
+            C::RemoveCollaborator { repo, username } => Call::new(
+                Method::DELETE,
+                format!("/repos/{repo}/collaborators/{username}"),
+                None,
+                format!("remove collaborator {username} from {repo}"),
+                format!("Removed {username} as a collaborator from {repo}, sir."),
+            ),
+            C::ListCollaborators { repo } => Call::list(
+                format!("/repos/{repo}/collaborators"),
+                format!("list collaborators of {repo}"),
+                format!("Collaborators of {repo}"),
+                format!("{repo} has no collaborators."),
+                login_and_permission,
+            ),
+            C::AddOrgMember { org, username, role } => {
+                let role = api_name(role);
+                let invited = format!("Invitation sent to {username} to join {org} as {role}. They must accept the invitation.");
+                let added = format!("Added {username} to {org} as {role}, sir.");
+                Call {
+                    method: Method::PUT,
+                    path: format!("/orgs/{org}/memberships/{username}"),
+                    body: Some(json!({ "role": role })),
+                    trying: format!("add {username} to org {org}"),
+                    say: Box::new(move |reply| if text(reply, "state", "") == "pending" { invited.clone() } else { added.clone() }),
+                }
+            }
+            C::RemoveOrgMember { org, username } => Call::new(
+                Method::DELETE,
+                format!("/orgs/{org}/memberships/{username}"),
+                None,
+                format!("remove {username} from org {org}"),
+                format!("Removed {username} from the {org} organization, sir."),
+            ),
+            C::ListOrgMembers { org } => Call::list(
+                format!("/orgs/{org}/members"),
+                format!("list members of org {org}"),
+                format!("Members of {org}"),
+                format!("{org} has no members."),
+                login,
+            ),
+            C::ConvertToOutsideCollaborator { org, username } => Call::new(
+                Method::PUT,
+                format!("/orgs/{org}/outside_collaborators/{username}"),
+                None,
+                format!("convert {username} to outside collaborator in {org}"),
+                format!("Converted {username} to an outside collaborator in {org}, sir."),
+            ),
+            C::ListOutsideCollaborators { org } => Call::list(
+                format!("/orgs/{org}/outside_collaborators"),
+                format!("list outside collaborators of {org}"),
+                format!("Outside collaborators of {org}"),
+                format!("{org} has no outside collaborators."),
+                login,
+            ),
+            C::SetBranchProtection {
+                repo,
+                branch,
+                required_status_checks: checks,
+                require_pr_reviews,
+                required_review_count: count,
+                enforce_admins,
+            } => {
+                let reviews = require_pr_reviews.then(|| {
+                    json!({
+                        "required_approving_review_count": count,
+                        "dismiss_stale_reviews": true,
+                        "require_code_owner_reviews": false,
+                    })
+                });
+                let wanted = if *require_pr_reviews { count.to_string() } else { "none".into() };
+                let named = if checks.is_empty() { "none".into() } else { checks.join(", ") };
+                Call::new(
+                    Method::PUT,
+                    format!("/repos/{repo}/branches/{branch}/protection"),
+                    Some(json!({
+                        "required_status_checks": { "strict": true, "contexts": checks },
+                        "enforce_admins": enforce_admins,
+                        "restrictions": null,
+                        "required_pull_request_reviews": reviews,
+                    })),
+                    format!("set branch protection on {branch} in {repo}"),
+                    format!("Branch protection set for {branch} in {repo}, sir. Reviews required: {wanted}, Status checks: {named}."),
+                )
+            }
+            C::DeleteBranch { repo, branch } => Call::new(
+                Method::DELETE,
+                format!("/repos/{repo}/git/refs/heads/{branch}"),
+                None,
+                format!("delete branch {branch} in {repo}"),
+                format!("Deleted branch {branch} in {repo}, sir."),
+            ),
+            C::ListBranches { repo } => Call::list(
+                format!("/repos/{repo}/branches"),
+                format!("list branches in {repo}"),
+                format!("Branches in {repo}"),
+                format!("{repo} has no branches."),
+                branch,
+            ),
+            C::CreateRelease { repo, tag, name, body, draft, prerelease, target_commitish } => {
+                let mut wanted = json!({
+                    "tag_name": tag,
+                    "name": name,
+                    "body": body.as_deref().unwrap_or(""),
+                    "draft": draft,
+                    "prerelease": prerelease,
+                });
+                if let Some(target) = target_commitish {
+                    wanted["target_commitish"] = json!(target);
+                }
+                let created = format!("Created release {name} in {repo}. ");
+                Call {
+                    method: Method::POST,
+                    path: format!("/repos/{repo}/releases"),
+                    body: Some(wanted),
+                    trying: format!("create release {name} in {repo}"),
+                    say: Box::new(move |reply| match text(reply, "html_url", "") {
+                        "" => created.clone(),
+                        url => format!("{created}View at: {url}"),
+                    }),
+                }
+            }
+            C::ListReleases { repo } => Call::list_in(
+                format!("/repos/{repo}/releases"),
+                format!("list releases in {repo}"),
+                |reply| reply,
+                10,
+                format!("Releases in {repo}"),
+                format!("{repo} has no releases."),
+                release,
+            ),
+            C::DeleteRelease { repo, release_id: id } => Call::new(
+                Method::DELETE,
+                format!("/repos/{repo}/releases/{id}"),
+                None,
+                format!("delete release {id} in {repo}"),
+                format!("Deleted release {id} in {repo}, sir."),
+            ),
+            C::ListWorkflows { repo } => Call::list_in(
+                format!("/repos/{repo}/actions/workflows"),
+                format!("list workflows in {repo}"),
+                |reply| &reply["workflows"],
+                usize::MAX,
+                format!("Workflows in {repo}"),
+                format!("{repo} has no GitHub Actions workflows."),
+                workflow,
+            ),
+            C::ListWorkflowRuns { repo, workflow_file } => Call::list_in(
+                match workflow_file {
+                    Some(file) => format!("/repos/{repo}/actions/workflows/{file}/runs"),
+                    None => format!("/repos/{repo}/actions/runs"),
+                },
+                format!("list workflow runs in {repo}"),
+                |reply| &reply["workflow_runs"],
+                10,
+                format!("Recent workflow runs in {repo}"),
+                format!("No workflow runs found in {repo}."),
+                workflow_run,
+            ),
+            C::RerunWorkflow { repo, run_id } => Call::new(
+                Method::POST,
+                format!("/repos/{repo}/actions/runs/{run_id}/rerun"),
+                None,
+                format!("rerun workflow {run_id} in {repo}"),
+                format!("Rerun workflow {run_id} in {repo}, sir."),
+            ),
+            C::CancelWorkflow { repo, run_id } => Call::new(
+                Method::POST,
+                format!("/repos/{repo}/actions/runs/{run_id}/cancel"),
+                None,
+                format!("cancel workflow {run_id} in {repo}"),
+                format!("Cancelled workflow {run_id} in {repo}, sir."),
+            ),
+            _ => return None,
+        })
     }
 }
 
-// ─── Close PR ──────────────────────────────────────────────────────────
+// ─── Merge PR ──────────────────────────────────────────────────────────
 
-async fn execute_close_pr(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-) -> GitHubResult {
+async fn merge_conflict(client: &octocrab::Octocrab, repo: &str, pr_number: u64, message: String) -> GitHubResult {
+    let conflict_files = fetch_conflict_details(client, repo, pr_number).await;
+    GitHubResult::MergeConflict { pr_number, repo: repo.to_string(), conflict_files, message }
+}
+
+async fn execute_merge_pr(client: &octocrab::Octocrab, repo: &str, pr_number: u64, method: &MergeMethod) -> GitHubResult {
     let (owner, repo_name) = split_repo(repo);
-
-    // Use the low-level API to patch the PR state
-    let url = format!("/repos/{}/{}/pulls/{}", owner, repo_name, pr_number);
-    let body = serde_json::json!({
-        "state": "closed",
-    });
-
-    let result: Result<serde_json::Value, octocrab::Error> = client
-        .patch(&url, Some(&body))
-        .await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("PR #{} in {} has been closed, sir.", pr_number, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("close PR #{}", pr_number)),
+    // The pull request's own title becomes the commit title.
+    let title = match client.pulls(owner, repo_name).get(pr_number).await {
+        Ok(pr) => pr.title.unwrap_or_else(|| format!("Merge PR #{pr_number}")),
+        Err(e) => return map_octocrab_error(e, &format!("fetch PR #{pr_number} for merge")),
+    };
+    let method = api_name(method);
+    let body = json!({ "commit_title": title, "merge_method": method });
+    match request(client, Method::PUT, &format!("/repos/{repo}/pulls/{pr_number}/merge"), Some(&body)).await {
+        Ok(_) => GitHubResult::Text { text: format!("PR #{pr_number} has been {method} merged into {repo}, sir.") },
+        // 405: a conflict. `pre_check` should have caught it.
+        Err(octocrab::Error::GitHub { source, .. }) if source.status_code.as_u16() == 405 => {
+            let message = format!("PR #{pr_number} has merge conflicts and cannot be merged.");
+            merge_conflict(client, repo, pr_number, message).await
+        }
+        Err(e) => map_octocrab_error(e, &format!("merge PR #{pr_number}")),
     }
 }
 
@@ -1008,17 +1094,9 @@ async fn execute_list_prs_account_wide(
         Err(e) => return map_octocrab_error(e, "list repos for account-wide PR list"),
     };
 
-    // Collect (owner, repo_name) pairs from the first page.
-    // We cap at 100 repos to avoid excessive API calls.
-    let repo_list: Vec<(String, String)> = repo_page
-        .items
-        .iter()
-        .filter_map(|repo| {
-            let owner = repo.owner.as_ref()?.login.clone();
-            let name = repo.name.clone();
-            Some((owner, name))
-        })
-        .collect();
+    // The first page only: 100 repos, to avoid excessive API calls.
+    let repo_list: Vec<String> =
+        repo_page.items.iter().filter_map(|repo| Some(format!("{}/{}", repo.owner.as_ref()?.login, repo.name))).collect();
 
     let repo_count = repo_list.len();
     tracing::info!("[github_cmd] account-wide PR list: fetching from {} repos", repo_count);
@@ -1036,50 +1114,13 @@ async fn execute_list_prs_account_wide(
 
     for chunk in repo_list.chunks(CONCURRENCY) {
         let mut set = tokio::task::JoinSet::new();
-        for (owner, name) in chunk {
-            let client = client.clone();
-            let owner = owner.clone();
-            let name = name.clone();
-            let state_str = state.to_string();
+        for repo in chunk {
+            let (client, repo, state) = (client.clone(), repo.clone(), state.to_string());
             set.spawn(async move {
-                match client
-                    .pulls(&owner, &name)
-                    .list()
-                    .state(match state_str.to_lowercase().as_str() {
-                        "closed" => octocrab::params::State::Closed,
-                        "all" => octocrab::params::State::All,
-                        _ => octocrab::params::State::Open,
-                    })
-                    .per_page(20)
-                    .send()
-                    .await
-                {
-                    Ok(page) => {
-                        let repo_full = format!("{}/{}", owner, name);
-                        let prs: Vec<PrSummary> = page
-                            .items
-                            .iter()
-                            .map(|pr| PrSummary {
-                                number: pr.number,
-                                title: pr.title.clone().unwrap_or_default(),
-                                author: pr.user.as_ref().map(|u| u.login.clone()).unwrap_or_default(),
-                                repo: repo_full.clone(),
-                                state: match &pr.state {
-                                    Some(octocrab::models::IssueState::Open) => "open".to_string(),
-                                    Some(octocrab::models::IssueState::Closed) => "closed".to_string(),
-                                    _ => state_str.clone(),
-                                },
-                                created_at: pr.created_at.unwrap_or_default().to_rfc3339(),
-                                mergeable: None,
-                            })
-                            .collect();
-                        prs
-                    }
-                    Err(e) => {
-                        tracing::warn!("[github_cmd] failed to fetch PRs from {}/{}: {}", owner, name, e);
-                        Vec::new()
-                    }
-                }
+                pull_requests_of(&client, &repo, &state).await.unwrap_or_else(|e| {
+                    tracing::warn!("[github_cmd] failed to fetch PRs from {repo}: {e}");
+                    Vec::new()
+                })
             });
         }
         while let Some(res) = set.join_next().await {
@@ -1099,9 +1140,7 @@ async fn execute_list_prs_account_wide(
     all_prs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
 
     // 6. Cap at 100 PRs to keep the sidebar manageable
-    if all_prs.len() > 100 {
-        all_prs.truncate(100);
-    }
+    all_prs.truncate(100);
 
     let count = all_prs.len();
     tracing::info!("[github_cmd] account-wide PR list: {} PRs from {} repos for user '{}'", count, repo_count, username);
@@ -1148,32 +1187,14 @@ async fn execute_find_pr(
             let full_name = entry.full_name.clone();
             set.spawn(async move {
                 match client.pulls(&owner, &name).get(pr_number).await {
-                    Ok(pr) => {
-                        if matches!(pr.state, Some(octocrab::models::IssueState::Open)) {
-                            FindPrOutcome::Hit(PrSummary {
-                                number: pr.number,
-                                title: pr.title.clone().unwrap_or_default(),
-                                author: pr.user.as_ref().map(|u| u.login.clone()).unwrap_or_default(),
-                                repo: full_name,
-                                state: "open".to_string(),
-                                created_at: pr.created_at.unwrap_or_default().to_rfc3339(),
-                                mergeable: None,
-                            })
-                        } else {
-                            FindPrOutcome::None
-                        }
+                    Ok(pr) if matches!(pr.state, Some(octocrab::models::IssueState::Open)) => {
+                        FindPrOutcome::Hit(PrSummary::new(&pr, &full_name, "open"))
                     }
-                    Err(e) => {
-                        let status = match &e {
-                            octocrab::Error::GitHub { source, .. } => Some(source.status_code.as_u16()),
-                            _ => None,
-                        };
-                        if status == Some(403) || status == Some(429) {
-                            FindPrOutcome::RateLimitOrAccess
-                        } else {
-                            FindPrOutcome::None
-                        }
+                    Ok(_) => FindPrOutcome::None,
+                    Err(octocrab::Error::GitHub { source, .. }) if matches!(source.status_code.as_u16(), 403 | 429) => {
+                        FindPrOutcome::RateLimitOrAccess
                     }
+                    Err(_) => FindPrOutcome::None,
                 }
             });
         }
@@ -1295,41 +1316,12 @@ async fn execute_list_prs(
         vec![repo.to_string()]
     };
 
-    let state_enum = match state.to_lowercase().as_str() {
-        "closed" => octocrab::params::State::Closed,
-        "all" => octocrab::params::State::All,
-        _ => octocrab::params::State::Open,
-    };
-
     let mut all_summaries: Vec<PrSummary> = Vec::new();
     for target in &target_repos {
-        let (owner, repo_name) = split_repo(target);
-        match client
-            .pulls(owner, repo_name)
-            .list()
-            .state(state_enum)
-            .per_page(20)
-            .send()
-            .await
-        {
-            Ok(page) => {
-                for pr in page.items {
-                    all_summaries.push(PrSummary {
-                        number: pr.number,
-                        title: pr.title.clone().unwrap_or_else(|| "(no title)".to_string()),
-                        author: pr.user.as_ref().map(|u| u.login.clone()).unwrap_or_else(|| "unknown".to_string()),
-                        repo: target.clone(),
-                        state: state.to_string(),
-                        created_at: pr.created_at.map(|d| d.to_rfc3339()).unwrap_or_default(),
-                        mergeable: None,
-                    });
-                }
-            }
-            Err(e) => {
-                if target_repos.len() == 1 {
-                    return map_octocrab_error(e, &format!("list PRs in {}", target));
-                }
-            }
+        match pull_requests_of(client, target, state).await {
+            Ok(prs) => all_summaries.extend(prs),
+            Err(e) if target_repos.len() == 1 => return map_octocrab_error(e, &format!("list PRs in {target}")),
+            Err(_) => {}
         }
     }
 
@@ -1435,802 +1427,32 @@ async fn execute_create_pr(
     }
 }
 
-// ─── Update Branch ─────────────────────────────────────────────────────
-
-async fn execute_update_branch(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-
-    // PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch
-    let url = format!(
-        "/repos/{}/{}/pulls/{}/update-branch",
-        owner, repo_name, pr_number
-    );
-
-    let result: Result<serde_json::Value, octocrab::Error> = client.put(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!(
-                "Updated branch for PR #{} in {} with the latest changes from the base branch, sir.",
-                pr_number, repo
-            ),
-        },
-        Err(e) => map_octocrab_error(e, &format!("update branch for PR #{}", pr_number)),
-    }
-}
-
 // ─── Revert PR ─────────────────────────────────────────────────────────
 
-async fn execute_revert_pr(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-    custom_title: Option<&str>,
-) -> GitHubResult {
+async fn execute_revert_pr(client: &octocrab::Octocrab, repo: &str, pr_number: u64, custom_title: Option<&str>) -> GitHubResult {
     let (owner, repo_name) = split_repo(repo);
-
-    // Step 1: Fetch the PR to get the merge commit SHA
     let pr = match client.pulls(owner, repo_name).get(pr_number).await {
         Ok(pr) => pr,
-        Err(e) => return map_octocrab_error(e, &format!("fetch PR #{} for revert", pr_number)),
+        Err(e) => return map_octocrab_error(e, &format!("fetch PR #{pr_number} for revert")),
     };
-
-    let merge_commit_sha = match pr.merge_commit_sha {
-        Some(sha) => sha,
-        None => {
-            return GitHubResult::Error {
-                message: format!(
-                    "PR #{} has not been merged yet — cannot revert an unmerged PR.",
-                    pr_number
-                ),
-                status: None,
-                is_auth_error: false,
-            }
-        }
+    let Some(merge_commit_sha) = pr.merge_commit_sha else {
+        return GitHubResult::Error {
+            message: format!("PR #{pr_number} has not been merged yet — cannot revert an unmerged PR."),
+            status: None,
+            is_auth_error: false,
+        };
     };
-
-    // Step 2: Create a revert branch via the API
-    // POST /repos/{owner}/{repo}/pulls/{pull_number}/revert
-    let url = format!("/repos/{}/{}/pulls/{}/revert", owner, repo_name, pr_number);
-    let title = custom_title
-        .map(|t| t.to_string())
-        .unwrap_or_else(|| format!("Revert \"{}\"", pr.title.as_deref().unwrap_or("PR")));
-
-    let body = serde_json::json!({
-        "title": title,
-        "body": format!("This reverts PR #{}.", pr_number),
-        "commit_sha": merge_commit_sha,
-    });
-
-    let result: Result<serde_json::Value, octocrab::Error> = client.post(&url, Some(&body)).await;
-
-    match result {
-        Ok(v) => {
-            let new_pr_number = v["number"].as_u64().unwrap_or(0);
-            let html_url = v["html_url"].as_str().unwrap_or("");
-            GitHubResult::Text {
-                text: format!(
-                    "Created revert PR #{} for PR #{} in {}. View at: {}",
-                    new_pr_number, pr_number, repo, html_url
-                ),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("revert PR #{}", pr_number)),
-    }
-}
-
-// ─── List PR Files ─────────────────────────────────────────────────────
-
-async fn execute_list_pr_files(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-
-    let url = format!("/repos/{}/{}/pulls/{}/files", owner, repo_name, pr_number);
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let files = v.as_array().cloned().unwrap_or_default();
-            if files.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("PR #{} in {} has no changed files.", pr_number, repo),
-                };
-            }
-
-            let file_list: Vec<String> = files
-                .iter()
-                .enumerate()
-                .map(|(i, f)| {
-                    let filename = f["filename"].as_str().unwrap_or("(unknown)");
-                    let status = f["status"].as_str().unwrap_or("modified");
-                    let additions = f["additions"].as_u64().unwrap_or(0);
-                    let deletions = f["deletions"].as_u64().unwrap_or(0);
-                    format!(
-                        "{}. {} ({}): +{} -{}",
-                        i + 1,
-                        filename,
-                        status,
-                        additions,
-                        deletions
-                    )
-                })
-                .collect();
-
-            GitHubResult::Text {
-                text: format!(
-                    "PR #{} in {} changes {} files:\n{}",
-                    pr_number,
-                    repo,
-                    files.len(),
-                    file_list.join("\n")
-                ),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list files for PR #{}", pr_number)),
-    }
-}
-
-// ─── Comment on PR ─────────────────────────────────────────────────────
-
-async fn execute_comment_pr(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    pr_number: u64,
-    body: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-
-    // POST /repos/{owner}/{repo}/issues/{issue_number}/comments
-    // (PRs are issues in GitHub's API — comments go to the issues endpoint)
-    let url = format!(
-        "/repos/{}/{}/issues/{}/comments",
-        owner, repo_name, pr_number
-    );
-    let json_body = serde_json::json!({ "body": body });
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.post(&url, Some(&json_body)).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Comment added to PR #{} in {}, sir.", pr_number, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("comment on PR #{}", pr_number)),
-    }
-}
-
-// ─── Add Collaborator ──────────────────────────────────────────────────
-
-async fn execute_add_collaborator(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    username: &str,
-    permission: &CollaboratorPermission,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let perm_str = match permission {
-        CollaboratorPermission::Pull => "pull",
-        CollaboratorPermission::Triage => "triage",
-        CollaboratorPermission::Push => "push",
-        CollaboratorPermission::Maintain => "maintain",
-        CollaboratorPermission::Admin => "admin",
-    };
-
-    let url = format!(
-        "/repos/{}/{}/collaborators/{}",
-        owner, repo_name, username
-    );
-    let body = serde_json::json!({ "permission": perm_str });
-
-    let result: Result<serde_json::Value, octocrab::Error> = client.put(&url, Some(&body)).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
+    let title = custom_title.map_or_else(|| format!("Revert \"{}\"", pr.title.as_deref().unwrap_or("PR")), str::to_string);
+    let body = json!({ "title": title, "body": format!("This reverts PR #{pr_number}."), "commit_sha": merge_commit_sha });
+    match request(client, Method::POST, &format!("/repos/{repo}/pulls/{pr_number}/revert"), Some(&body)).await {
+        Ok(reply) => GitHubResult::Text {
             text: format!(
-                "Added {} as a collaborator to {} with {} permission, sir. An invitation has been sent.",
-                username, repo, perm_str
+                "Created revert PR #{} for PR #{pr_number} in {repo}. View at: {}",
+                reply["number"].as_u64().unwrap_or(0),
+                text(&reply, "html_url", "")
             ),
         },
-        Err(e) => map_octocrab_error(e, &format!("add collaborator {} to {}", username, repo)),
-    }
-}
-
-// ─── Remove Collaborator ───────────────────────────────────────────────
-
-async fn execute_remove_collaborator(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    username: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!(
-        "/repos/{}/{}/collaborators/{}",
-        owner, repo_name, username
-    );
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.delete(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Removed {} as a collaborator from {}, sir.", username, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("remove collaborator {} from {}", username, repo)),
-    }
-}
-
-// ─── List Collaborators ────────────────────────────────────────────────
-
-async fn execute_list_collaborators(
-    client: &octocrab::Octocrab,
-    repo: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/collaborators", owner, repo_name);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let users = v.as_array().cloned().unwrap_or_default();
-            if users.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("{} has no collaborators.", repo),
-                };
-            }
-            let list: Vec<String> = users
-                .iter()
-                .enumerate()
-                .map(|(i, u)| {
-                    let login = u["login"].as_str().unwrap_or("(unknown)");
-                    let perms = u["permissions"].as_object().map(|p| {
-                        if p.get("admin").and_then(|v| v.as_bool()).unwrap_or(false) {
-                            "admin"
-                        } else if p.get("push").and_then(|v| v.as_bool()).unwrap_or(false) {
-                            "push"
-                        } else if p.get("pull").and_then(|v| v.as_bool()).unwrap_or(false) {
-                            "pull"
-                        } else {
-                            "unknown"
-                        }
-                    }).unwrap_or("unknown");
-                    format!("{}. {} ({})", i + 1, login, perms)
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Collaborators of {}:\n{}", repo, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list collaborators of {}", repo)),
-    }
-}
-
-// ─── Add Org Member ────────────────────────────────────────────────────
-
-async fn execute_add_org_member(
-    client: &octocrab::Octocrab,
-    org: &str,
-    username: &str,
-    role: &OrgRole,
-) -> GitHubResult {
-    let role_str = match role {
-        OrgRole::Member => "member",
-        OrgRole::Admin => "admin",
-    };
-
-    let url = format!("/orgs/{}/memberships/{}", org, username);
-    let body = serde_json::json!({ "role": role_str });
-
-    let result: Result<serde_json::Value, octocrab::Error> = client.put(&url, Some(&body)).await;
-
-    match result {
-        Ok(v) => {
-            let state = v["state"].as_str().unwrap_or("unknown");
-            if state == "pending" {
-                GitHubResult::Text {
-                    text: format!(
-                        "Invitation sent to {} to join {} as {}. They must accept the invitation.",
-                        username, org, role_str
-                    ),
-                }
-            } else {
-                GitHubResult::Text {
-                    text: format!("Added {} to {} as {}, sir.", username, org, role_str),
-                }
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("add {} to org {}", username, org)),
-    }
-}
-
-// ─── Remove Org Member ─────────────────────────────────────────────────
-
-async fn execute_remove_org_member(
-    client: &octocrab::Octocrab,
-    org: &str,
-    username: &str,
-) -> GitHubResult {
-    let url = format!("/orgs/{}/memberships/{}", org, username);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.delete(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Removed {} from the {} organization, sir.", username, org),
-        },
-        Err(e) => map_octocrab_error(e, &format!("remove {} from org {}", username, org)),
-    }
-}
-
-// ─── List Org Members ──────────────────────────────────────────────────
-
-async fn execute_list_org_members(
-    client: &octocrab::Octocrab,
-    org: &str,
-) -> GitHubResult {
-    let url = format!("/orgs/{}/members", org);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let users = v.as_array().cloned().unwrap_or_default();
-            if users.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("{} has no members.", org),
-                };
-            }
-            let list: Vec<String> = users
-                .iter()
-                .enumerate()
-                .map(|(i, u)| {
-                    let login = u["login"].as_str().unwrap_or("(unknown)");
-                    format!("{}. {}", i + 1, login)
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Members of {}:\n{}", org, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list members of org {}", org)),
-    }
-}
-
-// ─── Convert to Outside Collaborator ───────────────────────────────────
-
-async fn execute_convert_to_outside_collaborator(
-    client: &octocrab::Octocrab,
-    org: &str,
-    username: &str,
-) -> GitHubResult {
-    // PUT /orgs/{org}/outside_collaborators/{username}
-    let url = format!("/orgs/{}/outside_collaborators/{}", org, username);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.put(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!(
-                "Converted {} to an outside collaborator in {}, sir.",
-                username, org
-            ),
-        },
-        Err(e) => map_octocrab_error(e, &format!("convert {} to outside collaborator in {}", username, org)),
-    }
-}
-
-// ─── List Outside Collaborators ────────────────────────────────────────
-
-async fn execute_list_outside_collaborators(
-    client: &octocrab::Octocrab,
-    org: &str,
-) -> GitHubResult {
-    let url = format!("/orgs/{}/outside_collaborators", org);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let users = v.as_array().cloned().unwrap_or_default();
-            if users.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("{} has no outside collaborators.", org),
-                };
-            }
-            let list: Vec<String> = users
-                .iter()
-                .enumerate()
-                .map(|(i, u)| {
-                    let login = u["login"].as_str().unwrap_or("(unknown)");
-                    format!("{}. {}", i + 1, login)
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Outside collaborators of {}:\n{}", org, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list outside collaborators of {}", org)),
-    }
-}
-
-// ─── Set Branch Protection ─────────────────────────────────────────────
-
-async fn execute_set_branch_protection(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    branch: &str,
-    required_status_checks: &[String],
-    require_pr_reviews: bool,
-    required_review_count: u8,
-    enforce_admins: bool,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!(
-        "/repos/{}/{}/branches/{}/protection",
-        owner, repo_name, branch
-    );
-
-    let mut body = serde_json::json!({
-        "required_status_checks": {
-            "strict": true,
-            "contexts": required_status_checks,
-        },
-        "enforce_admins": enforce_admins,
-        "restrictions": null,
-    });
-
-    if require_pr_reviews {
-        body["required_pull_request_reviews"] = serde_json::json!({
-            "required_approving_review_count": required_review_count,
-            "dismiss_stale_reviews": true,
-            "require_code_owner_reviews": false,
-        });
-    } else {
-        body["required_pull_request_reviews"] = serde_json::Value::Null;
-    }
-
-    let result: Result<serde_json::Value, octocrab::Error> = client.put(&url, Some(&body)).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!(
-                "Branch protection set for {} in {}, sir. Reviews required: {}, Status checks: {}.",
-                branch,
-                repo,
-                if require_pr_reviews { format!("{}", required_review_count) } else { "none".into() },
-                if required_status_checks.is_empty() { "none".into() } else { required_status_checks.join(", ") }
-            ),
-        },
-        Err(e) => map_octocrab_error(e, &format!("set branch protection on {} in {}", branch, repo)),
-    }
-}
-
-// ─── Delete Branch ──────────────────────────────────────────────────────
-
-async fn execute_delete_branch(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    branch: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/git/refs/heads/{}", owner, repo_name, branch);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.delete(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Deleted branch {} in {}, sir.", branch, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("delete branch {} in {}", branch, repo)),
-    }
-}
-
-// ─── List Branches ──────────────────────────────────────────────────────
-
-async fn execute_list_branches(
-    client: &octocrab::Octocrab,
-    repo: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/branches", owner, repo_name);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let branches = v.as_array().cloned().unwrap_or_default();
-            if branches.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("{} has no branches.", repo),
-                };
-            }
-            let list: Vec<String> = branches
-                .iter()
-                .enumerate()
-                .map(|(i, b)| {
-                    let name = b["name"].as_str().unwrap_or("(unknown)");
-                    let protected = b["protected"].as_bool().unwrap_or(false);
-                    format!("{}. {}{}", i + 1, name, if protected { " (protected)" } else { "" })
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Branches in {}:\n{}", repo, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list branches in {}", repo)),
-    }
-}
-
-// ─── Create Release ─────────────────────────────────────────────────────
-
-async fn execute_create_release(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    tag: &str,
-    name: &str,
-    body: Option<&str>,
-    draft: bool,
-    prerelease: bool,
-    target_commitish: Option<&str>,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/releases", owner, repo_name);
-
-    let mut json_body = serde_json::json!({
-        "tag_name": tag,
-        "name": name,
-        "body": body.unwrap_or(""),
-        "draft": draft,
-        "prerelease": prerelease,
-    });
-
-    if let Some(tc) = target_commitish {
-        json_body["target_commitish"] = serde_json::Value::String(tc.to_string());
-    }
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.post(&url, Some(&json_body)).await;
-
-    match result {
-        Ok(v) => {
-            let html_url = v["html_url"].as_str().unwrap_or("");
-            GitHubResult::Text {
-                text: format!(
-                    "Created release {} in {}. {}",
-                    name,
-                    repo,
-                    if !html_url.is_empty() { format!("View at: {}", html_url) } else { String::new() }
-                ),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("create release {} in {}", name, repo)),
-    }
-}
-
-// ─── List Releases ──────────────────────────────────────────────────────
-
-async fn execute_list_releases(
-    client: &octocrab::Octocrab,
-    repo: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/releases", owner, repo_name);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let releases = v.as_array().cloned().unwrap_or_default();
-            if releases.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("{} has no releases.", repo),
-                };
-            }
-            let list: Vec<String> = releases
-                .iter()
-                .take(10)
-                .enumerate()
-                .map(|(i, r)| {
-                    let name = r["name"].as_str().or(r["tag_name"].as_str()).unwrap_or("(unknown)");
-                    let prerelease = r["prerelease"].as_bool().unwrap_or(false);
-                    let draft = r["draft"].as_bool().unwrap_or(false);
-                    let tag = r["tag_name"].as_str().unwrap_or("");
-                    format!(
-                        "{}. {} (tag: {}){}",
-                        i + 1,
-                        name,
-                        tag,
-                        if prerelease { " [prerelease]" } else if draft { " [draft]" } else { "" }
-                    )
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Releases in {}:\n{}", repo, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list releases in {}", repo)),
-    }
-}
-
-// ─── Delete Release ─────────────────────────────────────────────────────
-
-async fn execute_delete_release(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    release_id: u64,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/releases/{}", owner, repo_name, release_id);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.delete(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Deleted release {} in {}, sir.", release_id, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("delete release {} in {}", release_id, repo)),
-    }
-}
-
-// ─── List Workflows ─────────────────────────────────────────────────────
-
-async fn execute_list_workflows(
-    client: &octocrab::Octocrab,
-    repo: &str,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/actions/workflows", owner, repo_name);
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let workflows = v["workflows"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            if workflows.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("{} has no GitHub Actions workflows.", repo),
-                };
-            }
-            let list: Vec<String> = workflows
-                .iter()
-                .enumerate()
-                .map(|(i, w)| {
-                    let name = w["name"].as_str().unwrap_or("(unknown)");
-                    let state = w["state"].as_str().unwrap_or("unknown");
-                    let path = w["path"].as_str().unwrap_or("");
-                    format!("{}. {} ({}) — {}", i + 1, name, path, state)
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Workflows in {}:\n{}", repo, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list workflows in {}", repo)),
-    }
-}
-
-// ─── List Workflow Runs ─────────────────────────────────────────────────
-
-async fn execute_list_workflow_runs(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    workflow_file: Option<&str>,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-
-    let url = if let Some(wf) = workflow_file {
-        format!(
-            "/repos/{}/{}/actions/workflows/{}/runs",
-            owner, repo_name, wf
-        )
-    } else {
-        format!("/repos/{}/{}/actions/runs", owner, repo_name)
-    };
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.get(&url, None::<&str>).await;
-
-    match result {
-        Ok(v) => {
-            let runs = v["workflow_runs"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            if runs.is_empty() {
-                return GitHubResult::Text {
-                    text: format!("No workflow runs found in {}.", repo),
-                };
-            }
-            let list: Vec<String> = runs
-                .iter()
-                .take(10)
-                .enumerate()
-                .map(|(i, r)| {
-                    let id = r["id"].as_u64().unwrap_or(0);
-                    let status = r["status"].as_str().unwrap_or("unknown");
-                    let conclusion = r["conclusion"].as_str().unwrap_or("—");
-                    let branch = r["head_branch"].as_str().unwrap_or("?");
-                    let display_title = r["display_title"].as_str().unwrap_or("(no title)");
-                    format!(
-                        "{}. #{} [{} / {}] {} ({})",
-                        i + 1, id, status, conclusion, display_title, branch
-                    )
-                })
-                .collect();
-            GitHubResult::Text {
-                text: format!("Recent workflow runs in {}:\n{}", repo, list.join("\n")),
-            }
-        }
-        Err(e) => map_octocrab_error(e, &format!("list workflow runs in {}", repo)),
-    }
-}
-
-// ─── Rerun Workflow ─────────────────────────────────────────────────────
-
-async fn execute_rerun_workflow(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    run_id: u64,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!(
-        "/repos/{}/{}/actions/runs/{}/rerun",
-        owner, repo_name, run_id
-    );
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.post(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Rerun workflow {} in {}, sir.", run_id, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("rerun workflow {} in {}", run_id, repo)),
-    }
-}
-
-// ─── Cancel Workflow ────────────────────────────────────────────────────
-
-async fn execute_cancel_workflow(
-    client: &octocrab::Octocrab,
-    repo: &str,
-    run_id: u64,
-) -> GitHubResult {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!(
-        "/repos/{}/{}/actions/runs/{}/cancel",
-        owner, repo_name, run_id
-    );
-
-    let result: Result<serde_json::Value, octocrab::Error> =
-        client.post(&url, None::<&()>).await;
-
-    match result {
-        Ok(_) => GitHubResult::Text {
-            text: format!("Cancelled workflow {} in {}, sir.", run_id, repo),
-        },
-        Err(e) => map_octocrab_error(e, &format!("cancel workflow {} in {}", run_id, repo)),
+        Err(e) => map_octocrab_error(e, &format!("revert PR #{pr_number}")),
     }
 }
 
@@ -2243,12 +1465,7 @@ async fn fetch_conflict_details(
     repo: &str,
     pr_number: u64,
 ) -> Vec<ConflictFile> {
-    let (owner, repo_name) = split_repo(repo);
-    let url = format!("/repos/{}/{}/pulls/{}/files", owner, repo_name, pr_number);
-
-    let result: Result<serde_json::Value, octocrab::Error> = client.get(&url, None::<&str>).await;
-
-    let files = match result {
+    let files = match request(client, Method::GET, &format!("/repos/{repo}/pulls/{pr_number}/files"), None).await {
         Ok(v) => v.as_array().cloned().unwrap_or_default(),
         Err(e) => {
             tracing::warn!("github_cmd: failed to fetch PR files for conflict details: {}", e);
@@ -2343,62 +1560,46 @@ fn extract_conflict_blocks_from_patch(patch: &str) -> Vec<ConflictBlock> {
 
 // ─── Public API: execute_command ───────────────────────────────────────
 
+/// The `repo` field of a command that has one.
+macro_rules! repo_field {
+    ($command:expr) => {
+        match $command {
+            GitHubCommand::MergePr { repo, .. }
+            | GitHubCommand::ApprovePr { repo, .. }
+            | GitHubCommand::ClosePr { repo, .. }
+            | GitHubCommand::ListPrs { repo, .. }
+            | GitHubCommand::GetPr { repo, .. }
+            | GitHubCommand::CreatePr { repo, .. }
+            | GitHubCommand::UpdateBranch { repo, .. }
+            | GitHubCommand::RevertPr { repo, .. }
+            | GitHubCommand::ListPrFiles { repo, .. }
+            | GitHubCommand::CommentPr { repo, .. }
+            | GitHubCommand::AddCollaborator { repo, .. }
+            | GitHubCommand::RemoveCollaborator { repo, .. }
+            | GitHubCommand::ListCollaborators { repo, .. }
+            | GitHubCommand::SetBranchProtection { repo, .. }
+            | GitHubCommand::DeleteBranch { repo, .. }
+            | GitHubCommand::ListBranches { repo, .. }
+            | GitHubCommand::CreateRelease { repo, .. }
+            | GitHubCommand::ListReleases { repo, .. }
+            | GitHubCommand::DeleteRelease { repo, .. }
+            | GitHubCommand::ListWorkflows { repo, .. }
+            | GitHubCommand::ListWorkflowRuns { repo, .. }
+            | GitHubCommand::RerunWorkflow { repo, .. }
+            | GitHubCommand::CancelWorkflow { repo, .. } => Some(repo),
+            _ => None,
+        }
+    };
+}
+
 pub(crate) fn command_repo(cmd: &GitHubCommand) -> Option<&str> {
-    match cmd {
-        GitHubCommand::MergePr { repo, .. }
-        | GitHubCommand::ApprovePr { repo, .. }
-        | GitHubCommand::ClosePr { repo, .. }
-        | GitHubCommand::ListPrs { repo, .. }
-        | GitHubCommand::GetPr { repo, .. }
-        | GitHubCommand::CreatePr { repo, .. }
-        | GitHubCommand::UpdateBranch { repo, .. }
-        | GitHubCommand::RevertPr { repo, .. }
-        | GitHubCommand::ListPrFiles { repo, .. }
-        | GitHubCommand::CommentPr { repo, .. }
-        | GitHubCommand::AddCollaborator { repo, .. }
-        | GitHubCommand::RemoveCollaborator { repo, .. }
-        | GitHubCommand::ListCollaborators { repo, .. }
-        | GitHubCommand::SetBranchProtection { repo, .. }
-        | GitHubCommand::DeleteBranch { repo, .. }
-        | GitHubCommand::ListBranches { repo, .. }
-        | GitHubCommand::CreateRelease { repo, .. }
-        | GitHubCommand::ListReleases { repo, .. }
-        | GitHubCommand::DeleteRelease { repo, .. }
-        | GitHubCommand::ListWorkflows { repo, .. }
-        | GitHubCommand::ListWorkflowRuns { repo, .. }
-        | GitHubCommand::RerunWorkflow { repo, .. }
-        | GitHubCommand::CancelWorkflow { repo, .. } => Some(repo.as_str()),
-        _ => None,
-    }
+    repo_field!(cmd).map(String::as_str)
 }
 
 pub(crate) fn with_resolved_repo(cmd: &GitHubCommand, resolved: String) -> GitHubCommand {
     let mut c = cmd.clone();
-    match &mut c {
-        GitHubCommand::MergePr { repo, .. }
-        | GitHubCommand::ApprovePr { repo, .. }
-        | GitHubCommand::ClosePr { repo, .. }
-        | GitHubCommand::ListPrs { repo, .. }
-        | GitHubCommand::GetPr { repo, .. }
-        | GitHubCommand::CreatePr { repo, .. }
-        | GitHubCommand::UpdateBranch { repo, .. }
-        | GitHubCommand::RevertPr { repo, .. }
-        | GitHubCommand::ListPrFiles { repo, .. }
-        | GitHubCommand::CommentPr { repo, .. }
-        | GitHubCommand::AddCollaborator { repo, .. }
-        | GitHubCommand::RemoveCollaborator { repo, .. }
-        | GitHubCommand::ListCollaborators { repo, .. }
-        | GitHubCommand::SetBranchProtection { repo, .. }
-        | GitHubCommand::DeleteBranch { repo, .. }
-        | GitHubCommand::ListBranches { repo, .. }
-        | GitHubCommand::CreateRelease { repo, .. }
-        | GitHubCommand::ListReleases { repo, .. }
-        | GitHubCommand::DeleteRelease { repo, .. }
-        | GitHubCommand::ListWorkflows { repo, .. }
-        | GitHubCommand::ListWorkflowRuns { repo, .. }
-        | GitHubCommand::RerunWorkflow { repo, .. }
-        | GitHubCommand::CancelWorkflow { repo, .. } => *repo = resolved,
-        _ => {}
+    if let Some(repo) = repo_field!(&mut c) {
+        *repo = resolved;
     }
     c
 }
@@ -2487,6 +1688,10 @@ pub async fn execute_command(
 }
 
 // ─── Tests ─────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+#[path = "github_cmd_wire_test.rs"]
+mod wire_test;
 
 #[cfg(test)]
 mod tests {
@@ -2892,16 +2097,6 @@ mod tests {
         };
         let prompt = cmd.confirmation_prompt().unwrap();
         assert!(prompt.contains("rebase merge"));
-    }
-
-    #[test]
-    fn test_required_scopes_default() {
-        let cmd = GitHubCommand::MergePr {
-            repo: "owner/repo".into(),
-            pr_number: 1,
-            method: MergeMethod::Squash,
-        };
-        assert_eq!(cmd.required_scopes(), &["repo"]);
     }
 
     #[test]
