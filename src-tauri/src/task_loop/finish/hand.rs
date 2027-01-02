@@ -103,6 +103,9 @@ pub(crate) struct Hand {
     chat: Option<(String, bool)>,
     /// Names nothing came up for.
     unknown: Vec<String>,
+    /// The sum that is being typed, and how many of its buttons were pressed.
+    sum: Option<(usize, usize)>,
+    summing: bool,
 }
 
 type Next = Option<(Act, Expect)>;
@@ -178,8 +181,12 @@ impl Finish {
     /// The next plain step. `mine`: this window belongs to the task. `steps`: what ran so far.
     pub(crate) fn next(&self, view: &View, mine: bool, hand: &mut Hand, steps: &[Did]) -> Next {
         let last = steps.last();
+        let summed = std::mem::take(&mut hand.summing);
         if steps.len() > hand.ran {
             hand.ran = steps.len();
+            if let (true, Some((_, n))) = (summed, &mut hand.sum) {
+                *n += 1;
+            }
             hand.did = hand.last.take().unwrap_or_default();
             *hand.tried.entry(hand.did.clone()).or_default() += 1;
             if let Some(page) = hand.going.take() {
@@ -208,6 +215,10 @@ impl Finish {
             Some(i) => self.toward(i, view, mine, hand),
             None => self.keep(view, mine, hand),
         };
+        // The same digit may come many times in a sum.
+        if hand.summing && mine {
+            return next;
+        }
         // Waiting for a result behind a window that only asks for a rating.
         let next = match next {
             None | Some((Act::Wait { .. }, _)) if mine => self.in_the_way(view).filter(|b| NAGS.contains(&called(b).as_str()) || self.asks_nothing(view)).map_or(next, click),
@@ -422,7 +433,27 @@ impl Finish {
             Check::Added { text, .. } => self.add(i, text, view, hand),
             Check::Searched { text, whole, .. } => self.search(i, whole.as_ref().unwrap_or(text), view, hand),
             Check::Gone { name, .. } => self.delete(i, name, view, hand),
-            Check::Saved { name } => self.save(i, name.as_deref(), view, hand),
+            Check::Saved { name, .. } => self.save(i, t.path.as_deref().or(name.as_deref()), view, hand),
+            Check::Pressed { key: k } => key(k),
+            Check::Worked { sum } => {
+                let n = match hand.sum {
+                    Some((track, n)) if track == i => n,
+                    _ => {
+                        hand.sum = Some((i, 0));
+                        0
+                    }
+                };
+                let buttons = sum.buttons();
+                let Some(names) = buttons.get(n) else { return hand.wait() };
+                // Something stands there from before: Esc clears it.
+                let empty = said(view).any(|s| s.split_whitespace().last() == Some("0"));
+                if n == 0 && !empty && hand.times(&Act::Key { key: "escape".into() }, view) == 0 {
+                    return key("escape");
+                }
+                let b = button(view, names)?;
+                hand.summing = true;
+                click(b)
+            }
             Check::Closed { .. } => {
                 if t.waiting.is_some() { return hand.wait() }
                 button(view, &["close", "close window", "exit", "quit"]).and_then(click)
@@ -467,6 +498,7 @@ impl Finish {
             }
             Check::Text { label, place, .. } if label.is_empty() && !place.is_empty() => self.here(i, w) || (a_box(place) && self.goes_on(i, w)) || (self.goes_on(i, w) && !fitting(place, &boxes(view)).is_empty()),
             Check::Did { place, .. } if !place.is_empty() => names_words(place, w) || (hand.unknown.contains(&place.join(" ")) && self.goes_on(i, w)),
+            Check::Pressed { .. } => self.goes_on(i, w),
             Check::Did { .. } | Check::Saved { .. } => {
                 // It belongs to the window its texts were written in, and the questions that came from there.
                 self.here(i, w) || self.goes_on(i, w)

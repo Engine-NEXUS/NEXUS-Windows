@@ -74,7 +74,7 @@
 > start word, type a short poem about rain
     word is open   OPEN ["type a short poem about rain"]
 > could you please open the calculator for me and work out 12 times 7
-    calculator is open   OPEN ["work out 12 times 7"]
+    calculator is open | 12 * 7 is 84
 > draft a mail to tom@example.com about the meeting and leave it open
     "tom@example.com" in "to"   ASKS What should it say?
 > let tom@example.com know that I'm running late in outlook
@@ -192,7 +192,7 @@
 > open the mail from Anna and reply thanks
     mail anna is open   OPEN ["reply"]
 > write hello in notepad then copy it to word
-    "hello" in notepad   OPEN ["copy it to word"]
+    "hello" in notepad | "hello" in word
 > first open notepad, then type hello, and finally save it as hi.txt
     notepad is open | "hello" | saved as hi.txt
 > after opening notepad type hello
@@ -258,7 +258,7 @@ wi fi is off
 > remove the file "old.txt" from the documents folder in explorer
 old.txt is deleted
 > delete the second photo
-    second photo is deleted
+       OPEN ["delete the second photo"]
 > empty the recycle bin
        OPEN ["empty the recycle bin"]
 > clear the recycle bin
@@ -276,9 +276,9 @@ old.txt is deleted
 > save it under the name plan.txt
     saved as plan.txt
 > save it in documents as plan.txt
-    saved as plan.txt
+    saved as plan.txt in documents
 > type hello in notepad and save it as plan.txt in documents
-    "hello" in notepad | saved as plan.txt
+    "hello" in notepad | saved as plan.txt in documents
 > set the volume to 40
     "40" in "volume"
 > turn the volume up
@@ -342,7 +342,7 @@ old.txt is deleted
 > every morning open spotify
        OPEN ["every morning open spotify"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
 > switch to the second tab in edge
-    second tab edge is open
+       OPEN ["switch to the second tab in edge"]
 > turn on do not disturb
     do not disturb is on
 > turn off everything
@@ -572,7 +572,7 @@ OPEN ["close all windows"]
 > click on save
     saved
 > press ctrl s
-       OPEN ["press ctrl+s"]
+    ctrl+s is pressed
 > put a 12 in cell B4 of the budget
     "12" in "b4" in budget
 > cell B4 of the budget should say 12
@@ -694,9 +694,9 @@ the total in "b4" in budget
 > in notepad, write "Milk and bread"
     notepad is open | "Milk and bread"
 > open the calculator and work out 12 times 7
-    calculator is open   OPEN ["work out 12 times 7"]
+    calculator is open | 12 * 7 is 84
 > open calculator and calculate 12 + 7
-    calculator is open   OPEN ["calculate 12 + 7"]
+    calculator is open | 12 + 7 is 19
 > delete old.txt in file explorer
     old.txt is deleted
 > open the folder Photos in file explorer
@@ -2014,3 +2014,33 @@ notepad is open | "bread and milk 2" | saved as real-list-2.txt | paint is open 
 notepad is open | "bread and milk 1" | saved as real-list-1.txt | paint is open | notepad is closed
 > open notepad → write bread and milk 3 → save it as real-list-3.txt → open paint → close notepad
 notepad is open | "bread and milk 3" | saved as real-list-3.txt | paint is open | notepad is closed
+> open notepad and type buy rice, then save it on the desktop as groceries
+    notepad is open | "buy rice" | saved as groceries in desktop
+> open excel, put 4500 in the first cell and 3200 below it
+    excel is open | "4500" in "a1" | "3200" in "a2"
+> open calendar and add dentist on monday at five
+    calendar is open   OPEN ["add dentist on monday at five"]
+> look up the weather in Pune and send it to mummy on whatsapp
+    results for "the weather in Pune"   OPEN ["send it to mummy on whatsapp"]
+> go to amazon, look for a steel bottle and add the cheapest one to the cart
+    amazon is open | results for "a steel bottle"   OPEN ["add the cheapest one to the cart"]
+> fill in this form with the name Kavya Rao and the city Mysuru, leave the rest
+    "Kavya Rao" in "name" | "Mysuru" in "city"
+> open google maps, search for the nearest petrol pump and start directions
+    google maps is open | results for "the nearest petrol pump"   OPEN ["start directions"]
+> open settings, check for updates and restart later
+    settings is open   OPEN ["check for updates", "restart later"]
+> write eggs, rice and soap in notepad, each on a new line
+    "eggs rice soap" in notepad
+> open notepad and write hello world in capital letters
+    notepad is open | "HELLO WORLD"
+> open word, write the title summer plan and make it bold
+    word is open | "summer plan"   OPEN ["make it bold"]
+> open notepad type good night press enter type see you tomorrow and save it as note
+    notepad is open | "good night see you tomorrow" | saved as note
+> open outlook and write a mail to Farida saying the parcel has arrived
+    outlook is open | "Farida" in "to" | "the parcel has arrived"
+> open the calculator, work out 15 percent of 2400
+    calculator is open | 0.15 * 2400 is 360
+> put the kettle on and cut some lemon please
+       OPEN ["put the kettle on and cut some lemon"]

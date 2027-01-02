@@ -37,6 +37,7 @@ mod risk;
 mod sentence;
 mod spoken;
 mod steps;
+mod sums;
 #[cfg(test)]
 mod tests;
 mod unclear;
@@ -173,6 +174,10 @@ pub trait Desktop {
     /// What pressing something with this name costs, when the platform knows more words for it than `risk` does. It can
     /// only add a question.
     fn costs(&self, _name: &str) -> Option<Risk> {
+        None
+    }
+    /// Where the owner's folder of this name is ("desktop", "documents"). `None`: nobody knows.
+    fn folder(&self, _name: &str) -> Option<String> {
         None
     }
     /// Wait. Returns early when the owner stops it.
@@ -456,7 +461,8 @@ pub fn run(
         }
     };
     let request = request.as_str();
-    let finish = Finish::read(request);
+    let mut finish = Finish::read(request);
+    finish.find_folders(&|name| desktop.folder(name));
     let mine = finish.starts_in(&view.window);
     let mut run = Run {
         limits,
@@ -519,6 +525,11 @@ pub fn understands(request: &str) -> bool {
     unclear::gap(request).is_some() || Finish::read(request).checkable()
 }
 
+/// Whether the sentence is about something on a screen at all.
+pub(crate) fn on_a_screen(request: &str) -> bool {
+    steps::on_a_screen(request)
+}
+
 /// Several things in one sentence, at least one of them inside a program, and all of it understood: "open Notepad, write
 /// milk and save it". A command that knows only the first of them would do the wrong thing with the rest.
 pub(crate) fn several_errands(request: &str) -> bool {
@@ -538,6 +549,16 @@ pub(crate) fn errand_in_a_program(request: &str) -> bool {
 /// the screen; then the run ends with "please check". `took`: see `steps::several`.
 pub(crate) fn several_steps(request: &str, took: bool, known: &dyn Fn(&str) -> bool) -> bool {
     steps::several(request, took, known)
+}
+
+/// The steps of a sentence, each beginning with its verb.
+pub(crate) fn steps_of(request: &str) -> Vec<String> {
+    steps::split(request)
+}
+
+/// See `steps::swallowed`.
+pub(crate) fn swallowed(request: &str, taken: &str) -> bool {
+    steps::swallowed(request, taken)
 }
 
 /// A window can be unreadable for a moment while it opens or closes.

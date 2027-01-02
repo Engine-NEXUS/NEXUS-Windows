@@ -9,6 +9,7 @@
 
 use super::risk::{self, Question, Risk};
 use super::sentence::{self, FILLER};
+use super::sums::Sum;
 use super::{Act, Control, Event, Role, View, Window};
 
 mod hand;
@@ -183,7 +184,12 @@ pub(crate) enum Check {
     Copied { what: Vec<String>, from: Vec<String>, label: Vec<String>, place: Vec<String> },
     Switched { label: Vec<String>, on: bool, place: Vec<String> },
     Gone { name: String, place: Vec<String> },
-    Saved { name: Option<String> },
+    /// `folder`: "on the desktop". `Finish::find_folders` must know where that is, or it was not understood.
+    Saved { name: Option<String>, folder: Option<String> },
+    /// The calculator shows the result of it.
+    Worked { sum: Sum },
+    /// "Press enter": the key was pressed there, and something changed.
+    Pressed { key: String },
     /// A risky step the owner said yes to, about these things.
     Did {
         risk: Risk,
@@ -205,7 +211,7 @@ impl Check {
     /// Where the owner said it belongs.
     pub(crate) fn place(&self) -> &[String] {
         match self {
-            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } => &[],
+            Check::Text { whole: Some(_), .. } | Check::Searched { whole: Some(_), .. } | Check::Saved { .. } | Check::Worked { .. } | Check::Pressed { .. } => &[],
             Check::Window { place } | Check::Closed { place } | Check::Text { place, .. } | Check::Added { place, .. } | Check::Searched { place, .. }
             | Check::Copied { place, .. } | Check::Switched { place, .. } | Check::Gone { place, .. } | Check::Did { place, .. } => place,
         }
@@ -233,8 +239,11 @@ impl Check {
             Check::Copied { what, label, place, .. } => format!("the {}{}", what.join(" "), at(label, place)),
             Check::Switched { label, on, .. } => format!("{} is {}", label.join(" "), if *on { "on" } else { "off" }),
             Check::Gone { name, .. } => format!("{name} is deleted"),
-            Check::Saved { name: Some(n) } => format!("saved as {n}"),
-            Check::Saved { name: None } => "saved".into(),
+            Check::Saved { name: Some(n), folder: Some(f) } => format!("saved as {n} in {f}"),
+            Check::Saved { name: Some(n), .. } => format!("saved as {n}"),
+            Check::Saved { name: None, .. } => "saved".into(),
+            Check::Worked { sum } => sum.describe(),
+            Check::Pressed { key } => format!("{key} is pressed"),
             Check::Did { risk, about, place, home, by } => {
                 let done = match risk {
                     Risk::Send => "sent",
@@ -299,6 +308,8 @@ struct Track {
     unsaved: bool,
     /// `Closed`: every window of that name that was seen.
     windows: Vec<u64>,
+    /// The whole path a file is to be saved under.
+    path: Option<String>,
 }
 
 /// Several things fit. The owner has to say which.
@@ -595,8 +606,21 @@ impl Finish {
             sweep: None,
             unsaved: false,
             windows: vec![],
+            path: None,
         };
         Self { tracks: checks.into_iter().map(track).collect(), open, typed: vec![], flipped: vec![], edited: vec![], approved: vec![], never, applied: vec![] }
+    }
+
+    /// Where "the desktop" is. Without that, "save it on the desktop" is not understood.
+    pub(crate) fn find_folders(&mut self, find: &dyn Fn(&str) -> Option<String>) {
+        for t in &mut self.tracks {
+            if let Check::Saved { name: Some(name), folder: Some(folder) } = &t.check {
+                t.path = find(folder).map(|f| format!("{}\\{name}", f.trim_end_matches('\\')));
+                if t.path.is_none() {
+                    self.open.push(t.check.describe());
+                }
+            }
+        }
     }
 
     /// Is this window the one errand `i` is about? Without a place of its own it goes on where the one before it was.
@@ -680,7 +704,8 @@ impl Finish {
 
     /// What the model is told is still to be seen.
     pub(crate) fn missing(&self) -> Vec<String> {
-        let open: Vec<String> = self.tracks.iter().filter(|t| !t.seen).map(|t| t.check.describe()).collect();
+        let what = |t: &Track| t.path.as_ref().map_or_else(|| t.check.describe(), |p| format!("saved as {p}"));
+        let open: Vec<String> = self.tracks.iter().filter(|t| !t.seen).map(what).collect();
         if !open.is_empty() {
             return open;
         }
@@ -950,7 +975,8 @@ impl Finish {
                         t.pid = Some(view.window.pid);
                     }
                 }
-                Check::Text { whole: Some(_), .. } => {}
+                Check::Text { whole: Some(_), .. } | Check::Pressed { .. } => {}
+                Check::Worked { sum } => t.seen |= here && !view.busy && view.strings().any(|s| sum.stands_in(s)),
                 Check::Text { label, place, text, .. } => {
                     let label = if here { Some(label) } else if label.is_empty() && on { Some(place) } else { None };
                     let hit = label.and_then(|l| holds(view, l, t.nth, text, typed));
@@ -1081,7 +1107,9 @@ impl Finish {
                         t.seen = !p.failed && if mine { gone } else { t.seen };
                     }
                 }
-                Check::Saved { name } => {
+                Check::Saved { name, folder } => {
+                    // Into that folder only when its whole path was typed.
+                    let put = folder.is_none() || t.path.as_ref().is_some_and(|f| self.typed.iter().any(|x| same_value(&x.text, f)));
                     if let Some(p) = &mut t.waiting {
                         if view.window.pid != p.pid || view.busy {
                             continue;
@@ -1101,7 +1129,7 @@ impl Finish {
                         p.firm = (p.marked && view.window.id == p.window && !unsaved(view))
                             || (name.is_some() && named && news.iter().any(|s| *s == view.window.title))
                             || news.iter().any(|s| past(&["saved"], s));
-                        t.seen = !p.failed && !asking && named && (p.firm || p.closed) && !unsaved(view);
+                        t.seen = !p.failed && !asking && named && put && (p.firm || p.closed) && !unsaved(view);
                     }
                 }
                 Check::Did { risk, .. } => {
@@ -1133,6 +1161,14 @@ impl Finish {
     /// A step ran.
     pub(crate) fn after(&mut self, e: &Event) {
         let w = e.before.window.id;
+        if let (Act::Key { key: pressed }, true) = (e.act, e.changed) {
+            // Only the next one that is due: "press enter, type b and press enter".
+            if let Some(i) = self.tracks.iter().position(|t| !t.seen) {
+                if matches!(&self.tracks[i].check, Check::Pressed { key } if key == pressed) && self.goes_on(i, &e.before.window) {
+                    self.tracks[i].seen = true;
+                }
+            }
+        }
         match e.act {
             Act::Type { control, text } => {
                 let c = e.before.control(*control);

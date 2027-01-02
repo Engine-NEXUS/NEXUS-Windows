@@ -655,7 +655,17 @@ fn strip_wake_prefix(text: &str) -> Option<String> {
 
 pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
     let transcript = &crate::rephrase::stutters(transcript);
+    let transcript = &play_what_is_searched(transcript).unwrap_or_else(|| transcript.to_string());
     parse_request(transcript).filter(|r| !names_no_app(&r.intent) && !crate::rephrase::only_mentions(transcript, &r.intent))
+}
+
+/// "Open spotify, search for kesariya and play it" is "play kesariya on spotify".
+fn play_what_is_searched(said: &str) -> Option<String> {
+    static IT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r"(?i)^(?:please )?(?:open|launch|start|go to) (spotify|youtube music|youtube|apple music|amazon music|jiosaavn|gaana)(?: and then| then| and)?,? (?:and )?(?:search|look)(?: for)? (.+?),?(?: and then| then| and)? play (?:it|that|this|that song|the first one|the first result)[.!]?$").expect("play it")
+    });
+    let c = IT.captures(said.trim())?;
+    Some(format!("play {} on {}", c[2].trim_end_matches(','), &c[1]))
 }
 
 fn parse_request(transcript: &str) -> Option<ParseResult> {
@@ -8904,6 +8914,16 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_that_is_searched_and_played_is_played() {
+        let plays = |said: &str| super::play_what_is_searched(said);
+        assert_eq!(plays("open spotify, search for kesariya and play it").as_deref(), Some("play kesariya on spotify"));
+        assert_eq!(plays("Go to YouTube and search for old songs, then play the first one.").as_deref(), Some("play old songs on YouTube"));
+        for other in ["open spotify and search for kesariya", "open chrome, search for shoes and play it", "play it"] {
+            assert_eq!(plays(other), None, "{other}");
+        }
+    }
 
     /// Found by the larger tasks of change 308: a letter of two bytes before a possible word boundary ended the parser.
     #[test]

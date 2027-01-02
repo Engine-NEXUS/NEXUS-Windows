@@ -55,10 +55,85 @@ pub(crate) fn plain(mut t: Vec<Token>) -> Vec<Token> {
     }
     texting(&mut t);
     asked(&mut t);
+    first_cell(&mut t);
     asides(&mut t);
     conditions(&mut t);
     run_on(&mut t);
+    texts(&mut t);
     t
+}
+
+/// "write hello in capital letters", "write the title summer plan", "type one press enter type two".
+fn texts(t: &mut Vec<Token>) {
+    let mut i = 0;
+    while i < t.len() {
+        if !t[i].quoted && t[i].is(&["write", "type"]) && begins(t, i) && !t[i].pause {
+            let end = (i + 1..t.len()).find(|&k| t[k].pause && at(t, k + 1, VERBS)).map_or(t.len(), |k| k + 1);
+            // The word "title" is not part of it. "The title of the book is …" is a text.
+            let named = at(t, i + 1, &["the"]) && at(t, i + 2, &["title", "heading", "word", "words", "sentence"]) && i + 3 < end && !t[i + 1].pause;
+            if named && !t[i + 3].is(&["of", "is", "was", "are", "in", "on", "and", "to", "for", "from", "at", "has", "doc", "document", "file", "page", "bar", "that", "must", "should", "means"]) {
+                t.drain(i + 1..i + 3);
+                continue;
+            }
+            let tail = (i + 2..end).find_map(|k| {
+                [&["in", "capital", "letters"][..], &["in", "all", "caps"], &["in", "capitals"], &["in", "uppercase"], &["in", "block", "letters"]].into_iter().find(|w| starts(t, k, w)).map(|w| (k, w.len()))
+            });
+            if let Some((k, n)) = tail {
+                let paused = t[k + n - 1].pause;
+                t[i + 1..k].iter_mut().for_each(|x| x.text = x.text.to_uppercase());
+                t.drain(k..k + n);
+                if paused {
+                    pause(t, k);
+                }
+            }
+            // Nobody says the commas.
+            if let Some(k) = (i + 2..t.len().saturating_sub(3)).find(|&k| t[k].is(&["press", "hit"]) && starts(t, k + 1, &["enter"])) {
+                let next = k + 2 + (k + 2..t.len()).take_while(|&n| t[n].is(LINKS)).count();
+                if at(t, next, &["write", "type"]) && next + 1 < t.len() && !t[k - 1].is(&["to", "you", "we", "i", "they", "please", "must", "should"]) {
+                    if !t[k - 1].is(LINKS) {
+                        pause(t, k);
+                    }
+                    t[k + 1].pause = true;
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+/// "put 12 in the first cell and 13 below it" in a sheet: A1 and A2.
+fn first_cell(t: &mut Vec<Token>) {
+    if !t.iter().any(|x| x.is(&["excel", "sheet", "sheets", "spreadsheet", "calc"])) {
+        return;
+    }
+    let mut i = 1;
+    while i < t.len() {
+        let the = usize::from(at(t, i, &["the"]));
+        if at(t, i - 1, &["in", "into"]) && starts(t, i + the, &["first", "cell"]) {
+            let pause = t[i + the + 1].pause;
+            t.splice(i..i + the + 2, [Token { pause, ..Token::word("a1") }]);
+        }
+        i += 1;
+    }
+    let mut last: Option<(char, u32)> = None;
+    let mut i = 1;
+    while i < t.len() {
+        if !t[i].quoted && cell(&t[i].low) && at(t, i - 1, &["in", "into"]) {
+            let (column, row) = t[i].low.split_at(1);
+            last = column.chars().next().zip(row.parse().ok());
+        }
+        let below = at(t, i, &["below", "under", "underneath", "beneath"]);
+        let beside = starts(t, i, &["next", "to", "it"]);
+        let n = if beside { 3 } else { 2 };
+        if let Some((column, row)) = last.filter(|_| beside || (below && at(t, i + 1, &["it"]))) {
+            let next = if beside { (char::from(column as u8 + 1), row) } else { (column, row + 1) };
+            let pause = t[i + n - 1].pause;
+            t.splice(i..i + n, [Token::word("in"), Token { pause, ..Token::word(&format!("{}{}", next.0, next.1)) }]);
+            last = Some(next);
+            i += 1;
+        }
+        i += 1;
+    }
 }
 
 /// "open notepad → write hello"

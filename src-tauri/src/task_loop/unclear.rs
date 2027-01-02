@@ -227,7 +227,7 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
             "copy" | "take" => {
                 let goes = has(&["to", "into"]) || all.get(n + 1).is_some_and(|c| ["put", "paste", "enter", "type", "write", "send", "email", "message", "add"].contains(&low(&c[0]).as_str()));
                 let what = strip(&body[..place]).join(" ");
-                if !goes && !what.is_empty() {
+                if !goes && !what.is_empty() && what.split(' ').count() <= 5 {
                     return made(format!("Where should I put the {what}?"), body.len(), body.len(), "to", "", Kind::Person);
                 }
                 if what.is_empty() && !body.is_empty() && !body.iter().any(|t| t.quoted) && !back {

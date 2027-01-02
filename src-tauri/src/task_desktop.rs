@@ -761,6 +761,18 @@ mod on_windows {
     }
 
     impl Desktop for Screen {
+        fn folder(&self, name: &str) -> Option<String> {
+            let path = match name {
+                "desktop" => dirs_next::desktop_dir(),
+                "documents" => dirs_next::document_dir(),
+                "downloads" => dirs_next::download_dir(),
+                "pictures" => dirs_next::picture_dir(),
+                "music" => dirs_next::audio_dir(),
+                "videos" => dirs_next::video_dir(),
+                _ => None,
+            };
+            path.map(|p| p.to_string_lossy().into_owned())
+        }
         fn look(&mut self) -> Result<View, String> {
             let begun = Instant::now();
             let mut why = "no window is in front".to_string();

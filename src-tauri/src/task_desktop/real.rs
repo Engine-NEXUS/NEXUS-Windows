@@ -727,6 +727,34 @@ fn long(log: &Log) -> Vec<Case> {
             vec![],
             move || sent().and_then(|()| noted()).and_then(|()| window_with("calculator").map(|_| ()).ok_or_else(|| "no calculator".into())),
         ));
+        // A sum, and its result somewhere else.
+        let (x, y) = (12 + 7 * i, 35 + i);
+        let file = fresh(&format!("real-sum-{i}.txt"));
+        all.push(case(
+            "a sum, then a note",
+            match i % 3 {
+                0 => format!("open calculator and work out {x} times {y}, then copy the result into notepad and save it as real-sum-{i}.txt"),
+                1 => format!("open the calculator, multiply {x} by {y} and paste the answer into notepad, then save it as real-sum-{i}.txt"),
+                _ => format!("start calculator, calculate {x} x {y}, write the result in notepad and save it as real-sum-{i}.txt"),
+            },
+            Start::Nothing,
+            vec![],
+            holds(file, (x * y).to_string()),
+        ));
+        // Several lines, and a folder that is not the one Notepad offers.
+        let file = PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Desktop").join(format!("real-lines-{i}.txt"));
+        let _ = std::fs::remove_file(&file);
+        all.push(case(
+            "lines on the desktop",
+            match i % 3 {
+                0 => format!("open notepad, write milk {i}, brown bread and eggs each on a new line, then save it on the desktop as real-lines-{i}.txt"),
+                1 => format!("open notepad, type milk {i}, press enter, type brown bread, press enter and type eggs, then save it on the desktop as real-lines-{i}.txt"),
+                _ => format!("write milk {i}, brown bread and eggs in notepad, each on a new line, and save it as real-lines-{i}.txt on the desktop"),
+            },
+            Start::Nothing,
+            vec![],
+            move || same(&std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?.replace("\r\n", "\n"), &format!("milk {i}\nbrown bread\neggs")),
+        ));
         let file = fresh(&format!("real-list-{i}.txt"));
         let noted = holds(file, format!("bread and milk {i}"));
         all.push(case(

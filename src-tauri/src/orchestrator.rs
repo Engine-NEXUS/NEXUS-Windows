@@ -2533,7 +2533,9 @@ async fn process_transcript_inner<R: Runtime>(
     // "open notepad and type hello" is two steps, not an app called "notepad and type hello". An app whose whole name
     // is known ("command and conquer") stays one step.
     let mut transcript = transcript;
-    if let ParsedIntent::OpenApp { target: whole } = &intent {
+    if let Some(row) = crate::command_center::in_a_row(&transcript) {
+        transcript = row;
+    } else if let ParsedIntent::OpenApp { target: whole } = &intent {
         if let Some((target, rest)) = crate::early_turn::open_then(&transcript)
             .filter(|_| crate::app_registry::lookup_strict(whole).is_none())
         {

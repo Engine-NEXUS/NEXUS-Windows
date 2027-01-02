@@ -165,16 +165,22 @@ pub(crate) fn heard(unmatched: Option<&Unmatched>, nobody_else: bool) -> Heard {
 /// Whether a sentence is a task for the screen, and one no command does as a whole: its result can be checked, or it has
 /// several steps of which at least one is nobody's command. Pure.
 pub(crate) fn wants(sentence: &str, heard: Heard) -> bool {
-    use crate::task_loop::{errand_in_a_program, several_errands, several_steps, understands};
+    use crate::task_loop::{errand_in_a_program, on_a_screen, several_errands, several_steps, understands};
     if crate::click_target::tells_a_story(&sentence.to_lowercase()) {
         return false;
     }
     match heard {
-        Heard::NoCommand => understands(sentence) || several_steps(sentence, false, &has_a_command),
-        Heard::Command => several_errands(sentence) || several_steps(sentence, true, &has_a_command),
+        Heard::NoCommand => understands(sentence) && on_a_screen(sentence) || several_steps(sentence, false, &has_a_command),
+        Heard::Command => several_errands(sentence) || several_steps(sentence, true, &has_a_command) || swallowed(sentence),
         Heard::Talk => errand_in_a_program(sentence) || several_steps(sentence, false, &has_a_command),
         Heard::Other => false,
     }
+}
+
+/// A command took "chrome, go to youtube and search for songs" for the name of one program, and the steps are not all
+/// commands that can simply run one after another.
+fn swallowed(sentence: &str) -> bool {
+    crate::command_center::swallowed(sentence) && crate::command_center::in_a_row(sentence).is_none()
 }
 
 /// One step of a sentence that a command of NEXUS does by itself, such as "set the volume to 40".
@@ -383,6 +389,40 @@ mod tests {
         let all: Vec<&str> = crate::wordings::groups(&text).into_iter().map(|(_, said)| said).collect();
         let not: Vec<&str> = all.iter().copied().filter(|said| !taken(said)).collect();
         println!("{} of {} reach the loop. Not:\n{}", all.len() - not.len(), all.len(), not.join("\n"));
+    }
+
+    /// Sentences that did the wrong thing or nothing on 2027-01-02.
+    #[test]
+    fn several_steps_are_not_one_name() {
+        for task in [
+            "open chrome, go to youtube and search for lata mangeshkar songs",
+            "reply to the last mail from Ramesh saying I agree, and then close outlook",
+            "find the invoice from airtel in my mail and download it",
+            "open the browser, log out of facebook and close the tab",
+            "in word, make the heading bold and save the document",
+            "open vs code, open the terminal and run the tests",
+            "open google maps, search for the nearest petrol pump and start directions",
+            "open the task manager and close the program that uses the most memory",
+            "open telegram and forward the last message from Dev to Nisha",
+        ] {
+            // A larger task, or commands NEXUS has, one after another.
+            assert!(taken(task) || crate::command_center::in_a_row(task).is_some(), "{task}");
+        }
+        for other in [
+            "put the kettle on and cut some lemon please",
+            "copy your sister and she will be angry, then mum will shout",
+            "open your books, read page ten and then close them, said the teacher",
+            "open chrome and set the volume to 40",
+            "open chrome, set the volume to 40 and open notepad",
+            "open spotify and play some music",
+            "send your mother my love and tell her I am fine",
+            "add salt to the soup and stir it well",
+            "start the car, check the mirrors and drive slowly",
+            "close the shop, lock the gate and bring the keys",
+            "turn left at the temple and then go straight for two minutes",
+        ] {
+            assert!(!taken(other), "{other}");
+        }
     }
 
     #[test]

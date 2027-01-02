@@ -198,6 +198,16 @@ fn risky_keys_wait_for_a_yes() {
     assert_eq!(risk::of(&Act::Open { app: "cmd".into() }, &files), Some(Risk::Other));
 }
 
+/// "type hello, press enter and type bye" is one text with two lines, and its Enter would send the first one.
+#[test]
+fn a_text_with_lines_waits_for_a_yes_where_enter_sends() {
+    let chat = view("WhatsApp", vec![control(1, Role::Edit, "Type a message", ""), control(2, Role::Document, "Text editor", "")], &[]);
+    let risk = |control: u64, text: &str| risk::of(&Act::Type { control, text: text.into() }, &chat);
+    assert_eq!(risk(1, "hello\nbye"), Some(Risk::Send));
+    assert_eq!(risk(1, "hello"), None);
+    assert_eq!(risk(2, "hello\nbye"), None, "a document");
+}
+
 #[test]
 fn the_question_shows_what_goes_out() {
     let mut v = mail();
@@ -291,6 +301,14 @@ impl Model for Says {
         let text = if self.0.len() > 1 { self.0.remove(0) } else { self.0[0] };
         Ok(Answer { text: text.into(), tokens: None })
     }
+}
+/// `cargo test lost -- --nocapture`: sentences of the list that are understood, but name nothing of a screen.
+#[test]
+fn few_tasks_name_nothing_of_a_screen() {
+    let said: Vec<&str> = include_str!("sentences.txt").lines().filter_map(|l| l.strip_prefix("> ")).filter(|s| understands(s)).collect();
+    let lost: Vec<&str> = said.iter().copied().filter(|s| !steps::on_a_screen(s)).collect();
+    println!("{} of {}:\n{}", lost.len(), said.len(), lost.join("\n"));
+    assert!(lost.len() * 12 < said.len(), "{}", lost.join("\n"));
 }
 struct Never;
 impl Owner for Never {
@@ -962,4 +980,126 @@ fn a_list_without_numbers_is_its_first_step() {
     for raw in ["1: key nonsense -> change\n2 after 1: key enter -> change", "open \"Notepad\" -> change\nSure, here you go", "done\nopen \"Notepad\" -> change", "Here it is:\nopen \"Notepad\" -> change"] {
         assert!(read(raw).is_err(), "{raw}");
     }
+}
+
+/// A calculator with buttons, and an empty Notepad.
+struct Desk {
+    shown: String,
+    first: Option<f64>,
+    op: char,
+    fresh: bool,
+    note: String,
+    front: usize,
+    saved: Option<String>,
+    asking: Option<String>,
+    now: u64,
+}
+
+const KEYPAD: &[&str] = &["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Decimal separator", "Plus", "Minus", "Multiply by", "Divide by", "Equals", "Clear"];
+
+impl Desk {
+    fn new() -> Self {
+        Desk { shown: "0".into(), first: None, op: ' ', fresh: true, note: String::new(), front: 0, saved: None, asking: None, now: 0 }
+    }
+    fn press(&mut self, key: &str) {
+        let n = KEYPAD.iter().position(|k| *k == key).unwrap();
+        let value: f64 = self.shown.parse().unwrap();
+        match n {
+            0..=10 => {
+                let c = if n == 10 { ".".to_string() } else { n.to_string() };
+                self.shown = if std::mem::take(&mut self.fresh) { c } else { format!("{}{c}", self.shown) };
+            }
+            11..=14 => (self.first, self.op, self.fresh) = (Some(value), ['+', '-', '*', '/'][n - 11], true),
+            15 => {
+                let a = self.first.take().unwrap_or(value);
+                self.shown = match self.op { '+' => a + value, '-' => a - value, '*' => a * value, _ => a / value }.to_string();
+                self.fresh = true;
+            }
+            _ => (self.shown, self.fresh) = ("0".into(), true),
+        }
+    }
+}
+
+impl Desktop for Desk {
+    fn look(&mut self) -> Result<View, String> {
+        let window = |id: u64, app: &str, title: &str| Window { id, pid: id as u32, app: app.into(), title: title.into() };
+        let (w, controls, texts) = match (self.front, &self.asking) {
+            (0, _) => (window(1, "Explorer", "Desktop"), vec![], vec![]),
+            (1, _) => (window(2, "Calculator", "Calculator"), KEYPAD.iter().enumerate().map(|(i, k)| control(100 + i as u64, Role::Button, k, "")).collect(), vec![format!("Display is {}", self.shown)]),
+            (_, Some(name)) => (Window { pid: 3, ..window(4, "Notepad", "Save as") }, vec![control(300, Role::Edit, "File name", name), control(301, Role::Button, "Save", "")], vec![]),
+            _ => {
+                let title = self.saved.as_ref().map_or("Untitled".to_string(), |p| p.rsplit('\\').next().unwrap().to_string());
+                (window(3, "Notepad", &format!("{title} - Notepad")), vec![control(200, Role::Document, "Text editor", &self.note)], vec![])
+            }
+        };
+        let dialog = self.asking.is_some() && self.front == 2;
+        Ok(View { window: w, controls, texts, busy: false, cut: false, dialog })
+    }
+    fn look_at(&mut self, id: u64) -> Result<Option<View>, String> {
+        let v = self.look()?;
+        Ok((v.window.id == id).then_some(v))
+    }
+    fn act(&mut self, _: &Window, act: &Act) -> Result<(), Blocked> {
+        self.now += 100;
+        match act {
+            Act::Open { app } => self.front = if app.contains("calc") { 1 } else if app.contains("notepad") { 2 } else { self.front },
+            Act::Click { control: 301 } => self.saved = self.asking.take(),
+            Act::Click { control } if *control >= 100 && self.front == 1 => self.press(KEYPAD[(*control - 100) as usize]),
+            Act::Type { control: 300, text } => self.asking = Some(text.clone()),
+            Act::Type { text, .. } => self.note.push_str(text),
+            Act::Key { key } if key == "enter" && self.front == 2 => self.note.push('\n'),
+            Act::Key { key } if key == "escape" && self.front == 1 => (self.shown, self.fresh) = ("0".into(), true),
+            Act::Key { key } if key == "ctrl+s" && self.front == 2 => self.asking = Some(String::new()),
+            _ => {}
+        }
+        Ok(())
+    }
+    fn folder(&self, name: &str) -> Option<String> {
+        (name == "desktop").then(|| "C:\\Users\\Mia\\Desktop".into())
+    }
+    fn pause(&mut self, ms: u64) {
+        self.now += ms;
+    }
+    fn now_ms(&self) -> u64 {
+        self.now
+    }
+    fn halted(&self) -> Option<Halt> {
+        None
+    }
+}
+
+/// What NEXUS does by itself, without asking any AI model.
+#[test]
+fn plain_steps_need_no_model() {
+    let run = |said: &str, mut desk: Desk| {
+        let report = super::run(said, Limits::default(), &mut desk, &mut Says(vec!["done"]), &mut Never);
+        assert!(report.rounds == 0 || !matches!(report.end, End::Done(_)), "{said}: a model was asked");
+        (report, desk)
+    };
+    for (said, shows) in [("open calculator and work out 365 times 24", "8760"), ("open the calculator and divide 7 by 2", "3.5"), ("open calculator and calculate 1005 plus 55", "1060")] {
+        let (r, d) = run(said, Desk::new());
+        assert!(matches!(r.end, End::Done(_)), "{said}: {:?} {:?}", r.end, r.steps);
+        assert_eq!(d.shown, shows);
+    }
+    // Something stood there from before.
+    let (r, d) = run("open calculator and work out 12 times 7", Desk { shown: "993".into(), fresh: false, ..Desk::new() });
+    assert!(matches!(r.end, End::Done(_)) && d.shown == "84", "{:?} {}", r.end, d.shown);
+
+    let (r, d) = run("open the calculator, multiply 48 by 12 and copy the result into notepad", Desk::new());
+    assert!(matches!(r.end, End::Done(_)) && d.note == "576", "{:?} {:?}", r.end, d.note);
+
+    let (r, d) = run("open notepad type first line press enter type second line", Desk::new());
+    assert!(matches!(r.end, End::Done(_)) && d.note == "first line\nsecond line", "{:?} {:?} {:?}", r.end, d.note, r.steps);
+
+    let (r, d) = run("write eggs, rice and soap in notepad, each on a new line", Desk::new());
+    assert!(matches!(r.end, End::Done(_)) && d.note == "eggs\nrice\nsoap", "{:?} {:?}", r.end, d.note);
+
+    let (r, d) = run("open notepad, write milk, brown bread and eggs each on a new line", Desk::new());
+    assert!(matches!(r.end, End::Done(_)) && d.note == "milk\nbrown bread\neggs", "{:?} {:?} {:?}", r.end, d.note, r.steps);
+
+    let (r, d) = run("open notepad and type buy rice, then save it on the desktop as groceries", Desk::new());
+    assert!(matches!(r.end, End::Done(_)) && d.saved.as_deref() == Some("C:\\Users\\Mia\\Desktop\\groceries"), "{:?} {:?} {:?}", r.end, d.saved, r.steps);
+    // A folder nobody knows is never called done.
+    let (r, _) = run("open notepad and type buy rice, then save it in videos as groceries", Desk::new());
+    assert!(!matches!(r.end, End::Done(_)), "{:?}", r.end);
 }
