@@ -5,7 +5,7 @@ name: Larger tasks on real Windows
 # See src-tauri/src/task_desktop/real.rs.
 on:
   push:
-    branches: [claude/308-larger-tasks-screen]
+    branches: [claude/308-larger-tasks-screen, claude/serene-bell-5m35h0]
     paths:
       - "src-tauri/src/task_*.rs"
       - "src-tauri/src/task_loop/**"
