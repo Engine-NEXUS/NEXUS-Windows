@@ -42,6 +42,7 @@ crons = ["0 3 * * *"]
 #   npx wrangler secret put GOOGLE_CLIENT_SECRET
 #   npx wrangler secret put GITHUB_CLIENT_ID
 #   npx wrangler secret put GITHUB_CLIENT_SECRET
+#   npx wrangler secret put NEXUS_TOKEN_KEY     (encrypts stored sign-in tokens: openssl rand -base64 32)
 
 # ---- KV Namespace (edge caching) ----
 # Create first: npx wrangler kv namespace create CACHE

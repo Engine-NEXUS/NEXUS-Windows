@@ -1,0 +1,44 @@
+name: Dependency audit
+
+# Known security problems in the packages NEXUS uses. Weekly, because a new one appears without any change here, and
+# whenever a lock file changes.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    paths:
+      - "**/Cargo.lock"
+      - "**/package-lock.json"
+      - "src-tauri/.cargo/audit.toml"
+      - ".github/workflows/dependency-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --prefix frontend
+      - run: npm audit --prefix server/worker
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo +stable install cargo-audit --locked
+      - name: App
+        working-directory: src-tauri
+        run: cargo +stable audit
+      - name: Test harnesses and developer tools
+        run: |
+          for lock in scripts/*/Cargo.lock src-tauri/dev_tools/*/Cargo.lock; do
+            echo "== $lock"
+            cargo +stable audit --file "$lock"
+          done

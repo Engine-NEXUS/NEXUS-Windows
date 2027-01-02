@@ -318,7 +318,7 @@ fn ensure_sidecar_running() {
     if is_sidecar_responsive() {
         SIDECAR_RUNNING.store(true, Ordering::Relaxed);
         SIDECAR_STARTING.store(false, Ordering::SeqCst);
-        *LAST_ACTIVITY.lock().unwrap() = Some(Instant::now());
+        *LAST_ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         return;
     }
 
@@ -360,10 +360,10 @@ fn ensure_sidecar_running() {
             if let Some(err) = child.stderr.take() {
                 spawn_drain("ERR", err);
             }
-            *SIDECAR_CHILD.lock().unwrap() = Some(child);
+            *SIDECAR_CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
             SIDECAR_RUNNING.store(true, Ordering::Relaxed);
             SIDECAR_STARTING.store(false, Ordering::SeqCst);
-            *LAST_ACTIVITY.lock().unwrap() = Some(Instant::now());
+            *LAST_ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             tracing::info!("agent_watch: sidecar started (PID {pid})");
 
             std::thread::spawn(move || {
@@ -396,7 +396,7 @@ fn spawn_drain<R: std::io::Read + Send + 'static>(label: &'static str, pipe: R) 
 }
 
 fn mark_activity() {
-    *LAST_ACTIVITY.lock().unwrap() = Some(Instant::now());
+    *LAST_ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
 /// Kill the sidecar if nothing has watched anything for a while. Called
@@ -409,23 +409,23 @@ pub fn check_sidecar_idle() {
     if !SIDECAR_RUNNING.load(Ordering::Relaxed) {
         return;
     }
-    if !ACTIVE_WATCHES.lock().unwrap().is_empty() {
+    if !ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         mark_activity();
         return;
     }
     let should_kill = {
-        let last = LAST_ACTIVITY.lock().unwrap();
+        let last = LAST_ACTIVITY.lock().unwrap_or_else(|e| e.into_inner());
         matches!(*last, Some(t) if Instant::now().duration_since(t) > SIDECAR_IDLE_TIMEOUT)
     };
     if should_kill {
         tracing::info!("agent_watch: sidecar idle, stopping");
-        let mut guard = SIDECAR_CHILD.lock().unwrap();
+        let mut guard = SIDECAR_CHILD.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(mut child) = guard.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
         SIDECAR_RUNNING.store(false, Ordering::Relaxed);
-        *LAST_ACTIVITY.lock().unwrap() = None;
+        *LAST_ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -515,7 +515,7 @@ pub async fn start_watch<R: tauri::Runtime>(
 
     mark_activity();
     crate::agent_lifecycle_runtime::owned(&app,&adapter_type,workdir.as_deref(),&id,crate::agent_lifecycle::Kind::Start,false);
-    ACTIVE_WATCHES.lock().unwrap().push((id.clone(), None));
+    ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).push((id.clone(), None));
     // This watch says its own finish line, so the background "has finished" announcer (the agent's hook) stays quiet.
     VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).push((id.clone(), canonical_agent_name(&adapter_type), None));
 
@@ -534,7 +534,7 @@ async fn poll_watch_until_done<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: 
     let mut last_status=String::new();
     loop {
         tokio::time::sleep(POLL_INTERVAL).await;
-        if !ACTIVE_WATCHES.lock().unwrap().iter().any(|(wid,_)|wid==&id) {break}
+        if !ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(wid,_)|wid==&id) {break}
         mark_activity();
         if started.elapsed()>MAX_WATCH_DURATION {break}
         // Move the shared receipts on (settle time) without announcing anything: the line below is ours.
@@ -604,7 +604,7 @@ async fn poll_watch_until_done<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: 
 
 /// A watch is over: let the laptop sleep, keep muting the background announcer for a short grace, then forget the watch.
 fn watch_ended(id: &str) {
-    ACTIVE_WATCHES.lock().unwrap().retain(|(wid,_)|wid!=id);
+    ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(wid,_)|wid!=id);
     let until=crate::agent_hooks::now_ms()+VOICE_WATCH_GRACE_MS;
     let mut g=VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner());
     let now=crate::agent_hooks::now_ms();
@@ -622,7 +622,7 @@ pub async fn start_desktop_or_ide_watch<R: tauri::Runtime>(
     let id = format!("{DESKTOP_WATCH}{}",crate::network::uuid_v4());
 
     let lease = crate::keep_awake::acquire_pinned(crate::keep_awake::MAX_WATCH_HOLD);
-    ACTIVE_WATCHES.lock().unwrap().push((id.clone(), lease));
+    ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).push((id.clone(), lease));
     VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).push((id.clone(), canonical_agent_name(&target_name), None));
 
     let watch_id = id.clone();
@@ -641,7 +641,7 @@ async fn poll_desktop_task_quiescence<R: tauri::Runtime>(app: tauri::AppHandle<R
     let since=crate::agent_hooks::now_ms();
     loop {
         tokio::time::sleep(POLL_INTERVAL).await;
-        if !ACTIVE_WATCHES.lock().unwrap().iter().any(|(wid,_)|wid==&id) {break}
+        if !ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(wid,_)|wid==&id) {break}
         if started.elapsed()>MAX_WATCH_DURATION {
             crate::proactive_policy::submit(&app,format!("agent_watch_expired_{id}"),format!("I stopped watching {target_name}, sir. I could not confirm that it finished."),AlertUrgency::High);
             break;
@@ -668,7 +668,7 @@ pub(crate) fn stop_desktop_watches(agent: Option<&str>) -> Vec<String> {
     VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, name, until)| {
         let this_one = until.is_none() && id.starts_with(DESKTOP_WATCH) && agent.map_or(true, |a| a == name);
         if this_one {
-            ACTIVE_WATCHES.lock().unwrap().retain(|(wid, _)| wid != id);
+            ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(wid, _)| wid != id);
             stopped.push(agent_label(name));
         }
         !this_one
@@ -701,12 +701,12 @@ pub(crate) fn stopped_tracking_line(stopped: &[String], named: Option<&str>) -> 
 /// Stop a watch and release its keep-awake lease immediately.
 pub async fn stop_watch(id: String) -> Result<(), String> {
     crate::agent_lifecycle_runtime::cancel_owned(&id);
-    ACTIVE_WATCHES.lock().unwrap().retain(|(wid,_)|wid!=&id);
+    ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(wid,_)|wid!=&id);
     if is_sidecar_responsive() {
         let client = client();
         let _ = client.post(sidecar_url(&format!("/watch/{id}/stop"))).send().await;
     }
-    ACTIVE_WATCHES.lock().unwrap().retain(|(wid, _)| wid != &id);
+    ACTIVE_WATCHES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(wid, _)| wid != &id);
     Ok(())
 }
 

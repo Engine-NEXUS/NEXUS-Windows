@@ -105,7 +105,7 @@ cpal = "0.15"
 # tract-onnx: pure-Rust ONNX inference (no native ONNX Runtime dependency)
 # Used for openWakeWord KWS pipeline: melspectrogram → embedding → classifier
 tract-onnx = "0.23"
-circular-buffer = "1.2"
+circular-buffer = "2"
 # In-process NLU tokenization (BERT-Mini WordPiece) — loads tokenizer.json
 # directly, no Python/HTTP. Pairs with tract-onnx above to run the NLU
 # classifier fully in-process (see nlu_local.rs).
@@ -198,7 +198,7 @@ arboard = "3.4"
 # Telegram remote (owner-only bridge, long-polling, no public IP needed).
 teloxide = { version = "0.17", default-features = false, features = ["macros", "native-tls"] }
 webrtc-vad = "0.4.0"
-rusqlite = { version = "0.40.2", features = ["bundled", "serialize"] }
+rusqlite = { version = "0.44", features = ["bundled", "serialize", "backup"] }
 # AES-256-GCM + CSPRNG for the Memory Core encrypted snapshot (already in the tree via rustls).
 ring = "0.17"
 # Fast FFT for Smart Turn log-mel feature extraction (replaces naive O(N^2) DFT).
@@ -325,7 +325,9 @@ lto = "thin"
 # codegen-units=1 forces serial codegen, which was the main bottleneck.
 codegen-units = 4
 strip = true
-panic = "abort"
+# Unwinding is required: a panic in one turn or thread is caught and NEXUS keeps running. "abort" would turn every
+# `catch_unwind` into a crash of the whole assistant (docs/changes/322).
+panic = "unwind"
 
 # [profile.dist] — use this ONLY when building the final installer
 # (pwsh ./scripts/build.ps1 already passes the right flags).
@@ -336,7 +338,7 @@ lto = true
 codegen-units = 1
 opt-level = "z"
 strip = true
-panic = "abort"
+panic = "unwind"
 
 [dev-dependencies]
 tempfile = "3"

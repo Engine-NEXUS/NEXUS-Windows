@@ -109,7 +109,7 @@ pub fn speech_stage_register(
         return Err("Only the NEXUS stage may register speech playback".into());
     }
     let (lock, _) = &*STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     state.channel_revision = state.channel_revision.wrapping_add(1);
     state.channel = Some(on_frame);
     Ok(SpeechSnapshot {
@@ -131,7 +131,7 @@ pub fn speech_stage_ack(window: tauri::WebviewWindow, utterance_id: u64) {
 
 fn acknowledge(utterance_id: u64) {
     let (lock, cv) = &*STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     if state
         .current
         .as_ref()
@@ -144,7 +144,7 @@ fn acknowledge(utterance_id: u64) {
 
 fn publish(mut frame: SpeechFrame) -> bool {
     let (lock, cv) = &*STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     // A superseded playback must never publish over its successor.
     if state
         .current
@@ -194,7 +194,7 @@ fn publish(mut frame: SpeechFrame) -> bool {
         if channel.send(frame).is_ok() {
             return true;
         }
-        let mut state = lock.lock().unwrap();
+        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
         if state.channel_revision == channel_revision {
             state.channel = None;
         }
@@ -222,7 +222,7 @@ pub fn register_intent(
         "main".into()
     };
     let (lock, _) = &*STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     state.intent = Some(SpeechIntent {
         utterance_id,
         request_id: request_id.filter(|s| s.len() <= 128),
@@ -265,7 +265,7 @@ pub fn await_stage(utterance_id: u64) -> Result<(), String> {
     }
     let (lock, cv) = &*STATE;
     let deadline = Instant::now() + Duration::from_secs(6);
-    let mut state = lock.lock().unwrap();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     loop {
         if state.acknowledged == utterance_id {
             return Ok(());
@@ -343,7 +343,7 @@ pub fn cancel_current() {
     if !enabled() {
         return;
     }
-    let frame = STATE.0.lock().unwrap().current.clone();
+    let frame = STATE.0.lock().unwrap_or_else(|e| e.into_inner()).current.clone();
     if let Some(frame) = frame {
         if matches!(frame.phase, "prepared" | "chunk" | "playing") {
             finish(frame.utterance_id, "cancelled", frame.position_ms);
@@ -424,7 +424,7 @@ pub fn reference_level_now() -> Option<f32> {
         return None;
     }
     let (lock, _) = &*STATE;
-    let state = lock.lock().unwrap();
+    let state = lock.lock().unwrap_or_else(|e| e.into_inner());
     let current = state.current.as_ref()?;
     if current.phase != "playing" {
         return None;

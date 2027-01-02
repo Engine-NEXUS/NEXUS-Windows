@@ -162,11 +162,11 @@ fn alone() -> bool {
 impl Model for Told {
     fn ask(&mut self, r: &Request, _: &dyn Fn() -> bool) -> Result<Answer, String> {
         if alone() {
-            self.log.lock().unwrap().push(format!("{}\n=> nobody answers", r.user));
+            self.log.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}\n=> nobody answers", r.user));
             return Err("there is no model".into());
         }
         let text = self.script.next(&r.user);
-        self.log.lock().unwrap().push(format!("{}\n=> {text}", r.user));
+        self.log.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}\n=> {text}", r.user));
         Ok(Answer { text, tokens: None })
     }
 }
@@ -220,7 +220,7 @@ fn answer(mut conn: std::net::TcpStream, log: &Log) {
     let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
     let body = if let Some(id) = path.strip_prefix("/log/") {
         let said = text.split_once("\r\n\r\n").map_or("", |(_, b)| b).to_string();
-        log.lock().unwrap().entry(id.into()).or_default().push(said);
+        log.lock().unwrap_or_else(|e| e.into_inner()).entry(id.into()).or_default().push(said);
         String::new()
     } else if let Some((kind, i)) = path.trim_start_matches('/').split_once('/') {
         page(kind, i.split('?').next().and_then(|i| i.parse().ok()).unwrap_or(0))
@@ -452,7 +452,7 @@ fn web(log: &Log) -> Vec<Case> {
         let tabs = i % 2 == 1;
         let said = |kind: &'static str| {
             let log = log.clone();
-            move || log.lock().unwrap().get(&format!("{kind}-{i}")).cloned().unwrap_or_default()
+            move || log.lock().unwrap_or_else(|e| e.into_inner()).get(&format!("{kind}-{i}")).cloned().unwrap_or_default()
         };
         // Exactly this one deed, and no other.
         let deed = |kind: &'static str, want: String| {
@@ -694,7 +694,7 @@ fn long(log: &Log) -> Vec<Case> {
     let holds = |file: PathBuf, want: String| move || same(&std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?, &want);
     let deed = |key: String, want: String| {
         let log = log.clone();
-        move || same(&log.lock().unwrap().get(&key).into_iter().flatten().filter(|s| s.starts_with("deed ")).cloned().collect::<Vec<_>>().join("; "), &want)
+        move || same(&log.lock().unwrap_or_else(|e| e.into_inner()).get(&key).into_iter().flatten().filter(|s| s.starts_with("deed ")).cloned().collect::<Vec<_>>().join("; "), &want)
     };
     for i in 0..5usize {
         let person = PEOPLE[i];
@@ -877,7 +877,7 @@ fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
         });
     }
     let report = run(&c.say, Limits { own_hand: alone(), ..Limits::default() }, &mut screen, &mut model, &mut owner);
-    let log = log.lock().unwrap().clone();
+    let log = log.lock().unwrap_or_else(|e| e.into_inner()).clone();
     (report, log, owner.asked)
 }
 

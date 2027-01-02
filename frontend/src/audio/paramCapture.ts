@@ -6,7 +6,7 @@
  * This module records a fixed duration of audio and returns the PCM.
  *
  * Flow:
- *   1. Get the microphone stream (via the same mechanism as the recorder)
+ *   1. Get the microphone stream
  *   2. Record for `durationMs` (default 3000ms)
  *   3. Stop recording, downsample to 16kHz, convert to Int16 PCM
  *   4. Return the PCM samples for STT
@@ -29,7 +29,7 @@ let nativeSampleRate = 48000;
  */
 export async function captureParameter(durationMs = 3000): Promise<Int16Array | null> {
   try {
-    // Get the mic stream — reuse the same mechanism as the main recorder
+    // Get the mic stream — orbRuntime opens it and books who holds it
     let stream: MediaStream;
     const getMic = (window as any).__NEXUS_GET_MIC_STREAM__;
     if (typeof getMic === "function") {
@@ -44,7 +44,7 @@ export async function captureParameter(durationMs = 3000): Promise<Int16Array | 
       });
     }
 
-    // Set up recording (same pattern as recorder.ts startRecording)
+    // Set up recording
     floatBuffer = [];
     audioCtx = new AudioContext();
     nativeSampleRate = audioCtx.sampleRate;
@@ -62,7 +62,7 @@ export async function captureParameter(durationMs = 3000): Promise<Int16Array | 
       floatBuffer.push(new Float32Array(input));
     };
 
-    // CRITICAL: direct connection (same as recorder.ts)
+    // Connected directly: Chrome skips a path that ends in silence (a gain of 0).
     mediaStreamSource.connect(scriptNode);
     scriptNode.connect(audioCtx.destination);
 
@@ -86,7 +86,7 @@ export async function captureParameter(durationMs = 3000): Promise<Int16Array | 
       audioCtx = null;
     }
 
-    // Stop all tracks on the stream (unless it's a shared stream)
+    // Close the microphone and let the wake word listen again
     const release = (window as any).__NEXUS_RELEASE_MIC__;
     if (typeof release === "function") {
       release();
@@ -136,7 +136,6 @@ export async function captureParameter(durationMs = 3000): Promise<Int16Array | 
 
 /**
  * Downsample from nativeSampleRate to 16000Hz and convert Float32 → Int16.
- * Same logic as recorder.ts downsampleAndConvert.
  */
 function downsampleAndConvert(
   float32: Float32Array,

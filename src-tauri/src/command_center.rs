@@ -247,12 +247,12 @@ pub const PENDING_GITHUB_TTL: Duration = Duration::from_secs(10 * 60);
 /// Stash a pending compound task (overwrites any previous — only one
 /// active request exists at a time).
 fn set_pending_compound(p: PendingCompound) {
-    *PENDING_COMPOUND.lock().unwrap() = Some(p);
+    *PENDING_COMPOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
 }
 
 /// Take the pending compound for a request_id (if any).
 pub fn take_pending_compound(request_id: &str) -> Option<PendingCompound> {
-    let mut guard = PENDING_COMPOUND.lock().unwrap();
+    let mut guard = PENDING_COMPOUND.lock().unwrap_or_else(|e| e.into_inner());
     match guard.as_ref() {
         Some(p) if p.request_id == request_id => guard.take(),
         _ => None,
@@ -311,7 +311,7 @@ pub fn drop_pending_compound_for_github(command: &serde_json::Value) -> bool {
 pub fn has_pending_compound(request_id: &str) -> bool {
     PENDING_COMPOUND
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .map(|p| p.request_id == request_id)
         .unwrap_or(false)

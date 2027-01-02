@@ -109,20 +109,20 @@ static OVERRIDES: Mutex<Option<HashMap<Panel, f64>>> = Mutex::new(None);
 static ORDER: Mutex<Vec<Panel>> = Mutex::new(Vec::new());
 
 pub fn note_opened(p: Panel) {
-    let mut o = ORDER.lock().unwrap();
+    let mut o = ORDER.lock().unwrap_or_else(|e| e.into_inner());
     o.retain(|x| *x != p);
     o.push(p);
 }
 
 pub fn note_closed(p: Panel) {
-    ORDER.lock().unwrap().retain(|x| *x != p);
+    ORDER.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != p);
 }
 
 pub fn width_for(p: Panel) -> f64 {
     let (pref, min, max) = p.widths();
     OVERRIDES
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .and_then(|m| m.get(&p).copied())
         .unwrap_or(pref)
@@ -133,7 +133,7 @@ pub fn width_for(p: Panel) -> f64 {
 pub fn resize(p: Panel, delta: f64) -> f64 {
     let (_, min, max) = p.widths();
     let new = (width_for(p) + delta).clamp(min, max);
-    OVERRIDES.lock().unwrap().get_or_insert_with(HashMap::new).insert(p, new);
+    OVERRIDES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(p, new);
     new
 }
 
@@ -156,7 +156,7 @@ pub fn free_span(width: f64, sidebar: Option<(f64, f64)>) -> ((f64, f64), bool) 
 
 /// Place every open panel. Safe to call any time; ignores panels whose window does not exist.
 pub fn apply<R: Runtime>(app: &AppHandle<R>) {
-    let order: Vec<Panel> = ORDER.lock().unwrap().iter().copied().filter(|p| app.get_webview_window(p.label()).is_some()).collect();
+    let order: Vec<Panel> = ORDER.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().filter(|p| app.get_webview_window(p.label()).is_some()).collect();
     if order.is_empty() {
         return;
     }

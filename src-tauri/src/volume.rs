@@ -468,12 +468,12 @@ impl Controller {
 
     #[cfg(test)]
     fn media_held(&self) -> bool {
-        self.st.lock().unwrap().media_held
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).media_held
     }
 
     #[cfg(test)]
     fn snapshot(&self) -> (usize, u64, Option<f32>) {
-        let st = self.st.lock().unwrap();
+        let st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         (st.count, st.epoch, st.baseline)
     }
 }

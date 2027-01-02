@@ -91,6 +91,9 @@ npx wrangler secret put GITHUB_CLIENT_ID
 
 npx wrangler secret put GITHUB_CLIENT_SECRET
 # Paste your GitHub OAuth client secret
+
+openssl rand -base64 32 | npx wrangler secret put NEXUS_TOKEN_KEY
+# Encrypts the stored sign-in tokens. Without it they are stored readable. If it is lost, users sign in again.
 ```
 
 Get these from:

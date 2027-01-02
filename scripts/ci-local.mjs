@@ -42,6 +42,8 @@ add("frontend", "Logo files gate", "frontend", "node ../scripts/check-activity-i
 add("frontend", "Theme contrast gate", "frontend", "node ../scripts/check-theme-contrast.mjs");
 add("frontend", "Hard-coded colour ratchet", "frontend", "node ../scripts/check-hardcoded-colors.mjs");
 add("frontend", "IPC + event contract gate", "frontend", "node ../scripts/check-ipc-contract.mjs");
+add("frontend", "Panic safety gate", ".", "node scripts/check-panic-safety.mjs --selftest && node scripts/check-panic-safety.mjs");
+add("frontend", "Function size ratchet", ".", "node scripts/check-function-size.mjs --selftest && node scripts/check-function-size.mjs");
 add("frontend", "Features page registry", ".", "node scripts/check-feature-registry.mjs");
 add("frontend", "Feature readiness drift", ".", "node scripts/gen-feature-readiness.mjs --check");
 add("frontend", "Window opacity registry", ".", "node scripts/check-window-opacity.mjs");

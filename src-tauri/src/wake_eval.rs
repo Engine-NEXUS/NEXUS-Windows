@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use circular_buffer::CircularBuffer;
+use circular_buffer::FixedCircularBuffer;
 use serde::Serialize;
 
 use crate::wakeword_oww::engine::{
@@ -249,7 +249,7 @@ pub struct Fire {
 /// Replay the live stage-1 decision over recorded frames at `threshold`.
 /// Gated chunks push 0.0 without a decision, exactly like the engine.
 pub fn simulate_fires(frames: &[Frame], threshold: f32) -> Vec<Fire> {
-    let mut buffer = CircularBuffer::<DETECTION_BUFFER_SIZE, f32>::new();
+    let mut buffer = FixedCircularBuffer::<f32, DETECTION_BUFFER_SIZE>::new();
     let mut last_fire = None;
     let mut fires = Vec::new();
     for (i, frame) in frames.iter().enumerate() {

@@ -732,7 +732,7 @@ pub fn maps_link(route_link: Option<&str>, lat: f64, lon: f64) -> String {
 
 #[tauri::command]
 pub fn get_pending_place() -> Option<PlaceCard> {
-    PENDING.lock().unwrap().clone()
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// IPC: close the place card (Escape or its close button).
@@ -748,9 +748,9 @@ pub async fn close_place_card<R: Runtime>(app: AppHandle<R>) -> Result<(), Strin
 /// card's own coordinates, so the page can never make us open an arbitrary address.
 #[tauri::command]
 pub fn place_card_open(kind: String) -> Result<(), String> {
-    let card = PENDING.lock().unwrap().clone().ok_or("no place card")?;
+    let card = PENDING.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("no place card")?;
     let url = match kind.as_str() {
-        "maps" => maps_link(ROUTE_LINK.lock().unwrap().as_deref(), card.lat, card.lon),
+        "maps" => maps_link(ROUTE_LINK.lock().unwrap_or_else(|e| e.into_inner()).as_deref(), card.lat, card.lon),
         "uber" => format!(
             "https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]={:.6}&dropoff[longitude]={:.6}&dropoff[nickname]={}",
             card.lat,
@@ -791,9 +791,9 @@ pub fn show_card<R: Runtime>(app: &AppHandle<R>, card: PlaceCard) -> Result<(), 
 
 /// Show the card for a route: its "Maps" button then opens `route_link` (the same route as the map panel).
 pub fn show_card_for_route<R: Runtime>(app: &AppHandle<R>, card: PlaceCard, route_link: Option<String>) -> Result<(), String> {
-    *ROUTE_LINK.lock().unwrap() = route_link;
+    *ROUTE_LINK.lock().unwrap_or_else(|e| e.into_inner()) = route_link;
     crate::panel_layout::note_opened(Panel::PlaceCard);
-    *PENDING.lock().unwrap() = Some(card.clone());
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(card.clone());
     let existed = app.get_webview_window(Panel::PlaceCard.label()).is_some();
     let win = crate::dyn_windows::get_or_create_window(app, crate::dyn_windows::WindowConfig::place_card())?;
     crate::panel_layout::apply(app);

@@ -56,10 +56,8 @@ export function miniD1() {
         if (whereLegacy) return { first: async () => t.identity_migration.get(args[0]) || null };
       }
       if (table === "oauth_tokens") {
-        // getValid{Github,Google,Swiggy}Token: provider is a literal in the SQL.
-        const prov = (s.match(/provider = '(\w+)'/) || [])[1];
-        if (prov && /SELECT access_token, refresh_token, expires_at/.test(s)) {
-          return { first: async () => t.oauth_tokens.get(`${args[0]}:${prov}`) || null };
+        if (/WHERE user_id = \? AND provider = \?/.test(s)) {
+          return { first: async () => t.oauth_tokens.get(`${args[0]}:${args[1]}`) || null };
         }
         if (isCount && whereUser) return { first: async () => count(rowsFor("oauth_tokens", r => r.user_id === args[0])) };
         if (whereUserDay) return { first: async () => t.usage_log.get(`${args[0]}:${args[1]}`) || null };
@@ -104,6 +102,11 @@ export function miniD1() {
           device_name: args[3], os: args[4], app_version: args[5], status: args[6],
           created_at: args[7], last_seen_at: args[8], revoked_at: args[9],
         });
+      } else if (table === "oauth_tokens") {
+        t.oauth_tokens.set(`${args[0]}:${args[1]}`, {
+          user_id: args[0], provider: args[1], access_token: args[2], refresh_token: args[3], expires_at: args[4],
+          scopes: args[5], account_id: args[6], created_at: args[7],
+        });
       } else if (table === "profile_events") {
         t.profile_events.push({ profile_id: args[0], device_id: args[1], event: args[2], detail: args[3], at: args[4] });
       } else if (table === "entitlements") {
@@ -147,6 +150,9 @@ export function miniD1() {
           if (/device_token_hash/.test(s)) { d.device_token_hash = args[0]; d.last_seen_at = args[1]; }
           else if (/status = 'revoked'/.test(s)) { d.status = "revoked"; d.revoked_at = args[0]; d.last_seen_at = args[1]; }
         }
+      } else if (table === "oauth_tokens") {
+        const row = t.oauth_tokens.get(`${args[3]}:${args[4]}`);
+        if (row) Object.assign(row, { access_token: args[0], refresh_token: args[1], expires_at: args[2] });
       }
       return { run: async () => {} };
     }

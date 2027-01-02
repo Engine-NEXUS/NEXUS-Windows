@@ -97,12 +97,12 @@ pub(crate) fn named_target(prompt: &str) -> Option<String> {
 static PENDING_STACK: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 
 pub(crate) fn set_pending_stack(v: &serde_json::Value) {
-    *PENDING_STACK.lock().unwrap() = Some(v.clone());
+    *PENDING_STACK.lock().unwrap_or_else(|e| e.into_inner()) = Some(v.clone());
 }
 
 #[tauri::command]
 pub fn get_pending_stack() -> Result<Option<serde_json::Value>, String> {
-    let mut pending = PENDING_STACK.lock().unwrap();
+    let mut pending = PENDING_STACK.lock().unwrap_or_else(|e| e.into_inner());
     Ok(pending.take())
 }
 
@@ -2318,10 +2318,11 @@ mod tests {
     fn orchestrator_dispatches_reverse_engineer_in_normal_and_ghost_mode() {
         let src = include_str!("orchestrator.rs");
         let arm = r#"if intent == "reverse_engineer" => {"#;
-        let ghost_start = src
-            .find("// ─── Ghost session routing")
-            .expect("ghost routing marker in orchestrator.rs");
-        let (normal, ghost) = src.split_at(ghost_start);
+        let function = |name: &str| {
+            let from = src.split(name).nth(1).unwrap_or_else(|| panic!("{name} in orchestrator.rs"));
+            from.split("\n}\n").next().unwrap()
+        };
+        let (normal, ghost) = (function("async fn screen_control_turn<"), function("async fn ghost_session_turn<"));
         for (name, part) in [("normal", normal), ("ghost", ghost)] {
             let at = part.find(arm).unwrap_or_else(|| panic!("{name}-mode table has no reverse_engineer arm"));
             let body = &part[at..(at + 400).min(part.len())];

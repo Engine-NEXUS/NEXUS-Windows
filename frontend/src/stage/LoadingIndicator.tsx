@@ -46,7 +46,7 @@ export function LoadingIndicator() {
     let destroyed = false;
     void (async () => {
       const [lottieMod, data] = await Promise.all([
-        import("lottie-web"),
+        import("lottie-web/build/player/lottie_light"),
         fetch("./loading.json").then((r) => r.json()),
       ]);
       if (destroyed || !containerRef.current) return;

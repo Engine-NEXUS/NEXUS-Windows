@@ -42,7 +42,7 @@ const NETWORK_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// This is throttled to once per 30 seconds. If called within 30s of
 /// the last check, returns the cached result.
 pub async fn check_network() -> bool {
-    let last = *LAST_NETWORK_CHECK.lock().unwrap();
+    let last = *LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner());
     match check_plan(last, Instant::now()) {
         CheckPlan::UseCached => NETWORK_UP.load(Ordering::Relaxed),
         // A stale answer is still the best guess for this turn: answer from it now and refresh behind the scenes, so
@@ -58,7 +58,7 @@ pub async fn check_network() -> bool {
         }
         // Nothing is known yet (the first turn after start): this one must probe.
         CheckPlan::ProbeNow => {
-            *LAST_NETWORK_CHECK.lock().unwrap() = Some(Instant::now());
+            *LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             probe_and_store().await
         }
     }
@@ -85,15 +85,15 @@ pub fn check_plan(last: Option<Instant>, now: Instant) -> CheckPlan {
 
 /// Probe now, store the answer and the up/down transition bookkeeping, return the answer.
 async fn probe_and_store() -> bool {
-    *LAST_NETWORK_CHECK.lock().unwrap() = Some(Instant::now());
+    *LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let up = crate::tts_edge::is_available().await;
     let was_up = NETWORK_UP.load(Ordering::Relaxed);
     NETWORK_UP.store(up, Ordering::Relaxed);
     if !was_up && up {
-        *NETWORK_RECOVERED_AT.lock().unwrap() = Some(Instant::now());
+        *NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         tracing::info!("[tts_net] network recovered — Kokoro will unload in 10 minutes");
     } else if was_up && !up {
-        *NETWORK_RECOVERED_AT.lock().unwrap() = None;
+        *NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         tracing::warn!("[tts_net] network down — falling back to Kokoro");
     }
     up
@@ -110,17 +110,17 @@ pub async fn check_network_now() -> bool {
 
     // Update last check time
     {
-        let mut last = LAST_NETWORK_CHECK.lock().unwrap();
+        let mut last = LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner());
         *last = Some(Instant::now());
     }
 
     // Track network recovery
     if !was_up && up {
-        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
+        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner());
         *recovered = Some(Instant::now());
         tracing::info!("[tts_net] network recovered — Kokoro will unload in 10 minutes");
     } else if was_up && !up {
-        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
+        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner());
         *recovered = None;
         tracing::warn!("[tts_net] network down — falling back to Kokoro");
     }
@@ -138,7 +138,7 @@ pub fn set_network_down() {
     let was_up = NETWORK_UP.load(Ordering::Relaxed);
     if was_up {
         NETWORK_UP.store(false, Ordering::Relaxed);
-        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
+        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner());
         *recovered = None;
         tracing::warn!("[tts_net] Edge TTS failed — marking network as down");
     }
@@ -151,7 +151,7 @@ pub fn set_network_up() {
     let was_up = NETWORK_UP.load(Ordering::Relaxed);
     if !was_up {
         NETWORK_UP.store(true, Ordering::Relaxed);
-        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
+        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner());
         *recovered = Some(Instant::now());
         tracing::info!("[tts_net] Edge TTS succeeded — marking network as up");
     }
@@ -213,7 +213,7 @@ pub fn probe_due_for(
 
 /// Live view of the watchdog decision against process state.
 pub fn probe_due() -> bool {
-    let last = LAST_NETWORK_CHECK.lock().unwrap().clone();
+    let last = LAST_NETWORK_CHECK.lock().unwrap_or_else(|e| e.into_inner()).clone();
     probe_due_for(last, is_network_up(), Instant::now())
 }
 
@@ -251,7 +251,7 @@ pub fn should_unload_local() -> bool {
     if crate::tts_health::edge_degraded() {
         return false;
     }
-    let recovered_for = NETWORK_RECOVERED_AT.lock().unwrap().map(|t| t.elapsed());
+    let recovered_for = NETWORK_RECOVERED_AT.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed());
     let idle_for = LOCAL_LAST_USED.lock().ok().and_then(|t| t.map(|i| i.elapsed()));
     unload_due(is_local_loaded(), is_network_up(), recovered_for, idle_for)
 }

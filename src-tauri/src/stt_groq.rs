@@ -18,7 +18,7 @@ const GROQ_STT_URL: &str = "https://api.groq.com/openai/v1/audio/transcriptions"
 static TEST_STT_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 #[cfg(test)]
 fn stt_url() -> String {
-    TEST_STT_URL.lock().unwrap().clone().unwrap_or_else(|| GROQ_STT_URL.to_string())
+    TEST_STT_URL.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| GROQ_STT_URL.to_string())
 }
 #[cfg(not(test))]
 fn stt_url() -> &'static str {

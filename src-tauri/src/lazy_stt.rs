@@ -353,11 +353,11 @@ pub(crate) fn start_stt() -> Result<(), String> {
                     })
                     .ok();
             }
-            *STT_CHILD.lock().unwrap() = Some(c);
+            *STT_CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
             *STARTED_WITH.lock().unwrap_or_else(|e| e.into_inner()) = model;
             STT_RUNNING.store(true, Ordering::Relaxed);
             STT_STARTING.store(false, Ordering::SeqCst);
-            *LAST_REQUEST.lock().unwrap() = Some(Instant::now());
+            *LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             tracing::info!("lazy_stt: STT server started (PID {pid})");
 
             // Wait for it to be ready (up to 15 seconds)
@@ -383,7 +383,7 @@ pub(crate) fn start_stt() -> Result<(), String> {
 
 /// Mark that a transcription request was just made (resets the idle timer).
 pub fn mark_stt_request() {
-    *LAST_REQUEST.lock().unwrap() = Some(Instant::now());
+    *LAST_REQUEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
 /// Stop it now? Never while commands are read by it: the next one would wait 2.7 to 5 s for the model. Nor during a Ghost

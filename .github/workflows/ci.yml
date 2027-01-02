@@ -8,6 +8,9 @@ on:
   # Run by hand on a branch to try the installer job before merging.
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   frontend-check:
     runs-on: ubuntu-latest
@@ -63,6 +66,14 @@ jobs:
       # the one-sided leftovers are frozen in scripts/baselines/ and may only shrink.
       - name: IPC + event contract gate
         run: node ../scripts/check-ipc-contract.mjs
+
+      # A panic ends one turn, never the app: no panic = "abort", no lock that stays broken after a panic.
+      - name: Panic safety gate
+        run: node ../scripts/check-panic-safety.mjs --selftest && node ../scripts/check-panic-safety.mjs
+
+      # Functions over 300 lines may only shrink (scripts/baselines/long-functions.txt).
+      - name: Function size ratchet
+        run: node ../scripts/check-function-size.mjs --selftest && node ../scripts/check-function-size.mjs
 
       # Panel windows must stay solid; a new window surface class has to be listed in window-opacity-registry.json.
       - name: Window opacity gate

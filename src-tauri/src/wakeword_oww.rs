@@ -75,7 +75,7 @@ pub(crate) mod engine {
     use std::sync::Arc;
     use std::sync::atomic::AtomicU64;
 
-    use circular_buffer::CircularBuffer;
+    use circular_buffer::FixedCircularBuffer;
     use serde::{Deserialize, Serialize};
 
     /// Throttle counter for "audio passed gate" debug logs (avoids 12.5 logs/sec flood).
@@ -147,14 +147,14 @@ pub(crate) mod engine {
     /// noise floor, the audio is likely just noise.
     pub struct NoiseFloorTracker {
         /// Rolling buffer of recent RMS values
-        rms_history: CircularBuffer<32, f32>,
+        rms_history: FixedCircularBuffer<f32, 32>,
         /// Current noise floor estimate (minimum RMS in history)
         noise_floor: f32,
     }
 
     impl NoiseFloorTracker {
         pub fn new() -> Self {
-            let mut rms_history = CircularBuffer::<32, f32>::new();
+            let mut rms_history = FixedCircularBuffer::<f32, 32>::new();
             // Initialize with a moderate noise floor
             for _ in 0..32 {
                 rms_history.push_back(0.001);
@@ -378,7 +378,7 @@ pub(crate) mod engine {
         model_name: String,
         model: ModelType,
         intent: CommandIntent,
-        detections_buffer: CircularBuffer<DETECTION_BUFFER_SIZE, f32>,
+        detections_buffer: FixedCircularBuffer<f32, DETECTION_BUFFER_SIZE>,
         last_detection_time: std::time::Instant,
     }
 
@@ -444,7 +444,7 @@ pub(crate) mod engine {
     /// on fire). Returns `(fired, score)`. The runtime engine and the offline
     /// replay harness both call this, so they cannot drift apart.
     pub fn stage1_step(
-        buffer: &mut CircularBuffer<DETECTION_BUFFER_SIZE, f32>,
+        buffer: &mut FixedCircularBuffer<f32, DETECTION_BUFFER_SIZE>,
         last_fire_ms: &mut Option<u64>,
         now_ms: u64,
         prob: f32,
@@ -563,8 +563,8 @@ pub(crate) mod engine {
         mel: ModelType,
         emb: ModelType,
         raw_lookback: Vec<f32>,
-        feature_buffer: CircularBuffer<FEATURE_BUFFER_SIZE, Tensor>,
-        mel_spectrogram_buffer: CircularBuffer<MEL_CIRC_SIZE, Tensor>,
+        feature_buffer: FixedCircularBuffer<Tensor, FEATURE_BUFFER_SIZE>,
+        mel_spectrogram_buffer: FixedCircularBuffer<Tensor, MEL_CIRC_SIZE>,
     }
 
     impl AudioFeatures {
@@ -580,7 +580,7 @@ pub(crate) mod engine {
                 tract_onnx::prelude::multithread::Executor::SingleThread,
             );
 
-            let mut feature_buffer = CircularBuffer::<FEATURE_BUFFER_SIZE, Tensor>::new();
+            let mut feature_buffer = FixedCircularBuffer::<Tensor, FEATURE_BUFFER_SIZE>::new();
             for _ in 0..FEATURE_BUFFER_SIZE {
                 feature_buffer.push_back(
                     Tensor::from_shape(&[1, 1, 1, 96], &COMFORT_EMBEDDING)
@@ -589,7 +589,7 @@ pub(crate) mod engine {
             }
 
             let mut mel_spectrogram_buffer =
-                CircularBuffer::<MEL_CIRC_SIZE, Tensor>::new();
+                FixedCircularBuffer::<Tensor, MEL_CIRC_SIZE>::new();
             for _ in 0..MEL_CIRC_SIZE {
                 mel_spectrogram_buffer.push_back(
                     Tensor::from_shape(&[MELS_PER_CHUNK, 32], &[0f32; MELS_PER_CHUNK * 32])
@@ -726,7 +726,7 @@ pub(crate) mod engine {
         /// Calibrated threshold from the acoustic profile; `threshold` is this
         /// shifted by the user's `wakeSensitivity` (see `set_sensitivity`).
         pub base_threshold: f32,
-        pub detections_buffer: CircularBuffer<DETECTION_BUFFER_SIZE, f32>,
+        pub detections_buffer: FixedCircularBuffer<f32, DETECTION_BUFFER_SIZE>,
         /// Clock time (`now_ms`) of the last stage-1 fire, for the refractory period.
         pub last_fire_ms: Option<u64>,
         /// Tier 3: command classifiers loaded from resources/oww/commands/
@@ -836,7 +836,7 @@ pub(crate) mod engine {
                         model_name: model_name.clone(),
                         model,
                         intent: entry.intent.clone(),
-                        detections_buffer: CircularBuffer::<DETECTION_BUFFER_SIZE, f32>::new(),
+                        detections_buffer: FixedCircularBuffer::<f32, DETECTION_BUFFER_SIZE>::new(),
                         last_detection_time: std::time::Instant::now()
                             .checked_sub(std::time::Duration::from_secs(10))
                             .unwrap_or_else(std::time::Instant::now),
@@ -969,7 +969,7 @@ pub(crate) mod engine {
                 chunk_buffer: Vec::with_capacity(OWW_CHUNK_SIZE),
                 threshold,
                 base_threshold: threshold,
-                detections_buffer: CircularBuffer::<DETECTION_BUFFER_SIZE, f32>::new(),
+                detections_buffer: FixedCircularBuffer::<f32, DETECTION_BUFFER_SIZE>::new(),
                 last_fire_ms: None,
                 command_classifiers,
                 command_tx: None,
@@ -1956,7 +1956,7 @@ pub(crate) mod engine {
                         std::sync::Mutex::new(None);
                     let n = SUPPRESSED_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
                     let should_log = {
-                        let mut last = SUPPRESSED_LAST_LOG.lock().unwrap();
+                        let mut last = SUPPRESSED_LAST_LOG.lock().unwrap_or_else(|e| e.into_inner());
                         let due = last
                             .map(|t| t.elapsed().as_secs() >= 30)
                             .unwrap_or(true);
@@ -5124,6 +5124,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 let _ = app.emit("barge:resume", serde_json::json!({}));
             };
 
+            let mut receive = || {
             while let Ok((session, mut stats, buffer, mut audit)) = stt_rx.recv() {
                 use crate::capture_audit::Outcome;
                 audit.stage("received");
@@ -5699,6 +5700,13 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     audit.finish(outcome);
                     crate::commands::emit_logged(&app_for_stt, "stt:turn_stats", &stats);
                 });
+            }
+            };
+            // A panic in one recording ends that recording as "not understood"; the next one is heard again. Without this
+            // the thread is gone and NEXUS stays deaf until a restart.
+            while std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut receive)).is_err() {
+                tracing::error!("stt-capture: one recording panicked; listening goes on");
+                crate::commands::emit_logged(&app_for_stt, "stt:transcript", "");
             }
         })
         .ok();

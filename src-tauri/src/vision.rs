@@ -103,7 +103,7 @@ pub fn frame_hash(b64: &str) -> u64 {
 
 /// Look up a cached answer for `hash` (60s TTL). Prunes expired entries.
 pub fn frame_cache_get(hash: u64) -> Option<SpatialAnalysisPayload> {
-    let mut cache = FRAME_CACHE.lock().unwrap();
+    let mut cache = FRAME_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     cache.retain(|e| e.at.elapsed() < FRAME_CACHE_TTL);
     let hit = cache
         .iter()
@@ -115,7 +115,7 @@ pub fn frame_cache_get(hash: u64) -> Option<SpatialAnalysisPayload> {
 
 /// Store an answer for `hash` (bounded, newest-wins).
 pub fn frame_cache_put(hash: u64, payload: SpatialAnalysisPayload) {
-    let mut cache = FRAME_CACHE.lock().unwrap();
+    let mut cache = FRAME_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     cache.retain(|e| e.hash != hash && e.at.elapsed() < FRAME_CACHE_TTL);
     cache.push(FrameCacheEntry {
         hash,

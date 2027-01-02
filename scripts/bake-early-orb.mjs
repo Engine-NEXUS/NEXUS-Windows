@@ -15,12 +15,12 @@
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outPath = join(root, "src-tauri", "resources", "early_orb_frames.bin");
 const require = createRequire(join(root, "frontend", "package.json"));
-const esbuild = require("esbuild");
+const { build } = await import(pathToFileURL(require.resolve("vite")).href);
 
 const SIZE = 105; // the pebble capsule is 105 px high: the orb fills its cradle (Avatar.tsx measures min(width, height))
 const FPS = 30;
@@ -48,15 +48,15 @@ export function bake(size, fps, frames) {
 }
 `;
 
-const built = await esbuild.build({
-  stdin: { contents: entry, resolveDir: root, loader: "ts" },
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  write: false,
-  logLevel: "silent",
+const ENTRY = "virtual:bake-entry.ts";
+const built = await build({
+  configFile: false,
+  root: join(root, "frontend"),
+  logLevel: "error",
+  plugins: [{ name: "bake-entry", resolveId: (id) => (id === ENTRY ? id : null), load: (id) => (id === ENTRY ? entry : null) }],
+  build: { ssr: true, write: false, minify: false, rolldownOptions: { input: ENTRY } },
 });
-const code = built.outputFiles[0].text;
+const code = built.output[0].code;
 const mod = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
 const frames = mod.bake(SIZE, FPS, FRAMES);
 

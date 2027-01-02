@@ -434,7 +434,7 @@ pub fn record_last_command(transcript: String, intent: String) {
     if !crate::admin_config::is_admin() {
         return;
     }
-    let mut guard = LAST_COMMAND.lock().unwrap();
+    let mut guard = LAST_COMMAND.lock().unwrap_or_else(|e| e.into_inner());
     *guard = Some((transcript, intent));
 }
 
@@ -521,7 +521,7 @@ pub fn report_verbal_wrong() {
     }
 
     let last = {
-        let mut guard = LAST_COMMAND.lock().unwrap();
+        let mut guard = LAST_COMMAND.lock().unwrap_or_else(|e| e.into_inner());
         guard.take()
     };
 

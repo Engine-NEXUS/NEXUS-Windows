@@ -21,13 +21,9 @@ import { rmSync } from "fs";
 //                            see stage/OrbFrame.tsx + stage/LoadingIndicator.tsx;
 //                            the old `main`/`loading` windows + their
 //                            index.html/loading.html entries are retired)
-//
-// Silero VAD files (model + worklet) live in public/ so Vite serves them
-// as-is without any transformation. ONNX WASM runtime is loaded from CDN
-// to avoid the known Vite+onnxruntime-web dynamic import incompatibility.
 // Design-reference files that live in public/ for dev use but must not be embedded in the release
 // executable (nothing in src/ loads them).
-const DEV_ONLY_PUBLIC_FILES = ["v2.mp4"];
+const DEV_ONLY_PUBLIC_FILES = ["v2.mp4", "gallery.html"];
 
 export default defineConfig({
   plugins: [
@@ -37,7 +33,7 @@ export default defineConfig({
       apply: "build",
       closeBundle() {
         for (const name of DEV_ONLY_PUBLIC_FILES) {
-          rmSync(resolve(__dirname, "dist", name), { force: true });
+          rmSync(resolve(import.meta.dirname, "dist", name), { force: true });
         }
       },
     },
@@ -54,22 +50,21 @@ export default defineConfig({
   envPrefix: ["VITE_"],
   build: {
     target: "es2022",
-    minify: "esbuild",
     sourcemap: false,
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
       input: {
-        setup: resolve(__dirname, "setup.html"),
-        settings: resolve(__dirname, "settings.html"),
-        sidebar: resolve(__dirname, "sidebar.html"),
-        stage: resolve(__dirname, "stage.html"),
-        companionHud: resolve(__dirname, "companion-hud.html"),
-        hand: resolve(__dirname, "hand.html"),
+        setup: resolve(import.meta.dirname, "setup.html"),
+        settings: resolve(import.meta.dirname, "settings.html"),
+        sidebar: resolve(import.meta.dirname, "sidebar.html"),
+        stage: resolve(import.meta.dirname, "stage.html"),
+        companionHud: resolve(import.meta.dirname, "companion-hud.html"),
+        hand: resolve(import.meta.dirname, "hand.html"),
         // caption-showcase / pebble-showcase / caption-tuner are design playgrounds: the Vite dev
         // server still serves them on demand, but they are not shipped in the release bundle.
-        githubDashboard: resolve(__dirname, "github-dashboard.html"),
-        notifyToast: resolve(__dirname, "notify-toast.html"),
-        agentIsland: resolve(__dirname, "agent-island.html"),
+        githubDashboard: resolve(import.meta.dirname, "github-dashboard.html"),
+        notifyToast: resolve(import.meta.dirname, "notify-toast.html"),
+        agentIsland: resolve(import.meta.dirname, "agent-island.html"),
       },
     },
   },

@@ -145,7 +145,7 @@ pub fn refresh<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 #[cfg(test)]
 pub fn set_current_for_test(choice: VoiceChoice) {
-    *CURRENT.lock().unwrap() = Some(choice);
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(choice);
 }
 
 pub fn current() -> VoiceChoice {

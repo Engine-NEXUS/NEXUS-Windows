@@ -58,11 +58,11 @@ mod windows_impl {
         let title_str = String::from_utf16_lossy(&title[..len as usize]);
         let lower = title_str.to_lowercase();
 
-        let target = SEARCH_TARGET.lock().unwrap();
+        let target = SEARCH_TARGET.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(search) = target.as_ref() {
             if lower.contains(&search.to_lowercase()) {
                 drop(target); // release lock before acquiring FOUND_HWND
-                *FOUND_HWND.lock().unwrap() = Some(hwnd);
+                *FOUND_HWND.lock().unwrap_or_else(|e| e.into_inner()) = Some(hwnd);
                 return BOOL(0); // stop enumeration
             }
         }
@@ -71,14 +71,14 @@ mod windows_impl {
 
     /// Find a window whose title contains `partial_title` (case-insensitive).
     pub fn find_window(partial_title: &str) -> Option<HWND> {
-        *SEARCH_TARGET.lock().unwrap() = Some(partial_title.to_string());
-        *FOUND_HWND.lock().unwrap() = None;
+        *SEARCH_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = Some(partial_title.to_string());
+        *FOUND_HWND.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
         unsafe {
             let _ = EnumWindows(Some(enum_proc), LPARAM(0));
         }
 
-        FOUND_HWND.lock().unwrap().take()
+        FOUND_HWND.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// Bring a window to the foreground using the AttachThreadInput trick and a masked Alt tap.

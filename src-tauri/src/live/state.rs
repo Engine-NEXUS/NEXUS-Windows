@@ -100,7 +100,7 @@ impl LiveContext {
 
     /// Get the current state. Resets to Idle if expired.
     pub fn state(&self) -> LiveState {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if self.is_expired() {
             *guard = LiveState::Idle;
         }
@@ -109,29 +109,29 @@ impl LiveContext {
 
     /// Transition to a new state and update the last-action timestamp.
     pub fn transition(&self, new_state: LiveState) {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         tracing::info!("live: {} → {}", guard.describe(), new_state.describe());
         *guard = new_state;
-        *self.last_action.lock().unwrap() = Instant::now();
+        *self.last_action.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
     }
 
     /// Reset to Idle immediately.
     pub fn reset(&self) {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         tracing::info!("live: {} → idle (reset)", guard.describe());
         *guard = LiveState::Idle;
-        *self.last_action.lock().unwrap() = Instant::now();
+        *self.last_action.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
     }
 
     /// Check if the context has expired (no action for `timeout` duration).
     pub fn is_expired(&self) -> bool {
-        let last = *self.last_action.lock().unwrap();
+        let last = *self.last_action.lock().unwrap_or_else(|e| e.into_inner());
         is_expired_at(last, Instant::now(), self.timeout)
     }
 
     /// Time since the last action.
     pub fn time_since_last_action(&self) -> Duration {
-        Instant::now().saturating_duration_since(*self.last_action.lock().unwrap())
+        Instant::now().saturating_duration_since(*self.last_action.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 

@@ -25,6 +25,7 @@
  */
 
 // ---- Module imports ----
+import { openToken, sealToken } from "./token_vault";
 import { checkQuota, incrementUsage } from "./quota";
 import { buildHealthBody, withProtocolVersion } from "./protocol";
 import { cacheGet, cacheSet, contentHash, prAnalysisKey, searchKey } from "./cache";
@@ -72,6 +73,7 @@ interface Env {
   NEXUS_LINK_CODE_PEPPER?: string;
   NEXUS_SMS_GATEWAY_TOKEN?: string;
   NEXUS_SMS_CODE_KEY?: string;
+  NEXUS_TOKEN_KEY?: string;  // encrypts stored sign-in tokens (token_vault.ts)
   LINK_SIGNAL?: DurableObjectNamespace;
 }
 
@@ -313,7 +315,7 @@ function githubErrorMessage(status: number, context: string): string {
   return `GitHub API error: ${status}`;
 }
 // NOTE: getCredentialsFromD1 was deleted (audit M4) — defined but zero
-// call-sites. Token reads go through getValidGoogleToken / vault paths.
+// call-sites. Token reads go through getValidToken.
 
 async function refreshGoogleToken(env: Env, refreshToken: string): Promise<{ access_token: string; expires_in: number }> {
   const resp = await fetch(GOOGLE_TOKEN_URL, {
@@ -348,122 +350,69 @@ async function refreshSwiggyToken(env: Env, refreshToken: string): Promise<{ acc
   return { access_token: data.access_token, expires_in: data.expires_in || 3600, refresh_token: data.refresh_token };
 }
 
+type Provider = "google" | "github" | "swiggy";
+type Refreshed = { access_token: string; expires_in: number; refresh_token?: string };
+
+const REFRESH: Record<Provider, (env: Env, refreshToken: string) => Promise<Refreshed>> = {
+  google: refreshGoogleToken,
+  github: refreshGithubToken,
+  swiggy: refreshSwiggyToken,
+};
+
 /**
- * Get a valid Swiggy token for MCP vault use. Mirrors Google: refresh
- * silently when near expiry; null on refresh failure so the client
- * guides reconnect instead of proceeding with a dead token.
+ * A usable token for `provider`, refreshed silently when it is about to expire. `null` means "not connected": the
+ * client then guides the user to sign in again instead of going on with a dead token. Only GitHub's old token is
+ * returned after a failed refresh, because it can still work briefly.
  */
-async function getValidSwiggyToken(env: Env, userId: string): Promise<string | null> {
+async function getValidToken(env: Env, userId: string, provider: Provider): Promise<string | null> {
   const row = await env.DB.prepare(
-    "SELECT access_token, refresh_token, expires_at FROM oauth_tokens WHERE user_id = ? AND provider = 'swiggy'"
-  ).bind(userId).first();
-
+    "SELECT access_token, refresh_token, expires_at FROM oauth_tokens WHERE user_id = ? AND provider = ?"
+  ).bind(userId, provider).first();
   if (!row) return null;
 
-  const now = Date.now() / 1000;
+  const access = await openToken(env, userId, provider, row.access_token);
+  const refresh = await openToken(env, userId, provider, row.refresh_token);
   const expiresAt = row.expires_at as number;
-
-  // Refresh if expired (with 60s buffer) and we have a refresh token
-  if (expiresAt && now > expiresAt - 60 && row.refresh_token) {
-    try {
-      const refreshed = await refreshSwiggyToken(env, row.refresh_token as string);
-      const newExpiresAt = now + refreshed.expires_in;
-      // OAuth 2.1: public clients MUST rotate refresh tokens — persist the
-      // new one when the server rotated, or the next refresh uses a
-      // rotated-away token and dies.
-      if (refreshed.refresh_token) {
-        await env.DB.prepare(
-          "UPDATE oauth_tokens SET access_token = ?, refresh_token = ?, expires_at = ? WHERE user_id = ? AND provider = 'swiggy'"
-        ).bind(refreshed.access_token, refreshed.refresh_token, newExpiresAt, userId).run();
-      } else {
-        await env.DB.prepare(
-          "UPDATE oauth_tokens SET access_token = ?, expires_at = ? WHERE user_id = ? AND provider = 'swiggy'"
-        ).bind(refreshed.access_token, newExpiresAt, userId).run();
-      }
-      return refreshed.access_token;
-    } catch {
-      // Refresh failed (revoked or transient): report disconnected so the
-      // client guides reconnect instead of proceeding with a dead token.
-      return null;
-    }
-  }
-
-  // Expired without a refresh token: unusable — report disconnected.
-  if (expiresAt && now > expiresAt) {
-    return null;
-  }
-
-  return row.access_token as string;
-}
-
-async function getValidGoogleToken(env: Env, userId: string): Promise<string | null> {
-  const row = await env.DB.prepare(
-    "SELECT access_token, refresh_token, expires_at FROM oauth_tokens WHERE user_id = ? AND provider = 'google'"
-  ).bind(userId).first();
-
-  if (!row) return null;
+  // 0 = a classic GitHub token, which never expires.
+  if (!expiresAt) return access;
 
   const now = Date.now() / 1000;
-  const expiresAt = row.expires_at as number;
-
-  // Refresh if expired (with 60s buffer) and we have a refresh token
-  if (expiresAt && now > expiresAt - 60 && row.refresh_token) {
+  const github = provider === "github";
+  if (refresh && now > expiresAt - (github ? 300 : 60)) {
     try {
-      const refreshed = await refreshGoogleToken(env, row.refresh_token as string);
-      const newExpiresAt = now + refreshed.expires_in;
+      const fresh = await REFRESH[provider](env, refresh);
+      // A rotated refresh token must be kept: the old one is dead from now on.
       await env.DB.prepare(
-        "UPDATE oauth_tokens SET access_token = ?, expires_at = ? WHERE user_id = ? AND provider = 'google'"
-      ).bind(refreshed.access_token, newExpiresAt, userId).run();
-      return refreshed.access_token;
-    } catch {
-      // Refresh failed (revoked or transient): report disconnected so the
-      // client guides reconnect instead of proceeding with a dead token.
-      // Reconnect heals both cases; a stale token heals neither.
-      return null;
-    }
-  }
-
-  // Expired without a refresh token: unusable — report disconnected.
-  if (expiresAt && now > expiresAt) {
-    return null;
-  }
-
-  return row.access_token as string;
-}
-
-async function getValidGithubToken(env: Env, userId: string): Promise<string | null> {
-  const row = await env.DB.prepare(
-    "SELECT access_token, refresh_token, expires_at FROM oauth_tokens WHERE user_id = ? AND provider = 'github'"
-  ).bind(userId).first();
-  if (!row) return null;
-
-  const now = Date.now() / 1000;
-  const expiresAt = row.expires_at as number;
-
-  // If expires_at is 0, this is a classic OAuth App token (never expires)
-  // Just return it as-is.
-  if (!expiresAt) {
-    return row.access_token as string;
-  }
-
-  // GitHub App expiring token — refresh if within 5 minutes of expiry
-  if (now > expiresAt - 300 && row.refresh_token) {
-    try {
-      const refreshed = await refreshGithubToken(env, row.refresh_token as string);
-      const newExpiresAt = now + refreshed.expires_in;
-      await env.DB.prepare(
-        "UPDATE oauth_tokens SET access_token = ?, refresh_token = ?, expires_at = ? WHERE user_id = ? AND provider = 'github'"
-      ).bind(refreshed.access_token, refreshed.refresh_token, newExpiresAt, userId).run();
-      console.log(`GitHub token refreshed for user ${userId}`);
-      return refreshed.access_token;
+        "UPDATE oauth_tokens SET access_token = ?, refresh_token = ?, expires_at = ? WHERE user_id = ? AND provider = ?"
+      ).bind(
+        await sealToken(env, userId, provider, fresh.access_token),
+        await sealToken(env, userId, provider, fresh.refresh_token || refresh),
+        now + fresh.expires_in, userId, provider,
+      ).run();
+      return fresh.access_token;
     } catch (err) {
-      // Refresh failed — return old token (might still work briefly)
-      console.error(`GitHub refresh failed: ${(err as Error).message}`);
-      return row.access_token as string;
+      console.error(`${provider} refresh failed: ${(err as Error).message}`);
+      return github ? access : null;
     }
   }
+  return now > expiresAt && !github ? null : access;
+}
 
-  return row.access_token as string;
+/** Save a new sign-in. */
+async function storeTokens(
+  env: Env, userId: string, provider: Provider,
+  tokens: { access: string; refresh: string | null; expiresIn?: number | null }, accountId: string | null,
+): Promise<void> {
+  const now = Date.now() / 1000;
+  const scopes = { google: GOOGLE_SCOPES, github: GITHUB_SCOPES, swiggy: SWIGGY_SCOPES }[provider];
+  await env.DB.prepare(
+    "INSERT OR REPLACE INTO oauth_tokens (user_id, provider, access_token, refresh_token, expires_at, scopes, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(
+    userId, provider,
+    await sealToken(env, userId, provider, tokens.access),
+    tokens.refresh ? await sealToken(env, userId, provider, tokens.refresh) : null,
+    tokens.expiresIn ? now + tokens.expiresIn : 0, scopes, accountId, now,
+  ).run();
 }
 
 /**
@@ -2096,7 +2045,7 @@ export default {
       if (path === "/oauth/github-token" && method === "GET") {
         const owner = await queryOwner();
         if (owner instanceof Response) return owner;
-        const token = await getValidGithubToken(env, owner);
+        const token = await getValidToken(env, owner, "github");
         if (!token) return json({ error: "GitHub not connected" }, 404);
         return json({ token });
       }
@@ -2105,14 +2054,14 @@ export default {
       if (path === "/oauth/google-token" && method === "GET") {
         const owner = await queryOwner();
         if (owner instanceof Response) return owner;
-        const token = await getValidGoogleToken(env, owner);
+        const token = await getValidToken(env, owner, "google");
         if (!token) return json({ error: "Google not connected" }, 404);
         return json({ token });
       }
       if (path === "/oauth/swiggy-token" && method === "GET") {
         const owner = await queryOwner();
         if (owner instanceof Response) return owner;
-        const token = await getValidSwiggyToken(env, owner);
+        const token = await getValidToken(env, owner, "swiggy");
         if (!token) return json({ error: "Swiggy not connected" }, 404);
         return json({ token });
       }
@@ -2515,17 +2464,7 @@ async function handleOAuthBrowserCallback(
       });
     }
 
-    // Save in Cloudflare D1
-    const now = Date.now() / 1000;
-    const expiresAt = expiresIn ? now + expiresIn : 0;
-    const scopes = provider === "google" ? GOOGLE_SCOPES : provider === "github" ? GITHUB_SCOPES : SWIGGY_SCOPES;
-
-    await env.DB.prepare(
-      "INSERT OR REPLACE INTO oauth_tokens (user_id, provider, access_token, refresh_token, expires_at, scopes, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(
-      userId, provider, accessToken,
-      refreshToken, expiresAt, scopes, accountId, now
-    ).run();
+    await storeTokens(env, userId, provider as Provider, { access: accessToken, refresh: refreshToken, expiresIn }, accountId);
 
     const displayProvider = provider === "google" ? "Google" : provider === "github" ? "GitHub" : "Swiggy";
     return new Response(renderOAuthHtml(displayProvider, true, "", userId, accountId), {
@@ -2641,18 +2580,9 @@ async function handleOAuthExchange(
       return json({ error: `unsupported provider: ${provider}` }, 400);
     }
 
-    // Store in D1
-    const now = Date.now() / 1000;
-    const expiresAt = tokens.expires_in ? now + tokens.expires_in : 0;
-
-    await env.DB.prepare(
-      "INSERT OR REPLACE INTO oauth_tokens (user_id, provider, access_token, refresh_token, expires_at, scopes, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(
-      userId, provider, tokens.access_token,
-      tokens.refresh_token || null, expiresAt,
-      provider === "google" ? GOOGLE_SCOPES : provider === "github" ? GITHUB_SCOPES : SWIGGY_SCOPES,
-      accountId, now
-    ).run();
+    await storeTokens(env, userId, provider as Provider, {
+      access: tokens.access_token, refresh: tokens.refresh_token || null, expiresIn: tokens.expires_in,
+    }, accountId);
 
     return json({ ok: true, provider, connected: true, account_id: accountId });
   } catch (err) {
@@ -2833,7 +2763,7 @@ async function handleTranscript(
     if (intent === "analyze_repo") {
       replyText = await handleAnalyzeRepo(req, env);
     } else if (intent === "fast_analyse") {
-      const token = await getValidGithubToken(env, credentialKey);
+      const token = await getValidToken(env, credentialKey, "github");
       if (!token) {
         replyText = "You haven't connected your GitHub account yet. Please connect it in the NEXUS setup to analyse repositories.";
       } else {
@@ -2862,7 +2792,7 @@ async function handleTranscript(
     } else if (intent === "phase1_enrich") {
       replyText = await handlePhase1Enrich(req, env);
     } else if (intent === "github_analyse") {
-      const token = await getValidGithubToken(env, credentialKey);
+      const token = await getValidToken(env, credentialKey, "github");
       if (!token) {
         replyText = "You haven't connected your GitHub account yet. Please connect it in the NEXUS setup to analyse PRs.";
       } else {
@@ -2882,28 +2812,28 @@ async function handleTranscript(
         }
       }
     } else if (intent === "github") {
-      const token = await getValidGithubToken(env, credentialKey);
+      const token = await getValidToken(env, credentialKey, "github");
       if (!token) {
         replyText = "You haven't connected your GitHub account yet. Please connect it in the NEXUS setup.";
       } else {
         replyText = await handleGitHub(req, env, token);
       }
     } else if (intent === "github_write") {
-      const token = await getValidGithubToken(env, credentialKey);
+      const token = await getValidToken(env, credentialKey, "github");
       if (!token) {
         replyText = "You haven't connected your GitHub account yet. Please connect it in the NEXUS setup.";
       } else {
         replyText = await handleGitHubWrite(req, env, token);
       }
     } else if (intent === "gmail") {
-      const token = await getValidGoogleToken(env, credentialKey);
+      const token = await getValidToken(env, credentialKey, "google");
       if (!token) {
         replyText = "You haven't connected your Google account yet. Please connect it in the NEXUS setup.";
       } else {
         replyText = await handleGmail(req, env, token);
       }
     } else if (intent === "calendar") {
-      const token = await getValidGoogleToken(env, credentialKey);
+      const token = await getValidToken(env, credentialKey, "google");
       if (!token) {
         replyText = "You haven't connected your Google account yet. Please connect it in the NEXUS setup.";
       } else {

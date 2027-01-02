@@ -80,7 +80,7 @@ static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 static HINTED: AtomicBool = AtomicBool::new(false);
 
 fn current() -> Option<Current> {
-    let mut g = CURRENT.lock().unwrap();
+    let mut g = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     if g.as_ref().is_some_and(|c| c.at.elapsed() > ROUTE_TTL) {
         *g = None;
     }
@@ -88,7 +88,7 @@ fn current() -> Option<Current> {
 }
 
 fn set_current(c: Current) {
-    *CURRENT.lock().unwrap() = Some(c);
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
 }
 
 // ── pure: words ──────────────────────────────────────────────────────────────

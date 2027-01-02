@@ -369,7 +369,7 @@ impl Store {
                 }
             }
         } else if plain.exists() {
-            let p = Connection::open(&plain).map_err(e)?;
+            let mut p = Connection::open(&plain).map_err(e)?;
             let _ = p.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
             let bytes = p.serialize(rusqlite::MAIN_DB).map_err(e)?.to_vec();
             drop(p);
@@ -417,11 +417,23 @@ impl Store {
         self.snapshot.borrow().is_some()
     }
 
+    /// The whole database as bytes. `serialize` wants the connection for itself, so it runs on a copy in memory.
+    /// `None` unless the copy is complete: `step` reports "busy" as a success, and half a copy would replace the memory.
+    fn image(&self) -> Option<Vec<u8>> {
+        use rusqlite::backup::{Backup, StepResult};
+        let mut copy = Connection::open_in_memory().ok()?;
+        let complete = matches!(Backup::new(&self.conn, &mut copy).ok()?.step(-1), Ok(StepResult::Done));
+        if !complete {
+            return None;
+        }
+        copy.serialize(rusqlite::MAIN_DB).ok().map(|d| d.to_vec())
+    }
+
     /// Serialize + seal + atomic write. `true` when nothing to do or written.
     fn flush_now(&self) -> bool {
         let snap = self.snapshot.borrow();
         let Some((path, key)) = snap.as_ref() else { return true };
-        let Ok(data) = self.conn.serialize(rusqlite::MAIN_DB) else { return false };
+        let Some(data) = self.image() else { return false };
         let Some(sealed) = crypto::seal(key, &data) else { return false };
         crate::memory::atomic_write(path, &sealed)
     }
@@ -443,7 +455,7 @@ impl Store {
     pub fn flush_durable(&self) -> bool {
         let snap = self.snapshot.borrow();
         let Some((path, key)) = snap.as_ref() else { return false };
-        let Ok(data) = self.conn.serialize(rusqlite::MAIN_DB) else { return false };
+        let Some(data) = self.image() else { return false };
         let Some(sealed) = crypto::seal(key, &data) else { return false };
         crate::memory::atomic_write_durable(path, &sealed)
     }
@@ -1855,6 +1867,21 @@ pub struct EntityRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_is_complete_or_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        store.conn.execute_batch("CREATE TABLE big(x); INSERT INTO big VALUES (zeroblob(200000)), ('last');").unwrap();
+        let mut back = Connection::open_in_memory().unwrap();
+        Store::load_bytes(&mut back, store.image().unwrap()).unwrap();
+        assert_eq!(back.query_row("SELECT x FROM big WHERE rowid = 2", [], |r| r.get::<_, String>(0)).unwrap(), "last");
+
+        // A write that is not finished yet: no image, so the last good snapshot on disk stays.
+        store.conn.execute_batch("BEGIN IMMEDIATE; INSERT INTO big VALUES ('half');").unwrap();
+        assert!(store.image().is_none());
+        store.conn.execute_batch("COMMIT;").unwrap();
+        assert!(store.image().is_some());
+    }
 
     #[test]
     fn audit_trail_is_capped_and_aged() {

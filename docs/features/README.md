@@ -7,6 +7,10 @@ Plans, specifications and records for every feature, from the original `prem224k
 > Files that predate this index but were missing from it are listed in **Additional documents** at the bottom.
 
 ---
+## Ready for other people (2027-01-02)
+
+- [323 — NEXUS ready for other people](323-production-ready-plan.md) — every area to 8 of 10: what is missing, in which order, and what only the owner can do. Status: step 1 is built (change 322).
+
 ## Speed of simple commands (2026-12-27)
 
 - [269 — Simple commands in under one second](269-simple-commands-under-one-second-plan.md) — the laptop speech engine runs on too many threads (1,964 ms instead of 425 ms); six steps, measured first. Status: step 1 is built (change 286); the rest is a plan.

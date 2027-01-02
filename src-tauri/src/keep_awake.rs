@@ -241,7 +241,7 @@ impl Controller {
 
     #[cfg(test)]
     fn snapshot(&self) -> usize {
-        self.st.lock().unwrap().count()
+        self.st.lock().unwrap_or_else(|e| e.into_inner()).count()
     }
 }
 

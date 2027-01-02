@@ -199,7 +199,7 @@ pub fn ensure_brain_running() {
         Ok(child) => {
             let pid = child.id();
             {
-                let mut guard = BRAIN_CHILD.lock().unwrap();
+                let mut guard = BRAIN_CHILD.lock().unwrap_or_else(|e| e.into_inner());
                 *guard = Some(child);
             }
             // Mark as "running" immediately to prevent re-spawning.
@@ -223,7 +223,7 @@ pub fn ensure_brain_running() {
                 tracing::error!("[lazy_brain] brain server did not become responsive within 60s");
                 // Kill the failed process and clear the running flag
                 BRAIN_RUNNING.store(false, Ordering::Relaxed);
-                let mut guard = BRAIN_CHILD.lock().unwrap();
+                let mut guard = BRAIN_CHILD.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(mut child) = guard.take() {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -263,7 +263,7 @@ pub fn is_brain_running() -> bool {
 
 /// Kill the brain server (called on app shutdown).
 pub fn kill_brain() {
-    let mut guard = BRAIN_CHILD.lock().unwrap();
+    let mut guard = BRAIN_CHILD.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut child) = guard.take() {
         let _ = child.kill();
         let _ = child.wait();

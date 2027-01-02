@@ -130,7 +130,7 @@ async fn network_fix() -> Option<Fix> {
 
 /// The user's position: Windows location first, the network-address estimate otherwise, `None` if neither works.
 pub async fn current() -> Option<Fix> {
-    if let Some((at, f)) = *LAST.lock().unwrap() {
+    if let Some((at, f)) = *LAST.lock().unwrap_or_else(|e| e.into_inner()) {
         if at.elapsed() < Duration::from_secs(600) {
             return Some(f);
         }
@@ -154,7 +154,7 @@ pub async fn current() -> Option<Fix> {
         None => network_fix().await,
     };
     if let Some(f) = fix {
-        *LAST.lock().unwrap() = Some((Instant::now(), f));
+        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), f));
     }
     fix
 }
@@ -164,7 +164,7 @@ pub fn should_tell_about_exact_location(fix: &Fix) -> bool {
     if !fix.approximate {
         return false;
     }
-    let mut t = TOLD.lock().unwrap();
+    let mut t = TOLD.lock().unwrap_or_else(|e| e.into_inner());
     !std::mem::replace(&mut *t, true)
 }
 

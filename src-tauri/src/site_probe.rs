@@ -2395,23 +2395,22 @@ mod tests {
     }
 
     async fn spawn_mock(handles: Vec<Handled>) -> std::net::SocketAddr {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
             for (status, headers, body, location) in handles {
-                let (stream, _) = listener.accept().await.unwrap();
+                let (mut stream, _) = listener.accept().await.unwrap();
                 let mut buf = vec![0u8; 65536];
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(10), stream.readable()).await;
-                let n = stream.try_read(&mut buf).unwrap_or(0);
-                let _req = String::from_utf8_lossy(&buf[..n]).to_string();
+                // Wait for the request itself: `readable()` may return early, and a reply before the request is an error.
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut buf)).await;
                 let mut resp_headers = Vec::new();
                 if let Some(loc) = location {
                     resp_headers.push(("location".to_string(), loc));
                 }
                 resp_headers.extend(headers);
                 let out = response_bytes(status, &resp_headers, &body);
-                let _ = stream.try_write(&out);
-                drop(stream);
+                let _ = stream.write_all(&out).await;
             }
         });
         addr

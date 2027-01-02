@@ -180,7 +180,7 @@ impl ProactiveSentinel {
     ) -> Option<ProactiveAlert> {
         let alert_id = format!("mail_dl_{}", mail.id);
 
-        let mut buf = self.seen_buffer.lock().unwrap();
+        let mut buf = self.seen_buffer.lock().unwrap_or_else(|e| e.into_inner());
         if !buf.insert(&alert_id) {
             return None; // Already alerted for this email
         }
@@ -226,7 +226,7 @@ impl ProactiveSentinel {
         }
 
         let alert_key = format!("commute_{}_{}", commute.destination, commute.delay_minutes);
-        let mut buf = self.seen_buffer.lock().unwrap();
+        let mut buf = self.seen_buffer.lock().unwrap_or_else(|e| e.into_inner());
         if !buf.insert(&alert_key) {
             return None;
         }

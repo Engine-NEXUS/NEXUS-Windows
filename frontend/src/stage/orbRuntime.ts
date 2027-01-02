@@ -3,7 +3,7 @@
 // Single-Stage Shell step 2: the voice orb no longer has its own OS window
 // ("main") — it's a positioned div inside the always-on `stage` fullscreen
 // overlay (see OrbFrame.tsx). This module is the entire voice bootstrap
-// that used to live in frontend/src/main.tsx: hot-mic warmup, the
+// that used to live in frontend/src/main.tsx: the
 // `window.__NEXUS_*` globals Rust used to invoke via `win.eval(...)` on the
 // `main` window (Rust now emits real Tauri events instead — "orb:wake" /
 // "orb:first_run_greeting" — since there's no window-by-label to eval
@@ -13,7 +13,6 @@
 
 import { holdEndClosesOrb, wakeWhileListeningCancels } from "./holdOrb";
 import { stateAfterBargeResume } from "./bargeOrb";
-import { preloadSileroVad, preloadMicVad, stopVad } from "../audio/vad";
 import { abortCapture, noteCall, processTranscript, resetMissStreak } from "../audio/recorder";
 import { stopTts, isRustTtsPlaying } from "../audio/ttsPlayer";
 import { transcribeAudio } from "../audio/stt";
@@ -78,38 +77,7 @@ export function triggerFollowupListen(hotMic = false, noSpeechMs?: number): void
 let micStream: MediaStream | null = null;
 
 /**
- * Acquire the mic stream at startup and keep it warm.
- * This eliminates the 50-200ms getUserMedia() latency on every wake.
- *
- * If this fails (e.g. mic permission not yet granted), we fall back to
- * acquiring the mic on the first wake — the old behavior.
- */
-async function warmMic(): Promise<void> {
-  try {
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-      },
-    });
-    console.log("[NEXUS] hot mic: stream acquired and warming");
-    await preloadMicVad(micStream);
-    console.log("[NEXUS] hot mic: MicVAD pre-initialized and ready");
-  } catch (err) {
-    console.warn("[NEXUS] hot mic: startup mic acquisition failed, will acquire on wake:", err);
-    micStream = null;
-  }
-}
-
-// warmMic() is DISABLED at startup — it opens getUserMedia() via WebView2,
-// which conflicts with the Rust cpal wake-word stream on some audio
-// drivers (Intel Smart Sound Technology). The frontend acquires the mic on
-// first wake via startListening() instead. Kept for future use.
-void warmMic;
-
-/**
- * Wake-word / hotkey → mic capture → VAD → STT → intent → execute / backend.
+ * Wake word or hotkey: show the orb listening. Rust owns the microphone and sends the transcript.
  */
 let wakeSource: string | undefined;
 async function startListening() {
@@ -149,7 +117,6 @@ async function startListening() {
   // Alexa-style barge-in: ALWAYS cut audio on wake, not only when the
   // frontend believes it is speaking.
   stopTts();
-  stopVad();
 
   const wasSpeaking = s.state === "speaking";
   const isAutoReopen = autoReopenFromFollowup;
@@ -170,11 +137,9 @@ async function startListening() {
     if (longRunningActive) {
       console.log("[NEXUS] barge-in: long-running query in flight — NOT closing session (dedup/queue will handle)");
       stopTts();
-      stopVad();
     } else {
       console.log("[NEXUS] barge-in/turn-transition: cancelling current turn");
       stopTts();
-      stopVad();
       await abortCapture(true).catch((e) => console.warn("[NEXUS] barge-in abortCapture failed:", e));
     }
     if (wasSpeaking && !isAutoReopen) {
@@ -235,10 +200,6 @@ let __lastWakeAt = 0;
     // turn-end:keep-raw first-run greeting finished
     setTimeout(() => s.reset(), 550);
   });
-
-  setTimeout(() => {
-    warmMic().catch((e) => console.warn("[NEXUS] post-setup warmMic failed:", e));
-  }, 2000);
 };
 
 async function wakeWithGreeting() {
@@ -262,7 +223,6 @@ async function setupOrbWakeListener() {
       console.log("[NEXUS] orb:cancel received — canceling active agent & resetting orb");
       resetMissStreak();
       stopTts();
-      stopVad();
       await abortCapture().catch((e) => console.warn("[NEXUS] cancel abortCapture failed:", e));
       const s = useAssistant.getState();
       s.setState("idle");
@@ -551,7 +511,9 @@ async function setupAudioLevelListener() {
 let sharedMicHolder: string | null = null;
 (window as any).__NEXUS_RELEASE_MIC__ = () => {
   if (micStream) {
-    micStream.getTracks().forEach((t) => (t.enabled = false));
+    // Stopped, not muted: a muted track kept the microphone open and made the next recording silent.
+    micStream.getTracks().forEach((t) => t.stop());
+    micStream = null;
   }
   if (sharedMicHolder !== null) {
     void import("../audio/micHolders").then(({ micRelease }) => {
@@ -590,14 +552,6 @@ let initialized = false;
 export function initOrbRuntime(): void {
   if (initialized) return;
   initialized = true;
-
-  preloadSileroVad()
-    .then(() => {
-      console.log("[NEXUS] Silero VAD model pre-loaded (mic NOT acquired — cpal has exclusive access)");
-    })
-    .catch(() => {
-      console.warn("[NEXUS] Silero VAD pre-load failed at startup — will use RMS fallback");
-    });
 
   void setupOrbWakeListener();
   void setupCommandDetectionListener();

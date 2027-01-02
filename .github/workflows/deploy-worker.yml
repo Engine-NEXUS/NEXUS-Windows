@@ -8,8 +8,44 @@ on:
       - 'server/worker/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Two quick pushes: the older deploy finishes first, so the newest version is the one that stays live.
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
 jobs:
+  # ci.yml runs the same checks, but on its own: it cannot stop this workflow. So they run here too.
+  test:
+    runs-on: ubuntu-latest
+    name: Check Worker
+    defaults:
+      run:
+        working-directory: server/worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/worker/package-lock.json
+
+      - run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Worker tests
+        run: npm test
+
+      - name: Bundle without deploying
+        run: npx wrangler deploy --dry-run
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     name: Deploy Worker
     steps:

@@ -604,7 +604,6 @@ export function OrbFrame() {
         } catch {
           /* IPC failed — fall through to the legacy local abort below */
         }
-        import("../audio/vad").then(({ stopVad }) => stopVad()).catch(() => {});
         import("../audio/recorder").then(({ abortCapture }) => {
           void abortCapture().catch(() => {});
         }).catch(() => {});

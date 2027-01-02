@@ -82,17 +82,17 @@ static TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 pub(crate) fn set_test_cache_dir(dir: Option<std::path::PathBuf>) {
-    *TEST_CACHE_DIR.lock().unwrap() = dir;
+    *TEST_CACHE_DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir;
 }
 
 #[cfg(test)]
 pub(crate) fn set_test_settings_key(key: Option<String>) {
-    *TEST_SETTINGS_KEY.lock().unwrap() = key;
+    *TEST_SETTINGS_KEY.lock().unwrap_or_else(|e| e.into_inner()) = key;
 }
 
 #[cfg(test)]
 fn cache_dir() -> Option<std::path::PathBuf> {
-    TEST_CACHE_DIR.lock().unwrap().clone()
+    TEST_CACHE_DIR.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 // ─── Key plumbing ───────────────────────────────────────────────────────────
@@ -130,7 +130,7 @@ fn read_key_from_settings_file() -> Option<String> {
 
 #[cfg(test)]
 fn read_key_from_settings_file() -> Option<String> {
-    TEST_SETTINGS_KEY.lock().unwrap().clone()
+    TEST_SETTINGS_KEY.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 // ─── Domain validation ──────────────────────────────────────────────────────

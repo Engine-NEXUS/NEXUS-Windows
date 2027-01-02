@@ -54,6 +54,8 @@ CI ratchets, whose baselines in `scripts/baselines/` may only shrink:
 - Every Tauri command must be registered, and every event must have both a sender and a listener.
 - Colours come from `frontend/src/theme/tokens.css`. New hard-coded colours fail.
 - Every early turn end in the frontend goes through the shared helper or carries `turn-end:keep-raw <reason>`.
+- Rust functions over 300 lines may only shrink (`long-functions.txt`); new ones stay under it.
+- A panic must never end the app: no `panic = "abort"`, and shared locks use `.lock().unwrap_or_else(|e| e.into_inner())`.
 - Never run a gate with `--update` to hide a new problem.
 
 ## Rules that broke things before

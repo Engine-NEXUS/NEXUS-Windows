@@ -786,7 +786,7 @@ async fn consume_stream(
 static TEST_GROQ_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 #[cfg(test)]
 fn endpoint(url: &str) -> String {
-    let test = TEST_GROQ_URL.lock().unwrap().clone();
+    let test = TEST_GROQ_URL.lock().unwrap_or_else(|e| e.into_inner()).clone();
     test.filter(|_| url == GROQ_URL).unwrap_or_else(|| url.to_string())
 }
 #[cfg(not(test))]

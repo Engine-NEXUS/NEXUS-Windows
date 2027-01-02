@@ -328,7 +328,7 @@ opt-level = "z"    # Optimize for size
 lto = true          # Link-time optimization
 codegen-units = 1   # Single codegen unit (better optimization)
 strip = true        # Strip debug symbols
-panic = "abort"     # No unwinding (smaller binary)
+panic = "unwind"    # A panic in one turn or thread is caught; see docs/changes/322
 ```
 
 ---

@@ -48,7 +48,7 @@ static PENDING_PR_LIST: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 /// Store a pending PR list result (called from the orchestrator before
 /// creating the sidebar window). The frontend fetches this on mount.
 pub fn set_pending_pr_list(pr_list_json: serde_json::Value) {
-    let mut pending = PENDING_PR_LIST.lock().unwrap();
+    let mut pending = PENDING_PR_LIST.lock().unwrap_or_else(|e| e.into_inner());
     *pending = Some(pr_list_json);
 }
 
@@ -57,7 +57,7 @@ pub fn set_pending_pr_list(pr_list_json: serde_json::Value) {
 /// if no data is pending. Clears the pending data after returning.
 #[tauri::command]
 pub fn get_pending_pr_list() -> Result<Option<serde_json::Value>, String> {
-    let mut pending = PENDING_PR_LIST.lock().unwrap();
+    let mut pending = PENDING_PR_LIST.lock().unwrap_or_else(|e| e.into_inner());
     let data = pending.take();
     if data.is_some() {
         tracing::info!("pr-list: pending data fetched by frontend");
@@ -682,7 +682,7 @@ pub async fn show_sidebar_with_content<R: Runtime>(
     // Content is stored BEFORE the window exists: a new page reads it once on mount, and the backdrop capture
     // below takes a few hundred ms, so storing it afterwards let the page mount first and stay empty and black.
     {
-        let mut pending = PENDING_SIDEBAR.lock().unwrap();
+        let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
         *pending = Some(PendingSidebar {
             query: query.clone(),
             text: text.clone(),
@@ -693,7 +693,7 @@ pub async fn show_sidebar_with_content<R: Runtime>(
     }
     let prep = prepare_sidebar(&app, "assistant", None).await?;
     let backdrop = capture_and_emit_backdrop(&app, &prep);
-    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap(), backdrop.clone());
+    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner()), backdrop.clone());
 
     // Show + focus + emit sidebar:set_view (React switches view instantly).
     finish_sidebar(&app, &prep.win, "assistant")?;
@@ -739,7 +739,7 @@ pub async fn show_sidebar_with_analysis<R: Runtime>(
     // Content is stored BEFORE the window exists: a new page reads it once on mount, and the backdrop capture
     // below takes a few hundred ms, so storing it afterwards let the page mount first and stay empty and black.
     {
-        let mut pending = PENDING_SIDEBAR.lock().unwrap();
+        let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
         *pending = Some(PendingSidebar {
             query: query.clone(),
             text: text.clone(),
@@ -750,7 +750,7 @@ pub async fn show_sidebar_with_analysis<R: Runtime>(
     }
     let prep = prepare_sidebar(&app, view_name, None).await?;
     let backdrop = capture_and_emit_backdrop(&app, &prep);
-    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap(), backdrop.clone());
+    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner()), backdrop.clone());
 
     finish_sidebar(&app, &prep.win, view_name)?;
     spawn_sidebar_live_blur(&app, &prep.win);
@@ -791,7 +791,7 @@ pub async fn show_sidebar_with_confirmation<R: Runtime>(
     // Content is stored BEFORE the window exists: a new page reads it once on mount, and the backdrop capture
     // below takes a few hundred ms, so storing it afterwards let the page mount first and stay empty and black.
     {
-        let mut pending = PENDING_SIDEBAR.lock().unwrap();
+        let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
         *pending = Some(PendingSidebar {
             query: query.clone(),
             text: prompt.clone(),
@@ -802,7 +802,7 @@ pub async fn show_sidebar_with_confirmation<R: Runtime>(
     }
     let prep = prepare_sidebar(&app, "assistant", None).await?;
     let backdrop = capture_and_emit_backdrop(&app, &prep);
-    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap(), backdrop.clone());
+    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner()), backdrop.clone());
 
     finish_sidebar(&app, &prep.win, "assistant")?;
     spawn_sidebar_live_blur(&app, &prep.win);
@@ -829,7 +829,7 @@ pub async fn show_sidebar_with_confirmation<R: Runtime>(
 /// Store pending sidebar content from non-commands modules (the OCR
 /// fallback in the orchestrator). Same race-free pattern; no backdrop.
 pub fn set_pending_sidebar_text(query: String, text: String) {
-    let mut pending = PENDING_SIDEBAR.lock().unwrap();
+    let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
     *pending = Some(PendingSidebar {
         query,
         text,
@@ -845,7 +845,7 @@ pub fn set_pending_sidebar_text(query: String, text: String) {
 /// `show_sidebar_with_confirmation`, or null if no content is pending.
 /// Clears the pending data after returning.
 #[tauri::command]
-pub fn get_pending_sidebar_content() -> Result<Option<serde_json::Value>, String> {    let mut pending = PENDING_SIDEBAR.lock().unwrap();
+pub fn get_pending_sidebar_content() -> Result<Option<serde_json::Value>, String> {    let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
     let data = pending.take();
     match data {
         Some(p) => {
@@ -963,7 +963,7 @@ pub(crate) fn sidebar_visible<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
 
 /// Where the sidebar will stand if something without a side of its own is shown now.
 pub(crate) fn sidebar_dock_now<R: Runtime>(app: &tauri::AppHandle<R>) -> &'static str {
-    resolve_dock(None, sidebar_visible(app), *SIDEBAR_DOCK.lock().unwrap())
+    resolve_dock(None, sidebar_visible(app), *SIDEBAR_DOCK.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// Requested-but-possibly-lost view — the same race as pending sidebar
@@ -974,7 +974,7 @@ pub(crate) fn sidebar_dock_now<R: Runtime>(app: &tauri::AppHandle<R>) -> &'stati
 static PENDING_SIDEBAR_VIEW: Mutex<Option<String>> = Mutex::new(None);
 
 fn set_active_sidebar_view(view: &str) {
-    *ACTIVE_SIDEBAR_VIEW.lock().unwrap() = view.to_string();
+    *ACTIVE_SIDEBAR_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = view.to_string();
 }
 
 /// IPC: Fetch the pending sidebar view (router calls this on mount).
@@ -982,7 +982,7 @@ fn set_active_sidebar_view(view: &str) {
 /// or null. Clears the pending value.
 #[tauri::command]
 pub fn get_pending_sidebar_view() -> Result<Option<String>, String> {
-    let mut pending = PENDING_SIDEBAR_VIEW.lock().unwrap();
+    let mut pending = PENDING_SIDEBAR_VIEW.lock().unwrap_or_else(|e| e.into_inner());
     Ok(pending.take())
 }
 
@@ -994,14 +994,14 @@ static PENDING_SPATIAL: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 
 /// Store the spatial payload (called by the orchestrator).
 pub fn set_pending_spatial(payload: &serde_json::Value) {
-    *PENDING_SPATIAL.lock().unwrap() = Some(payload.clone());
+    *PENDING_SPATIAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload.clone());
 }
 
 /// IPC: Fetch pending spatial data (Spatial view calls this on mount).
 /// Clears after returning.
 #[tauri::command]
 pub fn get_pending_spatial() -> Result<Option<serde_json::Value>, String> {
-    let mut pending = PENDING_SPATIAL.lock().unwrap();
+    let mut pending = PENDING_SPATIAL.lock().unwrap_or_else(|e| e.into_inner());
     Ok(pending.take())
 }
 
@@ -1014,14 +1014,14 @@ static PENDING_ANNOTATION: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 
 /// Store the annotation seed (called by the orchestrator).
 pub fn set_pending_annotation(payload: &serde_json::Value) {
-    *PENDING_ANNOTATION.lock().unwrap() = Some(payload.clone());
+    *PENDING_ANNOTATION.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload.clone());
 }
 
 /// IPC: Fetch pending annotation seed (Annotate view calls this on mount).
 /// Clears after returning.
 #[tauri::command]
 pub fn get_pending_annotation() -> Result<Option<serde_json::Value>, String> {
-    let mut pending = PENDING_ANNOTATION.lock().unwrap();
+    let mut pending = PENDING_ANNOTATION.lock().unwrap_or_else(|e| e.into_inner());
     Ok(pending.take())
 }
 
@@ -1114,7 +1114,7 @@ pub(crate) fn spawn_sidebar_live_blur<R: Runtime>(app: &tauri::AppHandle<R>, win
             return;
         }
         LIVE_BLUR_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
-        *LAST_FRAME_HASH.lock().unwrap() = None;
+        *LAST_FRAME_HASH.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
         let win_clone = win.clone();
         let app_clone = app.clone();
@@ -1152,7 +1152,7 @@ pub(crate) fn spawn_sidebar_live_blur<R: Runtime>(app: &tauri::AppHandle<R>, win
 
                 // Step 2: hash and compare to previous frame
                 let current_hash = crate::sidebar_backdrop::frame_hash(&raw_bgra);
-                let mut prev_hash_guard = LAST_FRAME_HASH.lock().unwrap();
+                let mut prev_hash_guard = LAST_FRAME_HASH.lock().unwrap_or_else(|e| e.into_inner());
                 let should_emit = match *prev_hash_guard {
                     Some(prev) => prev != current_hash,
                     None => true, // First frame after show — always emit
@@ -1170,7 +1170,7 @@ pub(crate) fn spawn_sidebar_live_blur<R: Runtime>(app: &tauri::AppHandle<R>, win
             }
 
             // Clean up: reset hash so next show captures fresh
-            *LAST_FRAME_HASH.lock().unwrap() = None;
+            *LAST_FRAME_HASH.lock().unwrap_or_else(|e| e.into_inner()) = None;
             LIVE_BLUR_ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
         });
     }
@@ -1209,7 +1209,7 @@ pub(crate) async fn prepare_sidebar<R: Runtime>(
     let win = crate::dyn_windows::get_or_create_window(app, crate::dyn_windows::WindowConfig::sidebar())?;
     let already_visible = win.is_visible().unwrap_or(false);
     let dock = {
-        let mut current = SIDEBAR_DOCK.lock().unwrap();
+        let mut current = SIDEBAR_DOCK.lock().unwrap_or_else(|e| e.into_inner());
         *current = resolve_dock(dock, already_visible, *current);
         Some(*current)
     };
@@ -1230,7 +1230,7 @@ pub(crate) async fn prepare_sidebar<R: Runtime>(
     set_active_sidebar_view(view);
     // Persist for the router's fresh-window race path only after the window
     // has been prepared successfully.
-    *PENDING_SIDEBAR_VIEW.lock().unwrap() = Some(view.to_string());
+    *PENDING_SIDEBAR_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(view.to_string());
 
     // Compute physical capture geometry from the logical values we just set.
     // This avoids the race where win.outer_position()/inner_size() haven't
@@ -1286,7 +1286,7 @@ pub(crate) fn finish_sidebar<R: Runtime>(
     }
     let _ = app.emit(
         "sidebar:set_view",
-        serde_json::json!({ "view": view, "dock": *SIDEBAR_DOCK.lock().unwrap() }),
+        serde_json::json!({ "view": view, "dock": *SIDEBAR_DOCK.lock().unwrap_or_else(|e| e.into_inner()) }),
     );
     Ok(())
 }
@@ -1416,11 +1416,11 @@ pub async fn set_sidebar_dock<R: Runtime>(
     dock: String,
 ) -> Result<(), String> {
     let view = {
-        let current = ACTIVE_SIDEBAR_VIEW.lock().unwrap();
+        let current = ACTIVE_SIDEBAR_VIEW.lock().unwrap_or_else(|e| e.into_inner());
         if current.is_empty() { "assistant".to_string() } else { current.clone() }
     };
     let target = {
-        let mut current = SIDEBAR_DOCK.lock().unwrap();
+        let mut current = SIDEBAR_DOCK.lock().unwrap_or_else(|e| e.into_inner());
         let target = dock_target(&dock, *current).ok_or_else(|| format!("unknown dock '{dock}'"))?;
         if dock.starts_with("step-") && target == *current {
             return Ok(()); // already at that end
@@ -1527,7 +1527,7 @@ fn attach_backdrop(pending: &mut Option<PendingSidebar>, backdrop: Option<String
 
 /// Stores the alert detail the sidebar reads on mount (see `show_event_detail`).
 fn store_event_detail(payload: &serde_json::Value, backdrop: Option<String>) {
-    let mut pending = PENDING_SIDEBAR.lock().unwrap();
+    let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
     *pending = Some(PendingSidebar {
         // Must not contain the word "coderabbit": that routes the payload to the PR-list panel instead.
         query: "GitHub alert".to_string(),
@@ -1551,7 +1551,7 @@ pub async fn show_event_detail<R: Runtime>(app: tauri::AppHandle<R>, payload: se
     let backdrop = capture_and_emit_backdrop(&app, &prep);
     // Add the backdrop only if the window has not already taken the content (it is cleared on read); storing it again
     // here would leave a stale alert to appear in the next cold sidebar.
-    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap(), backdrop);
+    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner()), backdrop);
     finish_sidebar(&app, &prep.win, DETAIL_VIEW)?;
     spawn_sidebar_live_blur(&app, &prep.win);
     if window_existed {
@@ -1580,7 +1580,7 @@ pub async fn show_coderabbit_pr<R: Runtime>(
     // Content is stored BEFORE the window exists: a new page reads it once on mount, and the backdrop capture
     // below takes a few hundred ms, so storing it afterwards let the page mount first and stay empty and black.
     {
-        let mut pending = PENDING_SIDEBAR.lock().unwrap();
+        let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
         *pending = Some(PendingSidebar {
             query: "CodeRabbit review".to_string(),
             text: format!("CodeRabbit review for PR {pr_number} in {repo}."),
@@ -1591,7 +1591,7 @@ pub async fn show_coderabbit_pr<R: Runtime>(
     }
     let prep = prepare_sidebar(&app, "coderabbit", None).await?;
     let backdrop = capture_and_emit_backdrop(&app, &prep);
-    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap(), backdrop.clone());
+    attach_backdrop(&mut PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner()), backdrop.clone());
     finish_sidebar(&app, &prep.win, "coderabbit")?;
     spawn_sidebar_live_blur(&app, &prep.win);
     if window_existed {
@@ -1625,7 +1625,7 @@ pub async fn show_coderabbit_hub<R: Runtime>(
     });
 
     {
-        let mut pending = PENDING_SIDEBAR.lock().unwrap();
+        let mut pending = PENDING_SIDEBAR.lock().unwrap_or_else(|e| e.into_inner());
         *pending = Some(PendingSidebar {
             query: "CodeRabbit AI — Active Pull Requests".to_string(),
             text: "Here are the open pull requests, sir.".to_string(),

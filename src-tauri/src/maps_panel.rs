@@ -90,7 +90,7 @@ static PENDING: Mutex<Option<String>> = Mutex::new(None);
 
 #[tauri::command]
 pub fn get_pending_maps() -> Option<String> {
-    PENDING.lock().unwrap().clone()
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Key presses inside Google's embedded frame never reach our page (a cross-origin frame owns the keyboard), so Escape
@@ -113,7 +113,7 @@ pub fn watch_escape<R: Runtime>(app: &AppHandle<R>, panel: crate::panel_layout::
     {
         let label = panel.label();
         {
-            let mut w = WATCHING.lock().unwrap();
+            let mut w = WATCHING.lock().unwrap_or_else(|e| e.into_inner());
             if w.contains(&label) {
                 return;
             }
@@ -134,7 +134,7 @@ pub fn watch_escape<R: Runtime>(app: &AppHandle<R>, panel: crate::panel_layout::
                 }
                 was_down = down;
             }
-            WATCHING.lock().unwrap().retain(|l| *l != label);
+            WATCHING.lock().unwrap_or_else(|e| e.into_inner()).retain(|l| *l != label);
         });
     }
     #[cfg(not(target_os = "windows"))]
@@ -174,7 +174,7 @@ pub async fn show_map<R: Runtime>(app: &AppHandle<R>, target: MapsTarget) -> Res
     if embed_enabled(app) {
         if let Some(src) = embed_url(&target) {
             crate::panel_layout::note_opened(crate::panel_layout::Panel::Maps);
-            *PENDING.lock().unwrap() = Some(src.clone());
+            *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(src.clone());
             let existed = app.get_webview_window(crate::panel_layout::Panel::Maps.label()).is_some();
             let win = crate::dyn_windows::get_or_create_window(app, crate::dyn_windows::WindowConfig::maps_panel())?;
             crate::panel_layout::apply(app);
