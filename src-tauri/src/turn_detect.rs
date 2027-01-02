@@ -178,27 +178,6 @@ impl TurnDetector {
     }
 }
 
-/// Pure endpoint policy: combine the model with the existing silence counter.
-/// `silence_chunks` are 80 ms chunks of trailing silence (same unit as `STT_SILENCE_CHUNKS`).
-/// * Below `min_silence_chunks` never ask the model (avoid cutting mid-word).
-/// * At/above `hard_limit_chunks` always stop (fallback = today's behaviour).
-/// * In between, stop only when the model says the turn is complete.
-pub fn should_end_turn(
-    silence_chunks: u32,
-    min_silence_chunks: u32,
-    hard_limit_chunks: u32,
-    prob_complete: Option<f32>,
-    threshold: f32,
-) -> bool {
-    if silence_chunks >= hard_limit_chunks {
-        return true;
-    }
-    if silence_chunks < min_silence_chunks {
-        return false;
-    }
-    matches!(prob_complete, Some(p) if p >= threshold)
-}
-
 /// How eagerly the assistant ends the user's turn (mirrors the OpenAI Realtime `semantic_vad`
 /// `eagerness` concept: low = let the user take their time, high = answer as soon as possible).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -362,19 +341,6 @@ mod tests {
             .unwrap();
         println!("smart-turn predict (best of 3): {ms} ms");
         assert!(ms < 5000, "inference too slow for an endpoint check: {ms} ms");
-    }
-
-    #[test]
-    fn policy_table() {
-        // never ask before the minimum silence
-        assert!(!should_end_turn(1, 3, 15, Some(0.99), 0.5));
-        // model says done after minimum silence
-        assert!(should_end_turn(3, 3, 15, Some(0.9), 0.5));
-        // model says "still talking" → keep waiting
-        assert!(!should_end_turn(8, 3, 15, Some(0.1), 0.5));
-        // model unavailable → wait for hard limit (today's behaviour)
-        assert!(!should_end_turn(8, 3, 15, None, 0.5));
-        assert!(should_end_turn(15, 3, 15, None, 0.5));
     }
 
     #[test]

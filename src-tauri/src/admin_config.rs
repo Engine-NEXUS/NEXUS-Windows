@@ -22,20 +22,11 @@ pub struct AdminConfig {
     pub brain_enabled: bool,
     #[serde(default = "default_brain_port")]
     pub brain_port: u16,
-    #[serde(default = "default_brain_model")]
-    pub brain_model: String,
-    #[serde(default = "default_auto_train")]
-    pub auto_train: bool,
-    #[serde(default = "default_retrain_threshold")]
-    pub retrain_threshold: u32,
     #[serde(default = "default_min_confidence")]
     pub min_confidence: f32,
 }
 
 fn default_brain_port() -> u16 { 39219 }
-fn default_brain_model() -> String { "qwen2.5-0.5b-instruct-q4_k_m.gguf".to_string() }
-fn default_auto_train() -> bool { true }
-fn default_retrain_threshold() -> u32 { 50 }
 fn default_min_confidence() -> f32 { 0.90 }
 
 /// Cached admin config (loaded once, reused).
@@ -124,13 +115,6 @@ pub fn brain_port() -> u16 {
         .unwrap_or(39219)
 }
 
-/// Get the retrain threshold from admin config (default 50).
-pub fn retrain_threshold() -> u32 {
-    get_admin_config()
-        .map(|c| c.retrain_threshold)
-        .unwrap_or(50)
-}
-
 /// Get the minimum confidence for auto-approval (default 0.90).
 pub fn min_confidence() -> f32 {
     get_admin_config()
@@ -154,12 +138,6 @@ mod tests {
     fn test_brain_port_default() {
         let port = brain_port();
         assert_eq!(port, 39219);
-    }
-
-    #[test]
-    fn test_retrain_threshold_default() {
-        let threshold = retrain_threshold();
-        assert_eq!(threshold, 50);
     }
 
     #[test]

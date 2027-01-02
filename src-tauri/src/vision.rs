@@ -192,54 +192,6 @@ pub fn parse_coords(text: &str, w: i32, h: i32) -> Option<(i32, i32)> {
     Some(((x * w as i64 / 1000) as i32, (y * h as i64 / 1000) as i32))
 }
 
-/// Clicky-style aspect-ratio matching Computer Use resolution.
-/// Picks the standard Anthropic resolution closest to the actual monitor aspect ratio
-/// to avoid image stretching and X/Y coordinate distortion.
-#[allow(dead_code)]
-pub fn best_computer_use_resolution(width: u32, height: u32) -> (u32, u32) {
-    if width == 0 || height == 0 {
-        return (1024, 768);
-    }
-    let target_ratio = width as f64 / height as f64;
-    let standard_resolutions: [(u32, u32, f64); 3] = [
-        (1024, 768, 1024.0 / 768.0),  // 4:3 = 1.333
-        (1280, 800, 1280.0 / 800.0),  // 16:10 = 1.600
-        (1366, 768, 1366.0 / 768.0),  // ~16:9 = 1.779
-    ];
-
-    let mut best = (1024, 768);
-    let mut min_diff = f64::MAX;
-
-    for (w, h, ratio) in standard_resolutions {
-        let diff = (ratio - target_ratio).abs();
-        if diff < min_diff {
-            min_diff = diff;
-            best = (w, h);
-        }
-    }
-    best
-}
-
-/// Transform normalized computer use coordinates back into screen points
-/// with strict screen boundary clamping.
-#[allow(dead_code)]
-pub fn denormalize_computer_use_coord(
-    coord_x: i32,
-    coord_y: i32,
-    declared_w: u32,
-    declared_h: u32,
-    screen_w: i32,
-    screen_h: i32,
-) -> (i32, i32) {
-    if declared_w == 0 || declared_h == 0 {
-        return (0, 0);
-    }
-    let px = (coord_x as i64 * screen_w as i64 / declared_w as i64) as i32;
-    let py = (coord_y as i64 * screen_h as i64 / declared_h as i64) as i32;
-
-    (px.clamp(0, screen_w - 1), py.clamp(0, screen_h - 1))
-}
-
 /// Capture the full primary monitor, downscale to VISION_MAX_W, JPEG q60,
 /// base64. Returns (base64_jpeg, width, height). None on any failure.
 pub fn capture_primary_jpeg_base64() -> Option<(String, i32, i32)> {
@@ -1031,22 +983,6 @@ mod tests {
     }
 
     #[test]
-    fn test_best_computer_use_resolution() {
-        // 16:9 monitor (1920x1080) -> (1366, 768)
-        assert_eq!(best_computer_use_resolution(1920, 1080), (1366, 768));
-        // 16:10 monitor (2560x1600) -> (1280, 800)
-        assert_eq!(best_computer_use_resolution(2560, 1600), (1280, 800));
-        // 4:3 display (1024x768) -> (1024, 768)
-        assert_eq!(best_computer_use_resolution(1024, 768), (1024, 768));
-    }
-
-    #[test]
-    fn test_denormalize_computer_use_coord() {
-        let (px, py) = denormalize_computer_use_coord(683, 384, 1366, 768, 1920, 1080);
-        assert_eq!((px, py), (960, 540));
-    }
-
-    #[test]
     fn test_build_locate_prompt_contains_desc() {
         let p = build_locate_prompt("Send button");
         assert!(p.contains("Send button"));
@@ -1241,25 +1177,6 @@ mod tests {
         let d = qdir("unknown");
         assert!(exhausted(&d, "nope"));
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn test_parse_screen_email_json_with_fences() {
-        let raw = "```json\n{\n  \"is_email_visible\": true,\n  \"sender_name\": \"Prof. Smith\",\n  \"sender_email\": \"smith@mit.edu\",\n  \"subject\": \"CS50 Milestone 2\",\n  \"current_deadline\": \"Friday 5 PM\",\n  \"summary\": \"Milestone instructions and deadline\"\n}\n```";
-        let parsed = parse_screen_email_json(raw).unwrap();
-        assert!(parsed.is_email_visible);
-        assert_eq!(parsed.sender_name, "Prof. Smith");
-        assert_eq!(parsed.sender_email, "smith@mit.edu");
-        assert_eq!(parsed.subject, "CS50 Milestone 2");
-        assert_eq!(parsed.current_deadline, Some("Friday 5 PM".to_string()));
-    }
-
-    #[test]
-    fn test_parse_screen_email_json_not_visible() {
-        let raw = "{\n  \"is_email_visible\": false,\n  \"sender_name\": \"\",\n  \"sender_email\": \"\",\n  \"subject\": \"\",\n  \"current_deadline\": null,\n  \"summary\": \"Desktop wallpaper\"\n}";
-        let parsed = parse_screen_email_json(raw).unwrap();
-        assert!(!parsed.is_email_visible);
-        assert_eq!(parsed.current_deadline, None);
     }
 
     /// Check whether a predicted point lies inside a rectangle expanded by `margin` pixels on each side.
@@ -1597,61 +1514,6 @@ mod tests {
 }
 
 // ─── Semantic Document & Email Extraction ────────────────────────────
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
-pub struct ScreenEmailContext {
-    pub is_email_visible: bool,
-    pub sender_name: String,
-    pub sender_email: String,
-    pub subject: String,
-    pub current_deadline: Option<String>,
-    pub summary: String,
-}
-
-/// Prompt instructing the VLM to extract email metadata and deadlines from the screen.
-#[allow(dead_code)]
-pub fn build_email_extraction_prompt() -> &'static str {
-    "You are an expert OCR and document understanding engine. Inspect the screenshot and find the email client or open email message.\n\
-    Extract the following fields into a single JSON object:\n\
-    - is_email_visible: boolean (true if an email message or inbox thread is visible)\n\
-    - sender_name: string (name of the email sender or organizer, empty if not found)\n\
-    - sender_email: string (email address of the sender, empty if not found)\n\
-    - subject: string (subject line of the email thread, empty if not found)\n\
-    - current_deadline: string or null (any deadline, due date, submission date, or scheduled time mentioned in the email body)\n\
-    - summary: string (one-sentence summary of the email content)\n\
-    Reply with ONLY the raw JSON object and no other text."
-}
-
-/// Parse VLM response text into a typed `ScreenEmailContext`.
-#[allow(dead_code)]
-pub fn parse_screen_email_json(text: &str) -> Option<ScreenEmailContext> {
-    let clean = text.trim();
-    let json_str = if let Some(stripped) = clean.strip_prefix("```json") {
-        stripped.strip_suffix("```").unwrap_or(stripped).trim()
-    } else if let Some(stripped) = clean.strip_prefix("```") {
-        stripped.strip_suffix("```").unwrap_or(stripped).trim()
-    } else {
-        clean
-    };
-
-    let val: serde_json::Value = serde_json::from_str(json_str).ok()?;
-    let is_email_visible = val.get("is_email_visible").and_then(|v| v.as_bool()).unwrap_or(false);
-    let sender_name = val.get("sender_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let sender_email = val.get("sender_email").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let subject = val.get("subject").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let current_deadline = val.get("current_deadline").and_then(|v| v.as_str()).map(|s| s.to_string());
-    let summary = val.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
-
-    Some(ScreenEmailContext {
-        is_email_visible,
-        sender_name,
-        sender_email,
-        subject,
-        current_deadline,
-        summary,
-    })
-}
 
 // ─── Feature 86: Spatial Vision & Screen OCR Command Center ──────────
 

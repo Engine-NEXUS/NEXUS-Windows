@@ -3151,20 +3151,6 @@ pub fn signal_done(request_id: &str) {
 /// Must match `PROTOCOL_VERSION` in server/worker/src/protocol.ts.
 pub const PROTOCOL_VERSION: &str = "1";
 
-/// Build the Worker request payload. Pure + unit-tested.
-/// `profile_id` rides `requester` for canonical (Worker-issued) identity
-/// clients; legacy clients pass None and keep the pre-identity shape.
-#[allow(dead_code)]
-pub fn build_worker_payload(
-    request_id: &str,
-    user_id: &str,
-    device_id: &str,
-    transcript: &str,
-    dialog_context: Option<&serde_json::Value>,
-) -> serde_json::Value {
-    build_worker_payload_ident(request_id, user_id, device_id, None, transcript, dialog_context)
-}
-
 /// Identity-aware payload builder (Feature 88).
 pub fn build_worker_payload_ident(
     request_id: &str,
@@ -5069,7 +5055,6 @@ fn tour_end_reason_label(r: crate::screen_tour::EndReason) -> &'static str {
     match r {
         crate::screen_tour::EndReason::Done => "done",
         crate::screen_tour::EndReason::Cancelled => "cancelled",
-        crate::screen_tour::EndReason::Failed => "failed",
     }
 }
 
@@ -12086,23 +12071,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_worker_payload_has_version() {
-        let p = build_worker_payload("r1", "u1", "d1", "hello", None);
-        assert_eq!(p["protocol_version"], "1");
-        assert_eq!(p["request_id"], "r1");
-        assert_eq!(p["task"]["request"], "hello");
-        assert!(p["task"].get("dialog_context").is_none());
-    }
-
-    #[test]
-    fn test_worker_payload_with_context() {
-        let ctx = serde_json::json!({"history": []});
-        let p = build_worker_payload("r2", "u2", "d2", "hi", Some(&ctx));
-        assert_eq!(p["protocol_version"], "1");
-        assert_eq!(p["task"]["dialog_context"], ctx);
-    }
-
     /// Feature 88: canonical identity rides `requester.profile_id`; legacy
     /// payloads keep the exact pre-identity shape (migration invariant).
     #[test]
@@ -12856,7 +12824,6 @@ mod tests {
         // Key + quota → silent (VLM path speaks for itself).
         assert_eq!(screen_key_guidance(true, false), None);
     }
-
 
     #[test]
     fn a_title_name_must_be_in_the_users_github_but_a_real_repo_page_may_be_anyones() {

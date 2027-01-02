@@ -1,4 +1,4 @@
-export interface DesktopChoice {number:number;label:string;role:string;container:string}
+interface DesktopChoice {number:number;label:string;role:string;container:string}
 export interface DesktopChoices {token:string;expires_in_ms:number;choices:DesktopChoice[]}
 export function validChoices(value:unknown):value is DesktopChoices {
   if(!value || typeof value!=="object")return false;

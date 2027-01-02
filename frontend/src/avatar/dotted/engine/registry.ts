@@ -2,8 +2,7 @@
 // shaking can in principle drop unused modes in custom builds.
 
 import type { ModeKey } from '../presets';
-import type { ModeDraw, ModeFrame } from './types';
-import { paintFrame } from './core';
+import type { ModeFrame } from './types';
 import { frameBraid } from './braid';
 import { frameGlobe, frameRubik, frameWave } from './lattice';
 import { frameMorph } from './morph';
@@ -28,11 +27,3 @@ export const MODE_FRAMES: Record<ModeKey, ModeFrame> = {
   ring: frameRibbon,
   morph: frameMorph
 };
-
-/** Canvas painters, derived from the geometry. The 2D-canvas binding. */
-export const MODE_DRAWS: Record<ModeKey, ModeDraw> = Object.fromEntries(
-  Object.entries(MODE_FRAMES).map(([key, frame]) => [
-    key,
-    ((ctx, size, t, dark, opts) => paintFrame(ctx, frame(size, t, opts), dark)) as ModeDraw
-  ])
-) as Record<ModeKey, ModeDraw>;

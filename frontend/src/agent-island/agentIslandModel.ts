@@ -3,10 +3,10 @@
 import type { EditView } from "./diff";
 
 export type AgentState = "thinking" | "working" | "waiting" | "done";
-export type IslandMode = "hidden" | "collapsed" | "expanded";
+type IslandMode = "hidden" | "collapsed" | "expanded";
 export type Tab = "tracking" | "approvals";
 
-export interface StepView {
+interface StepView {
   tool: string;
   detail: string | null;
   state: "running" | "done";
@@ -41,7 +41,7 @@ export interface ApprovalView {
 }
 
 /** The shutdown plan NEXUS is holding: "Shuts down when Claude Code finishes". */
-export interface PowerView {
+interface PowerView {
   text: string;
   /** It will really happen (false: waiting for a yes, or practice). */
   armed: boolean;

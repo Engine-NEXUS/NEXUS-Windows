@@ -7,7 +7,7 @@
  * parts that only coucou's ticker used are dropped.
  */
 
-export type DiffKind = "context" | "added" | "removed";
+type DiffKind = "context" | "added" | "removed";
 
 export interface DiffLine {
   kind: DiffKind;
@@ -18,7 +18,7 @@ export interface DiffLine {
   newLine: number;
 }
 
-export interface DiffHunk {
+interface DiffHunk {
   origStart: number;
   newStart: number;
   lines: DiffLine[];
@@ -33,7 +33,7 @@ export interface FileDiff {
   isNewFile: boolean;
 }
 
-export interface EditPair {
+interface EditPair {
   old: string;
   new: string;
 }
@@ -47,7 +47,7 @@ export interface EditView {
 }
 
 export const DIFF_MAX_BYTES = 200 * 1024;
-export const DIFF_MAX_LINES = 4000;
+const DIFF_MAX_LINES = 4000;
 /** LCS is O(m·n): bail out before the quadratic blowup. */
 const DIFF_MAX_CELLS = 1_000_000;
 const CONTEXT = 3;

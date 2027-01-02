@@ -190,8 +190,6 @@ pub enum Admit {
 #[derive(Debug, Clone)]
 pub struct Hit {
     pub id: i64,
-    #[allow(dead_code)]
-    pub tier: String,
     pub key: String,
     pub value: String,
     pub last_seen: i64,
@@ -921,7 +919,7 @@ impl Store {
             .unwrap_or(0) as usize
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn audit_ops(&self) -> Vec<String> {
         let Ok(mut stmt) = self.conn.prepare("SELECT op FROM audit ORDER BY id") else {
             return vec![];
@@ -962,7 +960,7 @@ impl Store {
 
     fn top_records(&self, tier: Tier, limit: usize, now: i64) -> Vec<Hit> {
         let Ok(mut stmt) = self.conn.prepare(
-            "SELECT id, tier, key, value, last_seen, uses, pinned, confidence
+            "SELECT id, key, value, last_seen, uses, pinned, confidence
              FROM records WHERE tier = ?1 ORDER BY pinned DESC, last_seen DESC LIMIT ?2",
         ) else {
             return vec![];
@@ -972,21 +970,19 @@ impl Store {
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
+                r.get::<_, i64>(3)?,
                 r.get::<_, i64>(4)?,
                 r.get::<_, i64>(5)?,
-                r.get::<_, i64>(6)?,
-                r.get::<_, f64>(7)?,
+                r.get::<_, f64>(6)?,
             ))
         }) else {
             return vec![];
         };
         rows.flatten()
-            .map(|(id, tier, key, value, last_seen, uses, pinned, conf)| {
+            .map(|(id, key, value, last_seen, uses, pinned, conf)| {
                 let age = (now - last_seen) as f64 / 86_400.0;
                 Hit {
                     id,
-                    tier,
                     key,
                     value,
                     last_seen,
@@ -1021,7 +1017,7 @@ impl Store {
             .collect::<Vec<_>>()
             .join(" OR ");
         let Ok(mut stmt) = self.conn.prepare(
-            "SELECT r.id, r.tier, r.key, r.value, r.last_seen, r.uses, r.pinned, r.confidence,
+            "SELECT r.id, r.key, r.value, r.last_seen, r.uses, r.pinned, r.confidence,
                     bm25(records_fts)
              FROM records_fts JOIN records r ON r.id = records_fts.rowid
              WHERE records_fts MATCH ?1 AND r.tier = ?2
@@ -1034,24 +1030,23 @@ impl Store {
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
+                r.get::<_, i64>(3)?,
                 r.get::<_, i64>(4)?,
                 r.get::<_, i64>(5)?,
-                r.get::<_, i64>(6)?,
+                r.get::<_, f64>(6)?,
                 r.get::<_, f64>(7)?,
-                r.get::<_, f64>(8)?,
             ))
         }) else {
             return vec![];
         };
         let rows: Vec<_> = rows.flatten().collect();
         // bm25() is lower-is-better (negative); flip and normalise to 0..1.
-        let best = rows.iter().map(|r| -r.8).fold(0.0_f64, f64::max);
+        let best = rows.iter().map(|r| -r.7).fold(0.0_f64, f64::max);
         rows.into_iter()
-            .map(|(id, tier, key, value, last_seen, uses, pinned, conf, bm)| {
+            .map(|(id, key, value, last_seen, uses, pinned, conf, bm)| {
                 let rel = if best > 0.0 { ((-bm) / best).clamp(0.0, 1.0) } else { 1.0 };
                 let age = (now - last_seen) as f64 / 86_400.0;
-                Hit { id, tier, key, value, last_seen, score: rank_score(rel, age, uses, pinned == 1, conf) }
+                Hit { id, key, value, last_seen, score: rank_score(rel, age, uses, pinned == 1, conf) }
             })
             .collect()
     }
@@ -1460,7 +1455,7 @@ impl Store {
     /// Most recent records of a tier, newest first.
     pub fn recent(&self, tier: Tier, limit: usize) -> Vec<Hit> {
         let Ok(mut stmt) = self.conn.prepare(
-            "SELECT id, tier, key, value, last_seen FROM records
+            "SELECT id, key, value, last_seen FROM records
              WHERE tier = ?1 ORDER BY last_seen DESC, id DESC LIMIT ?2",
         ) else {
             return vec![];
@@ -1468,10 +1463,9 @@ impl Store {
         let Ok(rows) = stmt.query_map(params![tier.as_str(), limit as i64], |r| {
             Ok(Hit {
                 id: r.get(0)?,
-                tier: r.get(1)?,
-                key: r.get(2)?,
-                value: r.get(3)?,
-                last_seen: r.get(4)?,
+                key: r.get(1)?,
+                value: r.get(2)?,
+                last_seen: r.get(3)?,
                 score: 0.0,
             })
         }) else {

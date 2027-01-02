@@ -13,28 +13,28 @@ import { create } from "zustand";
  * module never speaks (no double TTS).
  */
 
-export interface SentinelOrganization {
+interface SentinelOrganization {
   name: string;
   domain: string;
   avatar_fallback_initials: string;
   brand_color: string;
 }
 
-export interface SentinelContext {
+interface SentinelContext {
   thread_id: string;
   subject: string;
   sender: string;
   snippet: string;
 }
 
-export interface SentinelDeadline {
+interface SentinelDeadline {
   is_extended: boolean;
   previous_deadline: string;
   new_deadline: string;
   urgency: string;
 }
 
-export interface SentinelLanding {
+interface SentinelLanding {
   initial_state: string;
   docked_state: string;
   auto_collapse_after_ms: number;
@@ -52,9 +52,9 @@ export interface SentinelAlertPayload {
   spoken_notification: string;
 }
 
-export type SentinelAlertStatus = "incoming" | "docked" | "collapsed" | "dismissed";
+type SentinelAlertStatus = "incoming" | "docked" | "collapsed" | "dismissed";
 
-export interface TrackedSentinelAlert extends SentinelAlertPayload {
+interface TrackedSentinelAlert extends SentinelAlertPayload {
   status: SentinelAlertStatus;
   receivedAt: number;
 }

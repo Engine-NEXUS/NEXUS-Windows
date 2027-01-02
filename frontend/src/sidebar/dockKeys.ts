@@ -45,7 +45,7 @@ export function useArrowDock(onDock: (d: DockStep) => void, enabled = true) {
 }
 
 /** Shift + Left/Right inside a pinned panel: how many logical px to change its width (0 = not a resize key). */
-export const PANEL_RESIZE_STEP = 60;
+const PANEL_RESIZE_STEP = 60;
 export function panelResizeDelta(e: KeyboardEvent): number {
   if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return 0;
   if (e.key === "ArrowRight") return PANEL_RESIZE_STEP;

@@ -13,24 +13,10 @@
 //!    (joint decision — not unilaterally).
 //! 3. Unknown actions fail closed: `Invalid`, never `Ok`.
 
-use crate::center::{ConfirmKind, SubCenter, Validity};
-use crate::intent_parser::ParsedIntent;
+use crate::center::{SubCenter, Validity};
 use serde_json::Value;
 
 use std::path::PathBuf;
-
-/// Actions this center owns. Mirrors the Browser arms of `center_for`.
-#[allow(dead_code)]
-pub const ACTIONS: &[&str] = &[
-    "browser_tab",
-    "browser_close_tab",
-    "browser_search",
-    "browser_search_focus",
-    "browser_new_tab",
-    "browser_navigate",
-    "browser_read_page",
-    "browser_extract_elements",
-];
 
 pub struct BrowserCenter;
 
@@ -69,71 +55,7 @@ pub fn resolve_crawler_script_path() -> Option<PathBuf> {
     None
 }
 
-/// Read URL content as clean markdown via the browser-use crawler engine.
-#[allow(dead_code)]
-pub fn read_page_markdown(url: &str) -> Result<String, String> {
-    let script_path = resolve_crawler_script_path().ok_or_else(|| {
-        "Crawler bridge script not found at server/crawler/engine.py".to_string()
-    })?;
-
-    let output = crate::no_window::command("python")
-        .arg(&script_path)
-        .arg("read-page")
-        .arg(url)
-        .output()
-        .map_err(|e| format!("Failed to spawn crawler engine: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Crawler failed: {}", stderr));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: Value = serde_json::from_str(&stdout)
-        .map_err(|e| format!("Failed to parse crawler output: {}", e))?;
-
-    if parsed.get("status").and_then(|s| s.as_str()) == Some("error") {
-        let msg = parsed.get("message").and_then(|m| m.as_str()).unwrap_or("Unknown crawler error");
-        return Err(msg.to_string());
-    }
-
-    Ok(parsed.get("markdown").and_then(|m| m.as_str()).unwrap_or("").to_string())
-}
-
-/// Canonical adapter: family (action, slots) → `ParsedIntent`. `None` =
-/// not a browser action (caller fails closed).
-#[allow(dead_code)]
-fn to_intent(action: &str, slots: &Value) -> Option<ParsedIntent> {
-    match action {
-        "browser_tab" => Some(ParsedIntent::BrowserTab {
-            index: slot_u32(slots, "index"),
-        }),
-        "browser_close_tab" => {
-            let n = slot_u32(slots, "index");
-            Some(ParsedIntent::BrowserCloseTab {
-                index: if n == 0 { None } else { Some(n) },
-            })
-        }
-        "browser_search" => Some(ParsedIntent::BrowserSearch {
-            query: slot_str(slots, "query"),
-        }),
-        "browser_search_focus" => Some(ParsedIntent::BrowserSearchFocus),
-        // Pass through live verbs & browser-use crawler intents
-        "browser_new_tab" | "browser_navigate" | "browser_read_page" | "browser_extract_elements" => {
-            Some(ParsedIntent::NluResult {
-                intent: action.to_string(),
-                slots: slots.clone(),
-                confidence: 1.0,
-            })
-        }
-        _ => None,
-    }
-}
-
 impl SubCenter for BrowserCenter {
-    fn name(&self) -> &'static str {
-        "BrowserCenter"
-    }
 
     fn validate(&self, action: &str, slots: &Value) -> Validity {
         // Family value rules the generic gate doesn't cover: tab indices
@@ -187,27 +109,6 @@ impl SubCenter for BrowserCenter {
             prompt: "That's not a browser action, sir.".to_string(),
         }
     }
-
-    fn confirm_kind(&self, action: &str, slots: &Value) -> ConfirmKind {
-        // Routine, reversible locally: repeat-back, never a gate.
-        let ack = match action {
-            "browser_tab" => format!("Switching to tab {}, sir.", slot_u32(slots, "index")),
-            "browser_close_tab" => match slot_u32(slots, "index") {
-                0 => "Closing this tab, sir.".to_string(),
-                n => format!("Closing tab {n}, sir."),
-            },
-            "browser_search" => format!("Searching for {}, sir.", slot_str(slots, "query")),
-            "browser_search_focus" => "Ready to search, sir.".to_string(),
-            "browser_new_tab" => "Opening a new tab, sir.".to_string(),
-            "browser_navigate" => format!("Opening {}, sir.", slot_str(slots, "url")),
-            "browser_read_page" => format!("Reading {}, sir.", slot_str(slots, "url")),
-            "browser_extract_elements" => {
-                format!("Inspecting interactive elements on {}, sir.", slot_str(slots, "url"))
-            }
-            _ => return ConfirmKind::None,
-        };
-        ConfirmKind::RepeatBack { ack }
-    }
 }
 
 #[cfg(test)]
@@ -217,16 +118,6 @@ mod tests {
 
     fn v() -> BrowserCenter {
         BrowserCenter::new()
-    }
-
-    #[test]
-    fn test_name_and_actions() {
-        assert_eq!(v().name(), "BrowserCenter");
-        assert!(ACTIONS.contains(&"browser_tab"));
-        assert!(ACTIONS.contains(&"browser_close_tab"));
-        assert!(ACTIONS.contains(&"browser_new_tab"));
-        assert!(ACTIONS.contains(&"browser_read_page"));
-        assert!(ACTIONS.contains(&"browser_extract_elements"));
     }
 
     /// Policy delegates to the Main Center gate: valid passes, out-of-range
@@ -265,31 +156,6 @@ mod tests {
             v().validate("send_email", &json!({})),
             Validity::Invalid { .. }
         ));
-    }
-
-    /// Every owned action gets a repeat-back; foreign actions get None.
-    #[test]
-    fn test_confirm_repeat_backs() {
-        for action in ACTIONS {
-            let slots = match *action {
-                "browser_tab" | "browser_close_tab" => json!({ "index": 2 }),
-                "browser_search" => json!({ "query": "cats" }),
-                "browser_navigate" | "browser_read_page" | "browser_extract_elements" => {
-                    json!({ "url": "example.com" })
-                }
-                _ => json!({}),
-            };
-            match v().confirm_kind(action, &slots) {
-                ConfirmKind::RepeatBack { ack } => {
-                    assert!(ack.ends_with("sir."), "{action}: {ack}")
-                }
-                other => panic!("{action} must repeat back, got {other:?}"),
-            }
-        }
-        assert_eq!(
-            v().confirm_kind("send_email", &json!({})),
-            ConfirmKind::None
-        );
     }
 
     #[test]

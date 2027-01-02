@@ -207,7 +207,7 @@ pub fn peek() -> Option<Offer> {
 }
 
 /// Take the live offer (consuming it).
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn take() -> Option<Offer> {
     let o = peek();
     if o.is_some() {

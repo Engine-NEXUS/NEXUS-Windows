@@ -1,7 +1,7 @@
 /** A deliberately small syntax highlighter for the island's code pane: strings, comments, numbers, keywords, types
  *  and calls, for the languages coding agents mostly touch. Pure; no DOM. */
 
-export type TokenClass = "kw" | "str" | "num" | "fn" | "type" | "com" | "plain";
+type TokenClass = "kw" | "str" | "num" | "fn" | "type" | "com" | "plain";
 
 export interface Token {
   text: string;

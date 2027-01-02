@@ -209,52 +209,6 @@ mod windows_impl {
             .map_err(|e| format!("mouse click: {e}"))
     }
 
-    /// Double-click at a point (eased move first).
-    #[allow(dead_code)]
-    pub fn double_click_at(x: i32, y: i32, should_stop: impl Fn() -> bool) -> Result<(), String> {
-        let from = current_pos().unwrap_or((x, y));
-        let duration = calculate_glide_duration(from, (x, y));
-        move_eased(x, y, duration, &should_stop)?;
-        if should_stop() {
-            return Err("Stopped, sir.".to_string());
-        }
-        thread::sleep(Duration::from_millis(100));
-        let mut e = enigo()?;
-        e.button(Button::Left, Direction::Click)
-            .map_err(|e| format!("double-click 1: {e}"))?;
-        thread::sleep(Duration::from_millis(80));
-        e.button(Button::Left, Direction::Click)
-            .map_err(|e| format!("double-click 2: {e}"))
-    }
-
-    /// Drag from current position to a point (press → eased glide → release).
-    #[allow(dead_code)]
-    pub fn drag_to(x: i32, y: i32, should_stop: impl Fn() -> bool) -> Result<(), String> {
-        if x < 0 || y < 0 {
-            return Err("drag_to: negative coordinates".to_string());
-        }
-        let mut e = enigo()?;
-        e.button(Button::Left, Direction::Press)
-            .map_err(|e| format!("drag press: {e}"))?;
-        let from = current_pos().unwrap_or((x, y));
-        crate::ghost::note_expected((x, y), 550);
-        let steps = eased_steps(from, (x, y), 12);
-        for (sx, sy) in steps {
-            if should_stop() {
-                let _ = e.button(Button::Left, Direction::Release);
-                crate::ghost::note_idle();
-                return Err("Stopped, sir.".to_string());
-            }
-            e.move_mouse(sx, sy, Coordinate::Abs)
-                .map_err(|e| format!("drag move: {e}"))?;
-            thread::sleep(Duration::from_millis(25));
-        }
-        e.button(Button::Left, Direction::Release)
-            .map_err(|e| format!("drag release: {e}"))?;
-        crate::ghost::note_idle();
-        Ok(())
-    }
-
     /// Glide back to a saved position (session restore on exit).
     pub fn restore(pos: (i32, i32)) -> Result<(), String> {
         let from = current_pos().unwrap_or(pos);

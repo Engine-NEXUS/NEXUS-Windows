@@ -4,7 +4,6 @@
 // (state, size) pair and cached — the render loop sees plain numbers.
 
 import type { ModeOpts } from './engine/profiles';
-import { BASE_PROFILES, scaleCounts, scaleRadii } from './engine/profiles';
 import type { OrbSize, OrbState } from './types';
 
 export type ModeKey =
@@ -77,29 +76,3 @@ export const PRESETS: Record<ModeKey, Record<OrbSize, Preset>> = {
     20: { speed: 2.08, count: 0.53, size: 1.011, extra: { spread: 1.45 } }
   }
 };
-
-export interface Resolved {
-  mode: ModeKey;
-  speed: number;
-  opts: ModeOpts;
-}
-
-const cache = new Map<string, Resolved>();
-
-/** Resolve a (state, size) pair to its mode + fully-scaled draw options. */
-export function resolvePreset(state: OrbState, size: OrbSize): Resolved {
-  const key = `${state}-${size}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-
-  const mode = STATE_TO_MODE[state];
-  const preset = PRESETS[mode][size];
-  let opts: ModeOpts = { ...BASE_PROFILES[mode] };
-  if (preset.count !== 1) opts = scaleCounts(opts, preset.count);
-  if (preset.size !== 1) opts = scaleRadii(opts, preset.size);
-  if (preset.extra) opts = { ...opts, ...preset.extra };
-
-  const resolved: Resolved = { mode, speed: preset.speed, opts };
-  cache.set(key, resolved);
-  return resolved;
-}

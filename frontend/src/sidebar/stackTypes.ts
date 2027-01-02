@@ -1,4 +1,4 @@
-export type StackDetectionStatus = "detected" | "likely" | "inferred";
+type StackDetectionStatus = "detected" | "likely" | "inferred";
 
 export interface StackDetection {
   id: string;
@@ -13,7 +13,7 @@ export interface StackDetection {
   version?: string | null;
 }
 
-export interface StackGroup {
+interface StackGroup {
   category: string;
   label: string;
   ids: string[];
@@ -28,7 +28,7 @@ export interface StackSecurity {
   permissions_policy: boolean;
 }
 
-export interface StackStats {
+interface StackStats {
   html_bytes: number;
   script_count: number;
   inline_script_count: number;
@@ -39,7 +39,7 @@ export interface StackStats {
   third_party_hosts: string[];
 }
 
-export interface StackSection {
+interface StackSection {
   idx: number;
   title: string;
   summary: string;
@@ -73,7 +73,7 @@ export interface StackPayload {
   site_logo?: string | null;
 }
 
-export type StackProgressPhase =
+type StackProgressPhase =
   | "starting"
   | "scanning"
   | "rendering"

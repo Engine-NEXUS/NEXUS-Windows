@@ -929,8 +929,6 @@ pub(crate) mod engine {
             tracing::info!("Loading audio feature extractors from: {}", oww_dir.display());
             let audio_features = AudioFeatures::new(&oww_dir)?;
 
-
-
             let threshold = profile.kws_threshold;
             tracing::info!(
                 "openWakeWord KWS engine initialized \
@@ -2329,15 +2327,6 @@ pub fn rms_bar(rms: f32) -> String {
     s
 }
 
-/// Stage-2 decision: does this transcript confirm a wake word?
-/// Pure function — the unit tests below are its dual-gate Test A artifact.
-/// Production calls `verify_transcript_gated`; this un-gated form is kept
-/// for the threshold-1.0 unit tests.
-#[allow(dead_code)]
-pub fn verify_transcript(text: &str) -> bool {
-    verify_transcript_gated(text, 1.0)
-}
-
 // Name forms (exact vs near, incl. split pairs like "next us") live in
 // `crate::wake_names`, shared with `intent_parser::strip_wake_prefix`.
 /// Stage-1 probability floor for near-matches.
@@ -2914,7 +2903,6 @@ pub(crate) fn onset_pauses(via_echo_canceller: bool, switch_on: bool, paused_thi
 
 /// Set by the first onset that paused the current line; cleared when the next line starts (`reset_barge_gate`).
 static BARGE_PAUSED_THIS_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 
 /// True while a barge capture (speech over NEXUS) is open and NEXUS is still speaking.
 #[cfg(not(feature = "mock-wake"))]
@@ -3529,7 +3517,6 @@ const STT_SILENCE_CHUNK_LIMIT_GHOST: u32 = 3;
 
 /// Ghost Mode patient endpoint when speaker has paused mid-command: 6 chunks = 480ms.
 const STT_SILENCE_CHUNK_LIMIT_GHOST_PATIENT: u32 = 6;
-
 
 /// Longest hold-to-talk recording: 7500 chunks = 10 minutes (the key, not silence, ends a held capture).
 const HOLD_MAX_CHUNKS: u32 = 7500;
@@ -6724,7 +6711,6 @@ pub(crate) fn fire_unchecked(c: UncheckedCall) -> Option<&'static str> {
     }
 }
 
-
 /// Retry audio device initialization — on cold boot, the audio driver
 /// may not be ready for several seconds. Retry every 2s for up to 60s.
 #[cfg(not(feature = "mock-wake"))]
@@ -7906,55 +7892,6 @@ mod tests {
     }
 
     // ─── Stage-2 verifier tests (dual-gate Test A artifact) ──────────
-
-    /// Transcript gating accepts genuine wake phrases (any case/padding).
-    #[test]
-    fn test_verify_transcript_accepts() {
-        for text in [
-            "hey nexus",
-            "NEXUS",
-            "Hey Nexus",
-            "ok nexus please",
-            "  Nexus. ",
-            "could you nexus the thing",
-            "HEYYYY NEXUS",
-        ] {
-            assert!(
-                super::verify_transcript(text),
-                "should accept '{}'",
-                text
-            );
-        }
-    }
-
-    /// Transcript gating rejects non-wake speech, silence, and soundalikes
-    /// that do NOT contain the wake word. (A "lexus nexus" transcript DOES
-    /// contain it and must accept — the STT heard the word.)
-    /// NOTE: v1 `verify_transcript` == gated(.., 1.0), so "hey lexus" ACCEPTS
-    /// here (two-key: near-match at max prob) — covered by the v2 matrix below.
-    #[test]
-    fn test_verify_transcript_rejects() {
-        for text in [
-            "",
-            "   ",
-            "next is the budget",
-            "next test",
-            "texas",
-            "thank you for watching",
-            "alexa play music",
-            "ok google",
-        ] {
-            assert!(
-                !super::verify_transcript(text),
-                "should reject '{}'",
-                text
-            );
-        }
-        // "lexus nexus" contains the wake word → must accept.
-        assert!(super::verify_transcript("lexus nexus"));
-        // Bare "nexus" is a valid wake.
-        assert!(super::verify_transcript("nexus"));
-    }
 
     /// Ring keeps newest audio and evicts oldest beyond capacity.
     #[test]

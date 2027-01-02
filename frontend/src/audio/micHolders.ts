@@ -40,12 +40,6 @@ export function micLiveHolders(): MicHolder[] {
   return [...holders.values()].filter((h) => h.releasedAt === null);
 }
 
-/** All holders ever recorded (bounded: keeps the last 20). */
-export function micAllHolders(): MicHolder[] {
-  const all = [...holders.values()];
-  return all.slice(Math.max(0, all.length - 20));
-}
-
 /** True when nobody holds the mic — cpal owns it alone. */
 export function micFree(): boolean {
   return micLiveHolders().length === 0;

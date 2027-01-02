@@ -100,38 +100,6 @@ export function makeProj(yaw: number, tilt: number, cx: number, cy: number, scal
 }
 
 /**
- * Painter: z-sort far→near, matte grayscale dots. On dark substrates the
- * ink value is mirrored (1 - white) so near dots read bright — the same
- * depth language on an inverted substrate.
- */
-export function paint(ctx: CanvasRenderingContext2D, dots: Dot[], dark: boolean, _rMin = 0.3): void {
-  for (const d of dots) {
-    const alpha = d.a ?? 1;
-    const w = Math.min(1, Math.max(0, d.white));
-    const g = Math.round((dark ? 1 - w : w) * 255);
-    ctx.fillStyle = `rgba(${g},${g},${g},${alpha})`;
-    ctx.beginPath();
-    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-/** Stroke pass for edge-based modes. Runs before `paint` so nodes sit on top. */
-export function paintLines(ctx: CanvasRenderingContext2D, lines: Line[], dark: boolean): void {
-  for (const l of lines) {
-    const alpha = l.a ?? 1;
-    const w = Math.min(1, Math.max(0, l.white));
-    const g = Math.round((dark ? 1 - w : w) * 255);
-    ctx.strokeStyle = `rgba(${g},${g},${g},${alpha})`;
-    ctx.lineWidth = l.w;
-    ctx.beginPath();
-    ctx.moveTo(l.x1, l.y1);
-    ctx.lineTo(l.x2, l.y2);
-    ctx.stroke();
-  }
-}
-
-/**
  * Turn raw mode output into a finished frame: drop invisible marks, clamp
  * radii to the mode's floor, and z-sort far→near into draw order.
  *
@@ -150,12 +118,6 @@ export function finalizeFrame(dots: Dot[], lines: Line[], rMin = 0.3): OrbFrame 
   }
   visible.sort((a, b) => a.z - b.z);
   return { dots: visible, lines: lines.filter((l) => (l.a ?? 1) >= 0.02) };
-}
-
-/** Paint a finished frame. Lines first, so nodes sit on top of their edges. */
-export function paintFrame(ctx: CanvasRenderingContext2D, frame: OrbFrame, dark: boolean): void {
-  if (frame.lines.length) paintLines(ctx, frame.lines, dark);
-  paint(ctx, frame.dots, dark);
 }
 
 /**

@@ -5,7 +5,7 @@
  * Shift multiplies the step ×10, Enter saves, Escape cancels.
  */
 
-export type CalibrationKeyTarget = "wakeup" | "waves" | "loading";
+type CalibrationKeyTarget = "wakeup" | "waves" | "loading";
 
 export type CalibrationKeyAction =
   | { kind: "select"; target: CalibrationKeyTarget }

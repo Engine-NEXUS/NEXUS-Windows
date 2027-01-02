@@ -168,7 +168,7 @@ export const GHOST_INVOKE_BUDGET_MS = 12000;
  */
 export const GHOST_STALL_AFTER_MS = 20000;
 /** Watchdog poll cadence (cheap timestamp checks only). */
-export const GHOST_WATCHDOG_POLL_MS = 4000;
+const GHOST_WATCHDOG_POLL_MS = 4000;
 
 let lastTurnOpenedAt = 0;
 let lastTurnClosedAt = 0;

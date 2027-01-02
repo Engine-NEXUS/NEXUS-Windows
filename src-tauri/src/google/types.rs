@@ -34,17 +34,6 @@ impl std::error::Error for GoogleError {}
 // ─── Gmail Models ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct MailThread {
-    pub id: String,
-    pub snippet: String,
-    pub history_id: Option<String>,
-    pub sender: String,
-    pub subject: String,
-    pub timestamp_ms: u64,
-    pub is_unread: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MailMessage {
     pub id: String,
     pub thread_id: String,
@@ -53,21 +42,6 @@ pub struct MailMessage {
     pub subject: String,
     pub body_text: String,
     pub timestamp_ms: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SendReceipt {
-    pub message_id: String,
-    pub thread_id: String,
-    pub recipient: String,
-    pub subject: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct DraftReceipt {
-    pub draft_id: String,
-    pub thread_id: Option<String>,
-    pub recipient: String,
 }
 
 /// Extracted deadline or schedule change from an email body.
@@ -176,12 +150,6 @@ pub struct EventReceipt {
     pub start_iso: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct TimeRange {
-    pub start_iso: String,
-    pub end_iso: String,
-}
-
 // ─── Maps Models ─────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -190,27 +158,6 @@ pub enum TravelMode {
     Walking,
     Bicycling,
     Transit,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct RouteSummary {
-    pub origin: String,
-    pub destination: String,
-    pub distance_text: String,
-    pub duration_text: String,
-    pub duration_seconds: u32,
-    pub traffic_delay_minutes: u32,
-    pub summary_steps: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct CommuteDelay {
-    pub destination: String,
-    pub normal_duration_min: u32,
-    pub current_duration_min: u32,
-    pub delay_minutes: u32,
-    pub is_congested: bool,
-    pub recommended_departure_iso: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -230,31 +177,6 @@ pub struct PlaceDetail {
 
 // ─── Photos Models ───────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SemanticPhotoQuery {
-    pub query: String,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    pub category: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct PhotoItem {
-    pub id: String,
-    pub filename: String,
-    pub product_url: String,
-    pub mime_type: String,
-    pub creation_time_iso: String,
-    pub description: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct AlbumItem {
-    pub id: String,
-    pub title: String,
-    pub total_media_items: u64,
-}
-
 // ─── Proactive Sentinel Models ───────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -263,17 +185,6 @@ pub enum AlertUrgency {
     Medium,
     High,
     Critical,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ProactiveAlert {
-    pub id: String,
-    pub source: String,
-    pub title: String,
-    pub summary: String,
-    pub spoken_line: String,
-    pub urgency: AlertUrgency,
-    pub timestamp_ms: u64,
 }
 
 // ─── Sentinel orb-landing payload (-tracking-first contract) ──────────

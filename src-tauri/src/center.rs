@@ -1,6 +1,6 @@
 use crate::intent_parser::ParsedIntent;
 use crate::voice_profile::TurnOwnership;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 
 /// Typed identity for the action families. `as_str` supplies display names
@@ -394,25 +394,6 @@ pub fn action_disposition(
     }
 }
 
-/// Execution outcome returned by a sub-center.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[allow(dead_code)]
-pub struct Receipt {
-    pub ok: bool,
-    pub summary: String,
-    pub data: Value,
-    pub latency_ms: u64,
-}
-
-/// Confirmation policy before execution (Alexa standard: routine repeat-back vs destructive gate).
-#[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
-pub enum ConfirmKind {
-    None,
-    RepeatBack { ack: String },
-    GatePrompt { prompt: String, timeout_secs: u64 },
-}
-
 /// Provenance supplied with a transcript turn. Unknown/missing fields mean an
 /// older or non-Rust-capture caller; those turns use the legacy fail-open path.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -423,13 +404,6 @@ pub struct TurnContext {
     #[serde(default)]
     #[serde(alias = "ownerScore")]
     pub owner_score: f32,
-    #[serde(default)]
-    #[serde(alias = "decoderBias")]
-    #[allow(dead_code)]
-    pub decoder_bias: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    pub language: String,
     #[serde(default)]
     pub session: u64,
     /// Original STT text before frontend display corrections. Never trusted as
@@ -479,7 +453,6 @@ mod transcript_provenance_tests {
         assert_eq!(ctx.session, 42);
         assert_eq!(ctx.raw_text, "open zink");
         assert_eq!(ctx.corrected_text, "open zync");
-        assert_eq!(ctx.decoder_bias, "neutral");
     }
     #[test]
     fn correction_cannot_invent_app_or_repo_target() {
@@ -500,14 +473,8 @@ mod transcript_provenance_tests {
 
 /// Common contract for all action sub-centers (Feature 74 & 75).
 pub trait SubCenter: Send + Sync {
-    #[allow(dead_code)]
-    fn name(&self) -> &'static str;
+
     fn validate(&self, action: &str, slots: &Value) -> Validity;
-    /// Legacy repeat-back copy retained for migration reference. This method
-    /// is advisory only; `ActionSpec::confirmation` identifies the existing
-    /// executor gate, which remains the sole place that opens a confirmation.
-    #[allow(dead_code)]
-    fn confirm_kind(&self, action: &str, slots: &Value) -> ConfirmKind;
 }
 
 /// Assign each parsed intent to exactly one typed action center.
@@ -764,16 +731,9 @@ impl Default for AlertCenter {
 }
 
 impl SubCenter for AlertCenter {
-    fn name(&self) -> &'static str {
-        "AlertCenter"
-    }
 
     fn validate(&self, _action: &str, _slots: &Value) -> Validity {
         Validity::Ok
-    }
-
-    fn confirm_kind(&self, _action: &str, _slots: &Value) -> ConfirmKind {
-        ConfirmKind::None
     }
 }
 

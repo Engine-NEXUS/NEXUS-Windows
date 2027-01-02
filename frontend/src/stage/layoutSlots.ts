@@ -64,8 +64,8 @@ export function taskStackSlot(spinner: Rect | null, vp: Viewport): { top: number
  * The reminder countdown chips hang to the right of the orb capsule, level with it (the orb's own dock: top or bottom).
  * `orb` is the capsule's rect in CSS px, null before it is known. Falls back to the default centred position.
  */
-export const REMINDER_CHIP_GAP = 12;
-export const REMINDER_CHIP_MAX_W = 300;
+const REMINDER_CHIP_GAP = 12;
+const REMINDER_CHIP_MAX_W = 300;
 
 export function reminderStackSlot(orb: Rect | null, vp: Viewport): { left: number; top: number; maxWidth: number } {
   const left = orb && orb.w > 0 ? orb.x + orb.w + REMINDER_CHIP_GAP : vp.w / 2 + 75 + REMINDER_CHIP_GAP;

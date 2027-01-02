@@ -129,7 +129,7 @@ export function Island(p: {
   );
 }
 
-export function Pill({ snap, onHover }: { snap: Snapshot; onHover?: (agent: string) => void }) {
+function Pill({ snap, onHover }: { snap: Snapshot; onHover?: (agent: string) => void }) {
   const logos = useMemo(() => pillLogos(snap), [snap]);
   const finished = useMemo(() => finishedText(snap), [snap]);
   return (

@@ -2,7 +2,7 @@
 
 import type { ModeOpts } from './profiles';
 
-export type { Dot, Line, OrbFrame } from './core';
+export type { Dot, Line } from './core';
 
 import type { OrbFrame } from './core';
 
@@ -15,12 +15,3 @@ import type { OrbFrame } from './core';
  * output can be compared numerically against the Swift port.
  */
 export type ModeFrame = (size: number, t: number, opts: ModeOpts) => OrbFrame;
-
-/** One frame painter: draws a mode into a 2D context at CSS-px `size`. */
-export type ModeDraw = (
-  ctx: CanvasRenderingContext2D,
-  size: number,
-  t: number,
-  dark: boolean,
-  opts: ModeOpts
-) => void;

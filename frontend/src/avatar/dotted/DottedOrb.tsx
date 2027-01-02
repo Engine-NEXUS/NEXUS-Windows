@@ -6,9 +6,9 @@ import { resolveOrb, type OrbDesign } from "./resolveOrb";
 import { smoothLevel, voiceClockStep, wobbleScale } from "./voiceClock";
 
 /** Voice level raises the clock by at most this much (1 = +100 %). */
-export const LEVEL_SPEED_GAIN = 0.9;
+const LEVEL_SPEED_GAIN = 0.9;
 /** Static frame time used for reduced motion and for a paused first paint. */
-export const STATIC_FRAME_T = 0.6;
+const STATIC_FRAME_T = 0.6;
 
 const LABELS: Record<OrbDesign, string> = {
   circle: "Ready",

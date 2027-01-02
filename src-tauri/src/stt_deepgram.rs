@@ -36,9 +36,6 @@ const DEEPGRAM_KEYTERMS: &[&str] = &[
 struct DeepgramAlternative {
     #[serde(default)]
     transcript: String,
-    #[allow(dead_code)]
-    #[serde(default)]
-    confidence: f64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -156,7 +153,6 @@ mod tests {
         let parsed: DeepgramResponse = serde_json::from_str(raw).expect("valid deepgram json");
         let alt = parsed.results.channels.first().unwrap().alternatives.first().unwrap();
         assert_eq!(alt.transcript, "open whatsapp");
-        assert!(alt.confidence > 0.9);
     }
 
     #[test]

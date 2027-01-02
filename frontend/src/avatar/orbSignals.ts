@@ -7,9 +7,9 @@ import { useAssistant } from "../store/assistant";
 import { isTauri } from "../tauri";
 
 /** A hand window that stops reporting counts as stopped after this long (covers a crash with no `hand:stopped`). */
-export const HAND_STALE_MS = 5000;
+const HAND_STALE_MS = 5000;
 /** How often the dictation flag is read. */
-export const DICTATION_POLL_MS = 2000;
+const DICTATION_POLL_MS = 2000;
 
 /** Tour phases that mean "capturing and running vision". Anything else ends the analysing state. */
 export function tourFetchingFor(event: string, payload: unknown): boolean | null {
@@ -50,7 +50,7 @@ export function trackAgentWatches(ids: ReadonlySet<string>, event: string, paylo
 let started = false;
 
 /** How often the hand-mode state is asked for as a backup to the events. */
-export const HAND_POLL_MS = 3000;
+const HAND_POLL_MS = 3000;
 
 /** The hand-mode orb signals from the `hand_status` command, or null for an answer that is not a status. */
 export function handSignalsFromStatus(r: unknown): { handActive: boolean; handArmed: boolean; handPaused: boolean } | null {

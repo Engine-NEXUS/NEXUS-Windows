@@ -86,12 +86,6 @@ function notifyLine(line: CaptionLineEvent, done: boolean): void {
   lineListeners.forEach((l) => l(line, done));
 }
 
-/** Subscribe to word reveal updates. Returns an unsubscribe function. */
-export function onCaptionUpdate(fn: Listener): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
 /** Subscribe to line-by-line replacement updates. Returns an unsubscribe function. */
 export function onCaptionLineUpdate(fn: LineListener): () => void {
   lineListeners.add(fn);

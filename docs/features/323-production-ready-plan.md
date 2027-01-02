@@ -8,7 +8,7 @@ the last column says what has to be true before one goes up.
 |---|---:|---|
 | Testing and CI | 8.5 | reached |
 | Documentation | 8.5 | reached |
-| Code quality | 6.5 | no function over 300 lines (14 left), the three copies of common code merged |
+| Code quality | 6.5 | no function over 300 lines (10 left); copies merged and unused code deleted (325 to 327); the parts of [328](328-code-quality-part-by-part.md) done |
 | Security | 6.5 | no known problem in a shipped package, tokens encrypted in the live database, history cleaned or keys replaced, installer signed |
 | Efficiency | 6 | memory and start time measured on the laptop, a limit written down and checked in each release |
 | Stability | 5.5 | a forced crash on the laptop ends one turn only; one week of daily use without a restart |

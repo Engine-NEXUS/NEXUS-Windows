@@ -89,7 +89,7 @@ export function isBusyWatchable(s: OrbSnapshot): boolean {
 }
 
 /** True when the orb says "speaking" but nothing is being said or shown. */
-export function isSpeakingStale(s: OrbSnapshot): boolean {
+function isSpeakingStale(s: OrbSnapshot): boolean {
   return (
     s.visible &&
     s.state === "speaking" &&

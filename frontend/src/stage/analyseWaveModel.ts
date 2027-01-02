@@ -23,7 +23,7 @@ export interface WaveParams {
  */
 export const DEFAULT_WAVE: WaveParams = { rings: 1, durationMs: 5600, leadMs: 80, staggerMs: 110, amp: 0.8 };
 
-export interface RingDraw {
+interface RingDraw {
   radius: number;
   thick: number;
   alpha: number;
@@ -49,7 +49,7 @@ export function farthestCorner(ox: number, oy: number, w: number, h: number): nu
 }
 
 /** Reduced motion: no travelling wave, one calm wash. */
-export const REDUCED_WASH_MS = 600;
+const REDUCED_WASH_MS = 600;
 
 /** Total time the animation can be on screen, ms. */
 export function totalMs(p: WaveParams = DEFAULT_WAVE, reduced = false): number {

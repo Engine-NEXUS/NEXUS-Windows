@@ -340,7 +340,7 @@ function reportSpeechStageFailure(): void {
     .catch((error: unknown) => console.warn("[SPEECH] Could not show stage failure:", error));
 }
 
-export async function playKokoro(
+async function playKokoro(
   text: string,
   voiceId: string | undefined,
   speed: number | undefined,

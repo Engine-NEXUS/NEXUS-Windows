@@ -63,5 +63,3 @@ export function Slider({
     </RadixSlider.Root>
   );
 }
-
-export default Slider;

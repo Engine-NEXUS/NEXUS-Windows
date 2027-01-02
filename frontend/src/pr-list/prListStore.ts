@@ -41,7 +41,7 @@ export interface GitHubFeedItem {
   mergeable?: boolean | null;
 }
 
-export interface GitHubOrgCard {
+interface GitHubOrgCard {
   id: string;
   name: string;
   division: string;
@@ -73,7 +73,7 @@ export interface GitHubRepoCard {
   pushed_at: string | null;
 }
 
-export interface GitHubStarredCard {
+interface GitHubStarredCard {
   id: number;
   name: string;
   full_name: string;
@@ -88,7 +88,7 @@ export interface GitHubStarredCard {
   updated_at: string;
 }
 
-export interface GitHubActivityStats {
+interface GitHubActivityStats {
   commits_pct: number;
   pull_requests_pct: number;
   code_review_pct: number;
@@ -136,7 +136,7 @@ export interface GitHubDashboardData {
   last_updated: string;
 }
 
-export const SAMPLE_FEED_ITEMS: GitHubFeedItem[] = [
+const SAMPLE_FEED_ITEMS: GitHubFeedItem[] = [
   {
     id: "item-1",
     number: 34,
@@ -219,7 +219,7 @@ export const SAMPLE_FEED_ITEMS: GitHubFeedItem[] = [
   },
 ];
 
-export const SAMPLE_ORGS: GitHubOrgCard[] = [
+const SAMPLE_ORGS: GitHubOrgCard[] = [
   {
     id: "org-1",
     name: "Team A",
@@ -238,7 +238,7 @@ export const SAMPLE_ORGS: GitHubOrgCard[] = [
   },
 ];
 
-export const SAMPLE_REPOS: GitHubRepoCard[] = [
+const SAMPLE_REPOS: GitHubRepoCard[] = [
   {
     id: 101,
     name: "ultron",
@@ -313,7 +313,7 @@ export const SAMPLE_REPOS: GitHubRepoCard[] = [
   },
 ];
 
-export const SAMPLE_STARRED: GitHubStarredCard[] = [
+const SAMPLE_STARRED: GitHubStarredCard[] = [
   {
     id: 201,
     name: "tauri",
@@ -359,12 +359,11 @@ export const SAMPLE_STARRED: GitHubStarredCard[] = [
 ];
 
 export type SubPage = "feed" | "repos" | "pull_requests" | "issues" | "organizations" | "starred";
-export type AccountFilter = "all" | "organization" | "personal";
-export type AttentionFilter = "all" | "pull_requests" | "issues";
-export type { ThemeMode };
+type AccountFilter = "all" | "organization" | "personal";
+type AttentionFilter = "all" | "pull_requests" | "issues";
 
 /** Derive title for PR list based on repository name. */
-export function derivePrListTitle(repo: string): string {
+function derivePrListTitle(repo: string): string {
   const trimmed = repo.trim();
   if (!trimmed || trimmed === "all repositories") {
     return "Open pull requests";

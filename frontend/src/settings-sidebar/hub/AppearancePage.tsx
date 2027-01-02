@@ -93,28 +93,6 @@ export function initWindowBorderColor() {
   }
 }
 
-function PhoneMockup() {
-  return (
-    <>
-      <div className="hx-phone-notch" />
-      <div className="hx-mock-header">
-        <div className="hx-mock-line hx-mock-line--short" />
-      </div>
-      <div className="hx-mock-card">
-        <div className="hx-mock-row">
-          <div className="hx-mock-line hx-mock-line--med" />
-          <div className="hx-mock-switch is-on" />
-        </div>
-        <div className="hx-mock-line hx-mock-line--long" />
-      </div>
-      <div className="hx-mock-card">
-        <div className="hx-mock-line hx-mock-line--med" />
-        <div className="hx-mock-line hx-mock-line--short" />
-      </div>
-    </>
-  );
-}
-
 export function AppearancePage({ themeMode, onTheme }: AppearancePageProps) {
   const [selectedTheme, setSelectedTheme] = useState<ThemeChoice>(() => themeMode);
   const [variant, setVariant] = useState<TransitionVariant>(() => {
@@ -227,7 +205,21 @@ export function AppearancePage({ themeMode, onTheme }: AppearancePageProps) {
             tabIndex={0}
           >
             <div className="hx-phone-frame hx-phone-frame--light">
-              <PhoneMockup />
+              <div className="hx-phone-notch" />
+              <div className="hx-mock-header">
+                <div className="hx-mock-line hx-mock-line--short" />
+              </div>
+              <div className="hx-mock-card">
+                <div className="hx-mock-row">
+                  <div className="hx-mock-line hx-mock-line--med" />
+                  <div className="hx-mock-switch is-on" />
+                </div>
+                <div className="hx-mock-line hx-mock-line--long" />
+              </div>
+              <div className="hx-mock-card">
+                <div className="hx-mock-line hx-mock-line--med" />
+                <div className="hx-mock-line hx-mock-line--short" />
+              </div>
             </div>
             <div className="hx-mock-footer">
               <span className="hx-mock-label">Light</span>
@@ -246,7 +238,21 @@ export function AppearancePage({ themeMode, onTheme }: AppearancePageProps) {
             tabIndex={0}
           >
             <div className="hx-phone-frame hx-phone-frame--dark">
-              <PhoneMockup />
+              <div className="hx-phone-notch" />
+              <div className="hx-mock-header">
+                <div className="hx-mock-line hx-mock-line--short" />
+              </div>
+              <div className="hx-mock-card">
+                <div className="hx-mock-row">
+                  <div className="hx-mock-line hx-mock-line--med" />
+                  <div className="hx-mock-switch is-on" />
+                </div>
+                <div className="hx-mock-line hx-mock-line--long" />
+              </div>
+              <div className="hx-mock-card">
+                <div className="hx-mock-line hx-mock-line--med" />
+                <div className="hx-mock-line hx-mock-line--short" />
+              </div>
             </div>
             <div className="hx-mock-footer">
               <span className="hx-mock-label">Dark</span>

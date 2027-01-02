@@ -28,16 +28,12 @@ use std::path::PathBuf;
 #[derive(Debug, Deserialize)]
 struct ModelManifest {
     version: String,
-    #[allow(dead_code)]
-    updated_at: Option<String>,
     files: BTreeMap<String, FileMeta>,
 }
 
 #[derive(Debug, Deserialize)]
 struct FileMeta {
     sha256: String,
-    #[allow(dead_code)]
-    size: u64,
 }
 
 /// Directory where downloaded model files live (under app data).
@@ -74,12 +70,6 @@ fn installed_version(dir: &PathBuf) -> Option<String> {
     } else {
         Some(v)
     }
-}
-
-/// Whether the downloaded model dir is usable (ONNX present).
-#[allow(dead_code)]
-pub fn downloaded_model_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    usable_model_dir(model_dir(app)?)
 }
 
 /// Resolve the Worker base URL from the active session.
@@ -242,7 +232,6 @@ mod tests {
         assert_eq!(m.version, "2026-09-17-01");
         assert_eq!(m.files.len(), 2);
         assert!(m.files.contains_key("nexus_nlu.onnx"));
-        assert_eq!(m.files["labels.json"].size, 4);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use tokio::sync::Mutex;
 
 pub const SAMPLE_RATE: u32 = 24_000;
 /// Max phoneme characters per model call (matches the reference KPipeline budget).
-#[allow(dead_code)]
+#[cfg(test)]
 pub const MAX_PHONEME_CHARS: usize = 510;
 const STYLE_DIM: usize = 256;
 const PACK_ROWS: usize = 510;
@@ -142,7 +142,6 @@ const VOCAB: &[(char, i64)] = &[
     ('\u{1D7B}', 177),
 ];
 
-
 fn vocab_id(c: char) -> Option<i64> {
     VOCAB.iter().find(|(ch, _)| *ch == c).map(|(_, id)| *id)
 }
@@ -158,7 +157,7 @@ pub fn token_ids(phonemes: &str) -> Vec<i64> {
 }
 
 /// Distinct phoneme characters not in the model vocabulary.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn unknown_phonemes(phonemes: &str) -> Vec<char> {
     let mut out: Vec<char> = Vec::new();
     for c in phonemes.chars() {

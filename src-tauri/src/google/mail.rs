@@ -1,10 +1,8 @@
 #![allow(dead_code)]
 
 use super::types::{
-    DeadlineUpdate, DraftReceipt, GoogleError, MailMessage, MailThread, SendReceipt,
-    ThreadUpdateEvent, ThreadWatchTarget, WatchStatus,
+    DeadlineUpdate, GoogleError, MailMessage, ThreadUpdateEvent, ThreadWatchTarget,
 };
-use base64::{engine::general_purpose::URL_SAFE, Engine as _};
 use regex::Regex;
 use serde_json::Value;
 
@@ -95,41 +93,6 @@ impl MailService {
         }
     }
 
-    /// Encodes to RFC 2822 base64url for Gmail API `raw` field.
-    pub fn encode_rfc2822(to: &str, subject: &str, body: &str) -> String {
-        let rfc = format!(
-            "To: {}\r\nSubject: {}\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\n{}",
-            to, subject, body
-        );
-        URL_SAFE.encode(rfc)
-    }
-
-    /// Parse Gmail thread list response into structured `MailThread` objects.
-    pub fn parse_threads_json(json: &Value) -> Result<Vec<MailThread>, GoogleError> {
-        let threads = json
-            .get("threads")
-            .and_then(|t| t.as_array())
-            .ok_or_else(|| GoogleError::SerializationError("Missing threads array in response".into()))?;
-
-        let mut list = Vec::new();
-        for t in threads {
-            let id = t.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            let snippet = t.get("snippet").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-            let history_id = t.get("historyId").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-            list.push(MailThread {
-                id,
-                snippet,
-                history_id,
-                sender: String::new(),
-                subject: String::new(),
-                timestamp_ms: 0,
-                is_unread: false,
-            });
-        }
-        Ok(list)
-    }
-
     /// Parse Gmail message payload JSON into structured `MailMessage`.
     pub fn parse_message_json(json: &Value) -> Result<MailMessage, GoogleError> {
         let id = json.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -170,30 +133,8 @@ impl MailService {
         })
     }
 
-    /// Parse send receipt JSON response from Gmail API
-    pub fn parse_send_receipt_json(json: &Value, recipient: &str, subject: &str) -> Result<SendReceipt, GoogleError> {
-        let message_id = json.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        let thread_id = json.get("threadId").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        Ok(SendReceipt {
-            message_id,
-            thread_id,
-            recipient: recipient.to_string(),
-            subject: subject.to_string(),
-        })
-    }
-
-    /// Parse draft receipt JSON response from Gmail API
-    pub fn parse_draft_receipt_json(json: &Value, recipient: &str) -> Result<DraftReceipt, GoogleError> {
-        let draft_id = json.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        let thread_id = json.pointer("/message/threadId").and_then(|v| v.as_str()).map(|s| s.to_string());
-        Ok(DraftReceipt {
-            draft_id,
-            thread_id,
-            recipient: recipient.to_string(),
-        })
-    }
-
     /// Construct a new `ThreadWatchTarget` recording initial thread state and any existing deadline.
+    #[cfg(test)]
     pub fn create_thread_watch(
         watch_id: String,
         thread_id: String,
@@ -225,7 +166,7 @@ impl MailService {
             message_count: initial_messages.len(),
             created_at_ms: now,
             last_checked_ms: now,
-            status: WatchStatus::Active,
+            status: super::types::WatchStatus::Active,
         }
     }
 
@@ -271,6 +212,7 @@ impl MailService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::google::types::WatchStatus;
 
     #[test]
     fn test_create_thread_watch_and_diff_deadline() {
@@ -381,25 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn test_receipt_parsing() {
-        let send_raw = serde_json::json!({
-            "id": "18ac5d7e3",
-            "threadId": "18ac5d7e3"
-        });
-        let send = MailService::parse_send_receipt_json(&send_raw, "boss@company.com", "Status Update").unwrap();
-        assert_eq!(send.message_id, "18ac5d7e3");
-        assert_eq!(send.recipient, "boss@company.com");
-
-        let draft_raw = serde_json::json!({
-            "id": "draft_9921",
-            "message": { "id": "msg_8842", "threadId": "th_123" }
-        });
-        let draft = MailService::parse_draft_receipt_json(&draft_raw, "team@nexus.internal").unwrap();
-        assert_eq!(draft.draft_id, "draft_9921");
-        assert_eq!(draft.recipient, "team@nexus.internal");
-    }
-
-    #[test]
     fn test_deadline_extension_parsing() {
         let email = "Dear students, the project submission deadline has been extended to tomorrow at 5:00 PM. Please make sure your code is pushed.";
         let res = MailService::parse_deadline_update(email);
@@ -443,17 +366,6 @@ mod tests {
     fn test_reject_routine_email() {
         let email = "Hey, are we still meeting for lunch today? Let me know!";
         assert!(MailService::parse_deadline_update(email).is_none());
-    }
-
-    #[test]
-    fn test_encode_rfc2822() {
-        let encoded = MailService::encode_rfc2822("test@example.com", "Hello", "How are you?");
-        assert!(!encoded.is_empty());
-        let decoded_bytes = URL_SAFE.decode(&encoded).unwrap();
-        let decoded = String::from_utf8(decoded_bytes).unwrap();
-        assert!(decoded.contains("To: test@example.com"));
-        assert!(decoded.contains("Subject: Hello"));
-        assert!(decoded.contains("How are you?"));
     }
 
     #[test]

@@ -1,5 +1,3 @@
-// Pure model for the Administrator check panel (no DOM): which state the panel is in and how it ends.
-export type CeremonyPhase = "scanning" | "pass" | "fail";
 export type PanelState = "hidden" | "scanning" | "pass" | "fail";
 
 export const TICKS = 60;

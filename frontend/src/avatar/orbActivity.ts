@@ -124,7 +124,7 @@ export function normalizeOrbDesigns(raw: unknown): Record<string, string> {
 }
 
 /** Shortest time a shown activity stays up before another may replace it (stops flicker on rapid flips). */
-export const MIN_DWELL_MS = 350;
+const MIN_DWELL_MS = 350;
 
 export interface Settled {
   activity: OrbActivity;

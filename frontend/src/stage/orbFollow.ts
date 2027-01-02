@@ -35,7 +35,7 @@ export function subscribeOrbFollow(fn: () => void): () => void {
   };
 }
 
-export const RECEIPT_GAP = 8;
+const RECEIPT_GAP = 8;
 /** Where the orb sat and where the agent bar rests: the card goes here when the orb closes (px from the top edge). */
 export const TOP_REST = 6;
 

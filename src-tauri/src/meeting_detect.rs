@@ -163,7 +163,7 @@ impl MeetingState {
     /// Unused in production (the tray uses `toggle_pause`), but exercised by
     /// the unit tests in this file. Kept for the test suite and as a stable
     /// API for future callers (e.g. a settings-window toggle).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn set_paused(&self, paused: bool) {
         self.manual_pause.store(paused, Ordering::Relaxed);
     }
@@ -650,7 +650,6 @@ mod tests {
         let st3 = MeetingState::new();
         assert!(!st3.should_suppress_tts());
     }
-
 
     #[test]
     fn test_meeting_state_default() {

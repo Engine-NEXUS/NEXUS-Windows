@@ -18,13 +18,6 @@ use windows::Graphics::Imaging::{BitmapDecoder, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
 
-/// True when an OcrEngine can be created on this machine (language pack
-/// present). Cheap; call once per screen-analysis turn.
-#[allow(dead_code)]
-pub fn is_available() -> bool {
-    engine().is_some()
-}
-
 fn engine() -> Option<OcrEngine> {
     // Try user-profile languages first, then explicit en-us.
     if let Ok(e) = OcrEngine::TryCreateFromUserProfileLanguages() {
@@ -185,13 +178,6 @@ pub fn recognize_bgra(bgra: &[u8], w: u32, h: u32) -> Option<Vec<Vec<crate::ghos
 /// OCR text of one screen region, no rects.
 pub fn capture_region_text(x: i32, y: i32, w: i32, h: i32) -> Option<String> {
     capture_region_text_rects(x, y, w, h).map(|(t, _)| t)
-}
-
-/// OCR text only (no rects) — convenience wrapper.
-#[allow(dead_code)]
-pub fn capture_screen_text_only() -> Option<String> {
-    let (mw, mh) = crate::screen::primary_monitor_size()?;
-    capture_region_text_rects(0, 0, mw, mh).map(|(t, _)| t)
 }
 
 #[cfg(test)]

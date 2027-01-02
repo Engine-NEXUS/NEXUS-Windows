@@ -849,8 +849,6 @@ pub fn dwell_ms(words: usize) -> u64 {
 pub enum EndReason {
     Done,
     Cancelled,
-    #[allow(dead_code)]
-    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

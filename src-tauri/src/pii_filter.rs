@@ -74,7 +74,7 @@ pub(crate) fn unmask(text: &str, marks: &[(String, String)]) -> String {
 }
 
 /// Count PII hits without redacting (for logging/telemetry).
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn count_hits(input: &str) -> usize {
     let p = patterns();
     p.email.find_iter(input).count()

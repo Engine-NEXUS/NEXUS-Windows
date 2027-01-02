@@ -185,6 +185,7 @@ mod meeting_detect;
 mod mic_permissions;
 #[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake")))]
 mod mic_probe;
+#[cfg(target_os = "linux")]
 mod mpris;
 pub(crate) mod media_player;
 mod architect;
@@ -1390,8 +1391,6 @@ pub fn run() {
             window_manager::get_pending_loading_rect,
             network::open_session,
             network::send_transcript,
-            network::cancel_session,
-            network::close_session,
             orchestrator::orchestrator_process,
             orchestrator::orchestrator_cancel,
             orchestrator::orchestrator_done,

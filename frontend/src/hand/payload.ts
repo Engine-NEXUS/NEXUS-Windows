@@ -95,7 +95,7 @@ export function median(xs: number[]): number {
 }
 
 /** GPU is the default; only if it is slow on THIS machine is the CPU path worth timing as well. */
-export const GPU_GOOD_ENOUGH_MS = 30;
+const GPU_GOOD_ENOUGH_MS = 30;
 
 export function needsCpuTrial(gpuMs: number[]): boolean {
   return median(gpuMs) > GPU_GOOD_ENOUGH_MS;

@@ -16,18 +16,9 @@ export interface StageRect {
   h: number;
 }
 
-export const STAGE_GAP_PX = 12;
-export const STAGE_TASKBAR_PX = 48;
-export const LOADING_SIZE_PX = 80;
-export const LOADING_INSET_X_PX = 7;
-export const LOADING_INSET_Y_PX = 9;
-
-export const PANEL_SIZES: Record<string, { w: number; h: number }> = {
-  sidebar: { w: 400, h: 1000 },
-  "pr-list": { w: 400, h: 1000 },
-  architect: { w: 900, h: 1000 },
-};
-
+const STAGE_GAP_PX = 12;
+const STAGE_TASKBAR_PX = 48;
+const LOADING_SIZE_PX = 80;
 /** Bottom-right docked panel rect (all sidebars share this math). */
 export function dockRect(
   panelW: number,

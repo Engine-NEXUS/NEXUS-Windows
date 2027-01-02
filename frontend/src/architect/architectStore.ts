@@ -10,7 +10,7 @@ export interface ArchitectLayer {
   sample_files: string[];
 }
 
-export interface ArchitectEdge {
+interface ArchitectEdge {
   id: string;
   source: string;
   target: string;
@@ -45,12 +45,12 @@ export interface FileNodeInfo {
   is_circular: boolean;
 }
 
-export interface CircularDependency {
+interface CircularDependency {
   chain: string[];
   risk: string;
 }
 
-export interface HotspotItem {
+interface HotspotItem {
   file: string;
   in_degree: number;
   risk: "high" | "critical" | string;
@@ -81,7 +81,7 @@ export type ArchitectProgress =
   | { type: "Complete"; stage: string }
   | { type: "Failed"; stage: string; error: string };
 
-export type ViewMode = "layers" | "files" | "hotspots" | "cycles";
+type ViewMode = "layers" | "files" | "hotspots" | "cycles";
 
 interface ArchitectState {
   owner: string;

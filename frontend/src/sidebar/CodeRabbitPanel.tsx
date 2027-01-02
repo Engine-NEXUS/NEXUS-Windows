@@ -5,7 +5,7 @@ import { open as openExternal } from "@tauri-apps/plugin-shell";
 import { ReviewControls } from "./ReviewControls";
 import { KpiGrid, KpiTile, Pill, SegPill, SeverityPill, SvButton, SvCard, SvChip, SvIcon, severityOf, type PillTone, type SvIconName } from "./kit/system";
 
-export interface CodeRabbitFinding {
+interface CodeRabbitFinding {
   id: string;
   file: string;
   lineRange: string;
@@ -33,7 +33,7 @@ export interface CodeRabbitReviewData {
   failedCheck?: { name?: string | null; url?: string | null };
 }
 
-export interface CodeRabbitPrSummary {
+interface CodeRabbitPrSummary {
   prNumber: number;
   title: string;
   author: string;
@@ -60,7 +60,7 @@ const VERDICT_LABEL: Record<string, string> = {
 };
 
 /** The verdict as a pill: a word and a shape (solid, outline, dashed), never colour alone. */
-export function verdictLook(v: string): { tone: PillTone; icon: SvIconName; label: string } {
+function verdictLook(v: string): { tone: PillTone; icon: SvIconName; label: string } {
   switch (v) {
     case "APPROVE":
       return { tone: "solid", icon: "check", label: VERDICT_LABEL.APPROVE };
@@ -74,7 +74,7 @@ export function verdictLook(v: string): { tone: PillTone; icon: SvIconName; labe
 }
 
 /** The severity filter's buttons and how many findings each holds; the first button is "All". */
-export function severityFilters(findings: Pick<CodeRabbitFinding, "severity">[]): { label: string; word: string | null; count: number }[] {
+function severityFilters(findings: Pick<CodeRabbitFinding, "severity">[]): { label: string; word: string | null; count: number }[] {
   const count = (w: string) => findings.filter((f) => severityOf(f.severity).word === w).length;
   return [
     { label: `All ${findings.length}`, word: null, count: findings.length },
@@ -85,7 +85,7 @@ export function severityFilters(findings: Pick<CodeRabbitFinding, "severity">[])
 }
 
 /** The findings that pass the filter, worst first (stable inside a severity). */
-export function visibleFindings<T extends Pick<CodeRabbitFinding, "severity">>(findings: T[], word: string | null): T[] {
+function visibleFindings<T extends Pick<CodeRabbitFinding, "severity">>(findings: T[], word: string | null): T[] {
   return findings
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => word === null || severityOf(f.severity).word === word)

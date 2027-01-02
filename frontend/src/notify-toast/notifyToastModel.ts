@@ -1,5 +1,5 @@
 /** One label/value line under the headline (built in Rust: notify_toast::headline_and_rows). */
-export interface ToastRow {
+interface ToastRow {
   label: string;
   value: string;
 }

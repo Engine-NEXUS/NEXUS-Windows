@@ -5,18 +5,10 @@
 //! and structured video-to-journal digestion integrated into `diary.rs`.
 
 use crate::system_center::slot_str;
-use crate::center::{ConfirmKind, SubCenter, Validity};
+use crate::center::{SubCenter, Validity};
 use crate::diary;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-
-/// Actions this center owns.
-#[allow(dead_code)]
-pub const ACTIONS: &[&str] = &[
-    "youtube_search",
-    "youtube_transcript",
-    "youtube_journal",
-];
 
 pub struct YouTubeCenter;
 
@@ -33,9 +25,6 @@ impl Default for YouTubeCenter {
 }
 
 impl SubCenter for YouTubeCenter {
-    fn name(&self) -> &'static str {
-        "YouTubeCenter"
-    }
 
     fn validate(&self, action: &str, slots: &Value) -> Validity {
         match action {
@@ -77,31 +66,6 @@ impl SubCenter for YouTubeCenter {
                 reason: "not_a_youtube_action",
                 prompt: "That's not a recognized YouTube command, sir.".to_string(),
             },
-        }
-    }
-
-    fn confirm_kind(&self, action: &str, slots: &Value) -> ConfirmKind {
-        match action {
-            "youtube_search" => {
-                let query = slot_str(slots, "query");
-                ConfirmKind::RepeatBack {
-                    ack: format!("Searching YouTube for {}, sir.", query),
-                }
-            }
-            "youtube_transcript" => ConfirmKind::RepeatBack {
-                ack: "Extracting video transcript, sir.".to_string(),
-            },
-            "youtube_journal" => {
-                let target = if !slot_str(slots, "url").is_empty() {
-                    "this video"
-                } else {
-                    "that topic"
-                };
-                ConfirmKind::RepeatBack {
-                    ack: format!("Analyzing {} and creating a journal entry, sir.", target),
-                }
-            }
-            _ => ConfirmKind::None,
         }
     }
 }
@@ -191,15 +155,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_youtube_center_name_and_actions() {
-        let center = YouTubeCenter::new();
-        assert_eq!(center.name(), "YouTubeCenter");
-        assert!(ACTIONS.contains(&"youtube_search"));
-        assert!(ACTIONS.contains(&"youtube_transcript"));
-        assert!(ACTIONS.contains(&"youtube_journal"));
-    }
-
-    #[test]
     fn test_youtube_validation() {
         let center = YouTubeCenter::new();
 
@@ -219,13 +174,5 @@ mod tests {
             center.validate("unknown_action", &valid_search),
             Validity::Invalid { .. }
         ));
-    }
-
-    #[test]
-    fn test_youtube_confirm_kind() {
-        let center = YouTubeCenter::new();
-        let search = json!({ "query": "Iron Man" });
-        let confirm = center.confirm_kind("youtube_search", &search);
-        assert!(matches!(confirm, ConfirmKind::RepeatBack { ack } if ack.contains("Iron Man")));
     }
 }

@@ -2,13 +2,14 @@
   124 server/worker/src/index.ts
   124 src-tauri/src/intent_parser.rs
   114 src-tauri/src/wakeword_oww.rs
-   62 src-tauri/src/memcore/store.rs
    61 src-tauri/src/orchestrator.rs
+   60 src-tauri/src/memcore/store.rs
    57 src-tauri/src/app_registry.rs
    50 frontend/src/sidebar/devStack.tsx
    42 frontend/src/settings-sidebar/McpServersPanel.tsx
    42 frontend/src/theme/animated-theme-toggler.tsx
    38 frontend/src/settings-sidebar/SettingsSidebarApp.tsx
+   34 frontend/src/settings-sidebar/hub/AppearancePage.tsx
    34 src-tauri/src/vision.rs
    31 frontend/src/sidebar/sidebarStore.ts
    30 frontend/src/settings/SettingsApp.tsx

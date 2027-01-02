@@ -55,7 +55,7 @@ export interface ConfirmationData {
 
 // ─── Feature 86: Spatial analysis data ──────────────────────────────
 
-export interface SpatialDetailRow {
+interface SpatialDetailRow {
   title: string;
   value: string;
 }
@@ -79,7 +79,7 @@ export interface SpatialData {
   review?: ForegroundReviewMeta;
 }
 
-export interface ForegroundReviewMeta {
+interface ForegroundReviewMeta {
   id: string;
   created_at: string;
   target_app: string;
@@ -109,7 +109,7 @@ import type { CodeRabbitReviewData } from "./CodeRabbitPanel";
 import type { StackPayload, StackProgress, StackLogoPatch } from "./stackTypes";
 
 /** Overlay late-arriving logos onto a stack payload without touching anything else. */
-export function applyLogoPatch(data: StackPayload, patch: StackLogoPatch): StackPayload {
+function applyLogoPatch(data: StackPayload, patch: StackLogoPatch): StackPayload {
   const logos = patch.logos || {};
   return {
     ...data,

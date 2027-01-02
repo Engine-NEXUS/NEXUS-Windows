@@ -1,7 +1,7 @@
 // Pure model rules for the Speech Pill (window, trim, visibility decisions, injected clock).
 
-export const PARTIAL_WINDOW_WORDS = 5;
-export const FINAL_CAP_WORDS = 12;
+const PARTIAL_WINDOW_WORDS = 5;
+const FINAL_CAP_WORDS = 12;
 export const FINAL_LINGER_MS = 4000;
 
 export interface SpeechPillState {
@@ -196,7 +196,7 @@ export class SpeechPillModel {
 // ─── Letter-by-letter typing of the pill text ───────────────────────────────────────────────
 
 /** Typing speed (characters per second) for short texts. */
-export const TYPE_CPS = 55;
+const TYPE_CPS = 55;
 /** A text never takes longer than this to finish typing, however long it is. */
 export const TYPE_MAX_MS = 500;
 

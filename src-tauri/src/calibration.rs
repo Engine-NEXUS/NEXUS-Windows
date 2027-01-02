@@ -84,16 +84,6 @@ pub fn clamp_size(target: Target, size: u32) -> u32 {
     size.max(min).min(max)
 }
 
-/// Per-target size step for wheel events (+10 / −10).
-#[allow(dead_code)]
-pub fn wheel_step(delta_y: f64) -> i32 {
-    if delta_y < 0.0 {
-        10
-    } else {
-        -10
-    }
-}
-
 /// Defaults per target (waves default = the user invariant: wherever
 /// wakeup is, waves are; loading default ≈ today's top-right corner).
 pub fn default_draft(target: Target) -> Draft {
@@ -621,13 +611,6 @@ mod tests {
         assert_eq!(clamp_size(Target::Loading, 10), 40);
         assert_eq!(clamp_size(Target::Loading, 80), 80);
         assert_eq!(clamp_size(Target::Loading, 200), 160);
-    }
-
-    #[test]
-    fn test_wheel_step_sign() {
-        assert_eq!(wheel_step(-100.0), 10); // up = grow
-        assert_eq!(wheel_step(0.0), -10); // down/zero = shrink
-        assert_eq!(wheel_step(42.0), -10);
     }
 
     #[test]

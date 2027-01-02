@@ -37,5 +37,3 @@ export function GlassFilter() {
     </svg>
   );
 }
-
-export default GlassFilter;

@@ -15,9 +15,6 @@ export function sizeClamp(target: CalibrationTarget): [number, number] {
   return target === "loading" ? [40, 160] : [100, 400];
 }
 
-/** Magnetic snap distance in logical px (task §3): 20px to center/bottom. */
-export const SNAP_PX = 20;
-
 /**
  * Window position (physical px, top-left) → normalized center-anchored
  * pct, with gentle magnetic snap when within `snapPx` (physical) of the
@@ -84,8 +81,8 @@ export function wheelResize(
  * Orb/Waves map exactly (3px/step); Loading quantizes (1.2px/step —
  * callers must guard on px change so duplicate steps never invoke).
  */
-export const SLIDER_MIN = 0;
-export const SLIDER_MAX = 100;
+const SLIDER_MIN = 0;
+const SLIDER_MAX = 100;
 
 export function sliderToPx(target: CalibrationTarget, s01: number): number {
   const [min, max] = sizeClamp(target);

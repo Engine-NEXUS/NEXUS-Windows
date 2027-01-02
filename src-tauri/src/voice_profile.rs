@@ -284,7 +284,7 @@ impl VoiceProfile {
     }
 
     /// Get the number of enrolled embeddings.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn num_embeddings(&self) -> usize {
         self.embeddings.len()
     }
@@ -494,7 +494,7 @@ impl SpeakerVerifier {
 
     /// Add an accepted embedding to the profile (implicit enrollment).
     /// This grows the profile up to MAX_ENROLLMENT_VECTORS.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn implicit_enroll(&mut self, embedding: Vec<f32>) -> anyhow::Result<()> {
         if let Some(profile) = &mut self.profile {
             profile.add_embedding(embedding);
@@ -503,12 +503,6 @@ impl SpeakerVerifier {
         Ok(())
     }
 
-    /// Delete the voice profile.
-    #[allow(dead_code)]
-    pub fn delete(&mut self) -> anyhow::Result<()> {
-        self.profile = None;
-        delete_profile_file(&self.profile_path)
-    }
 }
 
 #[cfg(test)]
@@ -712,29 +706,6 @@ mod tests {
 
         // Clean up
         let _ = std::fs::remove_file(&profile_path);
-    }
-
-    #[test]
-    fn test_speaker_verifier_delete() {
-        let temp_dir = std::env::temp_dir().join("nexus_voice_profile_test3");
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let profile_path = temp_dir.join("voice_profile.json");
-        let _ = std::fs::remove_file(&profile_path);
-
-        let mut verifier = SpeakerVerifier::new(profile_path.clone()).unwrap();
-        verifier
-            .enroll(
-                vec![vec![0.5; EMBEDDING_DIM], vec![0.51; EMBEDDING_DIM], vec![0.49; EMBEDDING_DIM]],
-                DEFAULT_THRESHOLD,
-                vec!["nexus".to_string()],
-            )
-            .unwrap();
-        assert!(verifier.is_enrolled());
-        assert!(profile_path.exists());
-
-        verifier.delete().unwrap();
-        assert!(!verifier.is_enrolled());
-        assert!(!profile_path.exists());
     }
 
     #[test]

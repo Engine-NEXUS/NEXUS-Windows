@@ -2,12 +2,6 @@
 
 use super::types::GoogleError;
 
-pub const GOOGLE_SCOPES: &[&str] = &[
-    "https://www.googleapis.com/auth/gmail.modify",
-    "https://www.googleapis.com/auth/calendar",
-    "https://www.googleapis.com/auth/photoslibrary.readonly",
-];
-
 pub struct GoogleAuth;
 
 impl GoogleAuth {
@@ -30,10 +24,6 @@ impl GoogleAuth {
         Err(GoogleError::AuthRequired)
     }
 
-    /// Check if Google account is currently authenticated with a valid token.
-    pub fn is_authenticated() -> bool {
-        Self::get_access_token().is_ok()
-    }
 }
 
 // ─── Unit Tests ──────────────────────────────────────────────────────────────
@@ -58,7 +48,6 @@ mod tests {
         std::env::set_var("GOOGLE_ACCESS_TOKEN", "mock_ya29_token_123");
         let token = GoogleAuth::get_access_token().unwrap();
         assert_eq!(token, "mock_ya29_token_123");
-        assert!(GoogleAuth::is_authenticated());
         std::env::remove_var("GOOGLE_ACCESS_TOKEN");
     }
 }

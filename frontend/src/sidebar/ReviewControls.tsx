@@ -39,7 +39,7 @@ const USAGE_POLL_MS = 30_000;
 const JOB_POLL_MS = 3_000;
 
 /** Spinner + sweeping bar + elapsed time while a review runs (reviews take 2 to 15 minutes). */
-export const ReviewingIndicator: React.FC<{ label: string; startedMs: number; hint: string }> = ({ label, startedMs, hint }) => {
+const ReviewingIndicator: React.FC<{ label: string; startedMs: number; hint: string }> = ({ label, startedMs, hint }) => {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);

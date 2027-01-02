@@ -32,7 +32,7 @@ export interface ChipItem {
   firing?: FiredNotice;
 }
 
-export function ReminderChipList({ items, extra, now, startedAt }: { items: ChipItem[]; extra: number; now: number; startedAt: Record<string, number> }) {
+function ReminderChipList({ items, extra, now, startedAt }: { items: ChipItem[]; extra: number; now: number; startedAt: Record<string, number> }) {
   return (
     <>
       {items.map(({ event, firing }) => {

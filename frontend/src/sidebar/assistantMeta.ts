@@ -6,9 +6,6 @@ import type { SvIconName } from "./kit/system";
  */
 export type AssistantKind = "conflict" | "confirmation" | "event" | "pr-review" | "pr-list" | "repo" | "research" | "answer" | "whatsapp" | "mail" | "screentime";
 
-/** Kinds that render their own full view (with their own header) from `analysis.kind`. */
-export const OWN_VIEW_KINDS: readonly AssistantKind[] = ["whatsapp", "mail", "screentime"];
-
 export interface AssistantInput {
   conflict: boolean;
   confirmation: boolean;

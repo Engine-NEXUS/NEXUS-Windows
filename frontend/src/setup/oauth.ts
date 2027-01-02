@@ -31,14 +31,14 @@ export function setSidecarBaseUrl(url: string): void {
 // ---- PKCE utilities ----
 
 /** Generate a cryptographically random PKCE code verifier (43-128 chars). */
-export function generateCodeVerifier(): string {
+function generateCodeVerifier(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return base64UrlEncode(bytes);
 }
 
 /** Derive the code challenge from the verifier (SHA-256, base64url). */
-export async function generateCodeChallenge(verifier: string): Promise<string> {
+async function generateCodeChallenge(verifier: string): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(verifier);
   const hash = await crypto.subtle.digest("SHA-256", data);

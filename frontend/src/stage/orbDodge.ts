@@ -36,14 +36,12 @@ export interface DodgeState {
 
 export const DODGE_START: DodgeState = { offset: 0, side: 0, awaySince: null, last: null };
 
-export const NEAR_PX = 10;
+const NEAR_PX = 10;
 export const CLEAR_PX = 12;
-// Larger than NEAR_PX on purpose: the orb must not return into the trigger zone and bounce.
-export const RETURN_MARGIN_PX = 16;
 export const RETURN_DELAY_MS = 120;
 // A cursor must travel at least this far between two ticks to count as pushing the orb.
-export const MOVE_PX = 3;
-export const EDGE_PX = 8;
+const MOVE_PX = 3;
+const EDGE_PX = 8;
 // The orb only ever steps this far from home, however far the cursor keeps going.
 // Past this range the cursor simply crosses the orb (the stage is click-through, nothing is blocked)
 // and the orb is still close enough to come straight back instead of running to a screen corner.

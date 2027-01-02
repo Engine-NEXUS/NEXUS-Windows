@@ -382,9 +382,9 @@ async function setupCommandDetectionListener() {
   }
 }
 
-export type SttTurnOwnership = "verified" | "uncertain" | "rejected" | "unenrolled";
+type SttTurnOwnership = "verified" | "uncertain" | "rejected" | "unenrolled";
 
-export interface SttTranscriptTurn {
+interface SttTranscriptTurn {
   session?: number;
   text?: string;
   raw_text?: string;
@@ -401,7 +401,7 @@ export interface SttTranscriptTurn {
   stt_error?: string | null;
 }
 
-export type SttTranscriptPayload = string | SttTranscriptTurn;
+type SttTranscriptPayload = string | SttTranscriptTurn;
 
 async function setupSttTranscriptListener() {
   try {

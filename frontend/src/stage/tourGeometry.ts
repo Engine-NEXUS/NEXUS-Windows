@@ -60,7 +60,7 @@ export function motionFor(category: string | undefined, target: Rect | null, scr
   }
 }
 
-export type Side = "right" | "left" | "below" | "above" | "inside" | "default";
+type Side = "right" | "left" | "below" | "above" | "inside" | "default";
 
 export interface Placement {
   box: Rect;
@@ -71,7 +71,7 @@ export interface Placement {
 
 export const GAP = 28;
 export const MARGIN = 16;
-export const TARGET_PAD = 8;
+const TARGET_PAD = 8;
 const LARGE_TARGET_FRACTION = 0.6;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));

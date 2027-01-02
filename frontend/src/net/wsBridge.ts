@@ -274,7 +274,7 @@ let cachedConfig: { url: string; token: string; userId: string; deviceId: string
  * Load server config from Rust (reads nexus-config.json).
  * Falls back to build-time env vars if not in Tauri or if the IPC call fails.
  */
-export async function getServerConfig(): Promise<{ url: string; token: string; userId: string; deviceId: string }> {
+async function getServerConfig(): Promise<{ url: string; token: string; userId: string; deviceId: string }> {
   if (cachedConfig) return cachedConfig;
 
   if (isTauri()) {
@@ -307,7 +307,7 @@ export async function getServerConfig(): Promise<{ url: string; token: string; u
  * No WebSocket connection is made (serverless HTTP architecture).
  * The Worker is called on-demand when sendTranscript() is invoked.
  */
-export async function openSession(
+async function openSession(
   url?: string,
   token?: string,
   userId?: string,
@@ -385,18 +385,6 @@ export async function sendTranscript(text: string): Promise<void> {
   } else {
     await tauriInvoke("send_transcript", { text });
   }
-}
-
-/** Cancel the current turn. */
-export async function cancelSession(): Promise<void> {
-  if (!isTauri()) return;
-  await tauriInvoke("cancel_session", {});
-}
-
-export async function closeSession(): Promise<void> {
-  if (!isTauri()) return;
-  sessionOpen = false;
-  await tauriInvoke("close_session", {});
 }
 
 interface ServerEvent {

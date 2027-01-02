@@ -200,19 +200,3 @@ fn forget_dead_brain() {
     }
 }
 
-/// Check if the brain server is running.
-pub fn is_brain_running() -> bool {
-    forget_dead_brain();
-    BRAIN_RUNNING.load(Ordering::Relaxed) || is_brain_responsive()
-}
-
-/// Kill the brain server (called on app shutdown).
-pub fn kill_brain() {
-    let mut guard = BRAIN_CHILD.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(mut child) = guard.take() {
-        let _ = child.kill();
-        let _ = child.wait();
-        tracing::info!("[lazy_brain] brain server killed");
-    }
-    BRAIN_RUNNING.store(false, Ordering::Relaxed);
-}

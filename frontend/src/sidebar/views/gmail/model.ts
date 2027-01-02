@@ -22,7 +22,7 @@ export function isMailPayload(v: unknown): v is MailPayload {
 }
 
 /** Display order of the groups: the ones that cost the most if missed come first. */
-export const CATEGORY_ORDER = ["exam", "deadline", "database", "github", "hackathon", "internship", "other"] as const;
+const CATEGORY_ORDER = ["exam", "deadline", "database", "github", "hackathon", "internship", "other"] as const;
 
 const LABELS: Record<string, string> = {
   exam: "Exams",

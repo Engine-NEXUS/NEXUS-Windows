@@ -56,11 +56,6 @@ static PENDING_ARCHITECT_REPO: Mutex<Option<PendingArchitect>> = parking_lot::co
 
 struct ForegroundCache {
     title: String,
-    /// Process name (e.g. "chrome.exe", "GitHub.exe"). Stored for
-    /// debugging and future browser-URL extraction. Currently the
-    /// title-based fallback is sufficient for repo detection.
-    #[allow(dead_code)]
-    process_name: String,
 }
 
 static LAST_FOREGROUND: Mutex<Option<ForegroundCache>> = parking_lot::const_mutex(None);
@@ -85,7 +80,6 @@ pub fn start_foreground_tracker() {
                     let mut cache = LAST_FOREGROUND.lock();
                     *cache = Some(ForegroundCache {
                         title: title.clone(),
-                        process_name: proc_name.clone(),
                     });
                 }
             }
@@ -253,8 +247,6 @@ pub enum ArchitectProgress {
     GraphReady { node_count: usize, edge_count: usize },
     HotspotsReady { hotspots: Vec<HotspotItem> },
     CyclesReady { circular_deps: Vec<CircularDependency> },
-    #[allow(dead_code)]
-    AiExplanation { summary: String },
     Complete { stage: String },
     Failed { stage: String, error: String },
 }

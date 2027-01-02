@@ -2,12 +2,12 @@
 // length caps 60/60/90, visibility decisions, 6 s auto-hide, replacement, injected clock).
 
 export const RECEIPT_AUTO_HIDE_MS = 6000;
-export const HEADLINE_MAX_LEN = 60;
-export const SUBJECT_MAX_LEN = 60;
-export const TITLE_MAX_LEN = 60;
-export const DETAIL_MAX_LEN = 90;
+const HEADLINE_MAX_LEN = 60;
+const SUBJECT_MAX_LEN = 60;
+const TITLE_MAX_LEN = 60;
+const DETAIL_MAX_LEN = 90;
 
-export type ActionReceiptKind = "open_app" | "open_site" | "search" | "media";
+type ActionReceiptKind = "open_app" | "open_site" | "search" | "media";
 
 export interface ActionReceipt {
   kind: ActionReceiptKind;

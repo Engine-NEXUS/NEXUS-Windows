@@ -9,39 +9,10 @@
 //! Parsers are cached per-thread (tree-sitter Parser is !Sync) so Rayon
 //! parallel iteration gets one parser per worker thread without locking.
 
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 use tree_sitter::{Language, Node, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
 // ── Data model ─────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SymbolKind {
-    Function,
-    Method,
-    Class,
-    Interface,
-    Trait,
-    Struct,
-    Enum,
-    Module,
-    Import,
-    Route,
-    Call,
-    Unknown,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Symbol {
-    pub id: String,
-    pub name: String,
-    pub qualified_name: String,
-    pub kind: SymbolKind,
-    pub source_path: String,
-    pub start_line: usize,
-    pub end_line: usize,
-}
 
 // ── Language dispatch ──────────────────────────────────────────────
 
@@ -184,70 +155,6 @@ pub fn extract_imports(file_path: &str, content: &str) -> Vec<String> {
         Lang::Rust => extract_rust_imports(&tree, content.as_bytes()),
         _ => extract_query_imports(&tree, content.as_bytes(), lang),
     }
-}
-
-/// Extract symbol definitions from a source file using tree-sitter.
-/// Returns symbols with stable IDs and line spans.
-pub fn extract_symbols(project: &str, file_path: &str, content: &str) -> Vec<Symbol> {
-    let path = Path::new(file_path);
-    let lang = match Lang::detect(path) {
-        Some(l) => l,
-        None => return Vec::new(),
-    };
-
-    let tree = match parse_source(lang, content) {
-        Some(t) => t,
-        None => return Vec::new(),
-    };
-
-    let query = match symbols_query(lang) {
-        Some(q) => q,
-        None => return Vec::new(),
-    };
-    let mut cursor = QueryCursor::new();
-
-    let name_idx = query.capture_index_for_name("name");
-    let def_idx = query.capture_index_for_name("def");
-
-    let mut matches = cursor.matches(query, tree.root_node(), content.as_bytes());
-    let mut symbols = Vec::new();
-
-    while let Some(m) = matches.next() {
-        let mut name_node: Option<tree_sitter::Node> = None;
-        let mut def_node: Option<tree_sitter::Node> = None;
-
-        for cap in m.captures.iter() {
-            if Some(cap.index) == name_idx {
-                name_node = Some(cap.node);
-            } else if Some(cap.index) == def_idx {
-                def_node = Some(cap.node);
-            }
-        }
-
-        let (Some(name_node), Some(def_node)) = (name_node, def_node) else {
-            continue;
-        };
-
-        let name: String = name_node
-            .utf8_text(content.as_bytes())
-            .unwrap_or("")
-            .to_string();
-        let qualified = qualified_name(name_node, content.as_bytes(), &name);
-        let kind = kind_from_node(def_node.kind());
-        let (start_line, end_line) = node_lines(def_node);
-
-        symbols.push(Symbol {
-            id: stable_id(project, file_path, &qualified, &format!("{:?}", kind)),
-            name,
-            qualified_name: qualified,
-            kind,
-            source_path: file_path.to_string(),
-            start_line,
-            end_line,
-        });
-    }
-
-    symbols
 }
 
 // ── Import extraction implementations ──────────────────────────────
@@ -424,149 +331,7 @@ fn normalize_import(raw: &str, lang: Lang) -> Option<String> {
 
 // ── Symbol queries ────────────────────────────────────────────────
 
-fn symbols_query(lang: Lang) -> Option<&'static Query> {
-    use once_cell::sync::Lazy;
-
-    static RUST_SYMS: Lazy<Option<Query>> = Lazy::new(|| {
-        Query::new(
-            &tree_sitter_rust::LANGUAGE.into(),
-            r#"
-(function_item            name: (identifier)     @name) @def
-(function_signature_item  name: (identifier)     @name) @def
-(struct_item              name: (type_identifier) @name) @def
-(enum_item                name: (type_identifier) @name) @def
-(trait_item               name: (type_identifier) @name) @def
-(union_item               name: (type_identifier) @name) @def
-(type_item                name: (type_identifier) @name) @def
-(mod_item                 name: (identifier)     @name) @def
-(macro_definition         name: (identifier)     @name) @def
-"#,
-        )
-        .ok()
-    });
-
-    static TS_SYMS: Lazy<Option<Query>> = Lazy::new(|| {
-        Query::new(
-            &tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-            r#"
-(function_declaration      name: (_) @name) @def
-(class_declaration         name: (_) @name) @def
-(method_definition         name: (_) @name) @def
-(interface_declaration     name: (type_identifier) @name) @def
-(type_alias_declaration    name: (type_identifier) @name) @def
-(enum_declaration          name: (identifier) @name) @def
-(abstract_class_declaration name: (type_identifier) @name) @def
-"#,
-        )
-        .ok()
-    });
-
-    static PY_SYMS: Lazy<Option<Query>> = Lazy::new(|| {
-        Query::new(
-            &tree_sitter_python::LANGUAGE.into(),
-            r#"
-(function_definition name: (identifier) @name) @def
-(class_definition    name: (identifier) @name) @def
-"#,
-        )
-        .ok()
-    });
-
-    static GO_SYMS: Lazy<Option<Query>> = Lazy::new(|| {
-        Query::new(
-            &tree_sitter_go::LANGUAGE.into(),
-            r#"
-(function_declaration name: (identifier)      @name) @def
-(method_declaration    name: (field_identifier) @name) @def
-(type_declaration (type_spec name: (type_identifier) @name)) @def
-"#,
-        )
-        .ok()
-    });
-
-    let q = match lang {
-        Lang::Rust => &RUST_SYMS,
-        Lang::TypeScript | Lang::Tsx | Lang::JavaScript => &TS_SYMS,
-        Lang::Python => &PY_SYMS,
-        Lang::Go => &GO_SYMS,
-    };
-    q.as_ref()
-}
-
 // ── Helpers ────────────────────────────────────────────────────────
-
-fn qualified_name(mut name_node: Node, source: &[u8], fallback: &str) -> String {
-    let mut parts = Vec::new();
-
-    if let Ok(t) = name_node.utf8_text(source) {
-        parts.push(t.to_string());
-    } else {
-        parts.push(fallback.to_string());
-    }
-
-    // Walk up to find enclosing class/module names
-    while let Some(parent) = name_node.parent() {
-        if let Some(parent_name) = parent.child_by_field_name("name") {
-            if let Ok(t) = parent_name.utf8_text(source) {
-                // Only prepend if it's a class/struct/impl/module, not a function
-                let kind = parent.kind();
-                if matches!(
-                    kind,
-                    "class_declaration"
-                        | "class_definition"
-                        | "struct_item"
-                        | "impl_item"
-                        | "mod_item"
-                        | "trait_item"
-                        | "interface_declaration"
-                ) {
-                    parts.push(t.to_string());
-                }
-            }
-        }
-        name_node = parent;
-    }
-
-    parts.reverse();
-    parts.join("::")
-}
-
-fn node_lines(node: Node) -> (usize, usize) {
-    let start = node.start_position();
-    let end = node.end_position();
-
-    let start_line = start.row + 1; // 1-based
-    let end_line = if end.column == 0 {
-        end.row // exclusive end at column 0 -> previous line
-    } else {
-        end.row + 1
-    };
-
-    (start_line, end_line)
-}
-
-fn stable_id(project: &str, rel_path: &str, qualified: &str, kind: &str) -> String {
-    let payload = format!("{}|{}|{}|{}", project, rel_path, kind, qualified);
-    format!("{:x}", Sha256::digest(payload.as_bytes()))
-}
-
-fn kind_from_node(kind: &str) -> SymbolKind {
-    match kind {
-        "function_item"
-        | "function_declaration"
-        | "function_definition"
-        | "function_signature_item" => SymbolKind::Function,
-        "method_declaration" | "method_definition" => SymbolKind::Method,
-        "class_declaration" | "class_definition" | "struct_item" | "type_declaration" => {
-            SymbolKind::Class
-        }
-        "interface_declaration" | "trait_item" => SymbolKind::Trait,
-        "enum_item" | "enum_declaration" => SymbolKind::Enum,
-        "mod_item" => SymbolKind::Module,
-        "import_statement" | "use_declaration" | "import_declaration" => SymbolKind::Import,
-        _ => SymbolKind::Unknown,
-    }
-}
 
 // ── Tests ─────────────────────────────────────────────────────────
 
@@ -630,42 +395,6 @@ import (
         let imports = extract_imports("test.go", source);
         assert!(imports.contains(&"fmt".to_string()));
         assert!(imports.contains(&"github.com/foo/bar".to_string()));
-    }
-
-    #[test]
-    fn test_extract_symbols_rust() {
-        let source = r#"
-struct Foo { x: i32 }
-fn main() {}
-fn helper() {}
-"#;
-        let symbols = extract_symbols("test/repo", "src/main.rs", source);
-        assert!(symbols.iter().any(|s| s.name == "Foo" && s.kind == SymbolKind::Class));
-        assert!(symbols.iter().any(|s| s.name == "main" && s.kind == SymbolKind::Function));
-        assert!(symbols.iter().any(|s| s.name == "helper" && s.kind == SymbolKind::Function));
-    }
-
-    #[test]
-    fn test_extract_symbols_ts() {
-        let source = r#"
-function add(a: number, b: number): number { return a + b; }
-class Calculator { compute() {} }
-interface ICalc { run(): void; }
-"#;
-        let symbols = extract_symbols("test/repo", "src/calc.ts", source);
-        assert!(symbols.iter().any(|s| s.name == "add" && s.kind == SymbolKind::Function));
-        assert!(symbols.iter().any(|s| s.name == "Calculator" && s.kind == SymbolKind::Class));
-        assert!(symbols.iter().any(|s| s.name == "ICalc" && s.kind == SymbolKind::Trait));
-    }
-
-    #[test]
-    fn test_stable_id_consistency() {
-        let id1 = stable_id("owner/repo", "src/main.rs", "main", "Function");
-        let id2 = stable_id("owner/repo", "src/main.rs", "main", "Function");
-        assert_eq!(id1, id2, "same inputs should produce same ID");
-
-        let id3 = stable_id("owner/repo", "src/main.rs", "helper", "Function");
-        assert_ne!(id1, id3, "different names should produce different IDs");
     }
 
     #[test]

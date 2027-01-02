@@ -53,22 +53,6 @@ impl LiveState {
         }
     }
 
-    /// Whether the current state implies an app is focused.
-    #[allow(dead_code)]
-    pub fn app_context(&self) -> Option<&str> {
-        match self {
-            LiveState::AppOpen { app }
-            | LiveState::ChatActive { app, .. }
-            | LiveState::TextTyped { app, .. } => Some(app),
-            _ => None,
-        }
-    }
-
-    /// Whether there's unsent text that a "send" command would dispatch.
-    #[allow(dead_code)]
-    pub fn has_pending_text(&self) -> bool {
-        matches!(self, LiveState::TextTyped { .. })
-    }
 }
 
 /// Thread-safe live-mode context shared across command invocations.
@@ -173,32 +157,6 @@ mod tests {
     }
 
     #[test]
-    fn test_app_context() {
-        assert_eq!(LiveState::Idle.app_context(), None);
-        assert_eq!(
-            LiveState::AppOpen { app: "brave".into() }.app_context(),
-            Some("brave")
-        );
-        assert_eq!(
-            LiveState::ChatActive { app: "whatsapp".into(), contact: "mum".into() }.app_context(),
-            Some("whatsapp")
-        );
-    }
-
-    #[test]
-    fn test_has_pending_text() {
-        assert!(!LiveState::Idle.has_pending_text());
-        assert!(
-            LiveState::TextTyped {
-                app: "whatsapp".into(),
-                contact: "mummy".into(),
-                text: "hi".into()
-            }
-            .has_pending_text()
-        );
-    }
-
-    #[test]
     fn test_context_transition() {
         let ctx = LiveContext::new();
         assert_eq!(ctx.state(), LiveState::Idle);
@@ -239,57 +197,14 @@ mod tests {
     }
 
     #[test]
-    fn test_app_context_coverage_all_states() {
-        assert_eq!(LiveState::Idle.app_context(), None);
-        assert_eq!(LiveState::AppOpen { app: "slack".into() }.app_context(), Some("slack"));
-        assert_eq!(
-            LiveState::ChatActive { app: "telegram".into(), contact: "bob".into() }.app_context(),
-            Some("telegram")
-        );
-        assert_eq!(
-            LiveState::TextTyped {
-                app: "whatsapp".into(),
-                contact: "alice".into(),
-                text: "hey".into()
-            }
-            .app_context(),
-            Some("whatsapp")
-        );
-        assert_eq!(LiveState::BrowserSearch { query: "rust".into() }.app_context(), None);
-        assert_eq!(
-            LiveState::BrowserOpen { url: Some("https://rust-lang.org".into()) }.app_context(),
-            None
-        );
-        assert_eq!(LiveState::BrowserOpen { url: None }.app_context(), None);
-    }
-
-    #[test]
-    fn test_has_pending_text_all_states() {
-        assert!(!LiveState::Idle.has_pending_text());
-        assert!(!LiveState::AppOpen { app: "notepad".into() }.has_pending_text());
-        assert!(!LiveState::ChatActive { app: "whatsapp".into(), contact: "mom".into() }.has_pending_text());
-        assert!(LiveState::TextTyped {
-            app: "whatsapp".into(),
-            contact: "mom".into(),
-            text: "on my way".into()
-        }.has_pending_text());
-        assert!(!LiveState::BrowserSearch { query: "query".into() }.has_pending_text());
-        assert!(!LiveState::BrowserOpen { url: None }.has_pending_text());
-    }
-
-    #[test]
     fn test_state_sequential_lifecycle_transitions() {
         let ctx = LiveContext::new();
         assert_eq!(ctx.state(), LiveState::Idle);
-        assert_eq!(ctx.state().app_context(), None);
-        assert!(!ctx.state().has_pending_text());
 
         // Step 1: User: "open whatsapp"
         ctx.transition(LiveState::AppOpen { app: "whatsapp".into() });
         assert_eq!(ctx.state(), LiveState::AppOpen { app: "whatsapp".into() });
-        assert_eq!(ctx.state().app_context(), Some("whatsapp"));
         assert_eq!(ctx.state().describe(), "whatsapp open");
-        assert!(!ctx.state().has_pending_text());
 
         // Step 2: User: "chat with mummy"
         ctx.transition(LiveState::ChatActive { app: "whatsapp".into(), contact: "mummy".into() });
@@ -297,9 +212,7 @@ mod tests {
             ctx.state(),
             LiveState::ChatActive { app: "whatsapp".into(), contact: "mummy".into() }
         );
-        assert_eq!(ctx.state().app_context(), Some("whatsapp"));
         assert_eq!(ctx.state().describe(), "whatsapp chat with mummy");
-        assert!(!ctx.state().has_pending_text());
 
         // Step 3: User: "type hi"
         ctx.transition(LiveState::TextTyped {
@@ -315,14 +228,10 @@ mod tests {
                 text: "hi".into(),
             }
         );
-        assert_eq!(ctx.state().app_context(), Some("whatsapp"));
-        assert!(ctx.state().has_pending_text());
 
         // Step 4: User: "send" -> resets to Idle
         ctx.reset();
         assert_eq!(ctx.state(), LiveState::Idle);
-        assert_eq!(ctx.state().app_context(), None);
-        assert!(!ctx.state().has_pending_text());
     }
 
     #[test]

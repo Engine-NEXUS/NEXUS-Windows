@@ -5,10 +5,12 @@
 
 #![allow(dead_code)]
 
+#[cfg(test)]
 fn fmt_ms(d: std::time::Duration) -> String {
     format!("{:.2} ms", d.as_secs_f64() * 1000.0)
 }
 
+#[cfg(test)]
 fn fmt_us(d: std::time::Duration) -> String {
     format!("{:.1} us", d.as_secs_f64() * 1_000_000.0)
 }

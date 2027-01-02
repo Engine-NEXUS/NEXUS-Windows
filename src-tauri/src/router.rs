@@ -63,9 +63,6 @@ pub enum Provider {
     Cerebras,
     /// The service the user chose for thinking, by its id in `thinker::SERVICES`.
     Own(&'static str),
-    /// Worker fallback — uses Workers AI neurons (~500ms, ~100 neurons).
-    #[allow(dead_code)]
-    Worker,
 }
 
 impl Provider {
@@ -76,7 +73,6 @@ impl Provider {
             Provider::Gemini => "Gemini",
             Provider::Cerebras => "Cerebras",
             Provider::Own(id) => crate::thinker::service(id).map_or("Own service", |s| s.label),
-            Provider::Worker => "Worker",
         }
     }
 
@@ -87,7 +83,6 @@ impl Provider {
             Provider::Gemini => crate::cloud_refusals::GEMINI,
             Provider::Cerebras => crate::cloud_refusals::CEREBRAS,
             Provider::Own(id) => id,
-            Provider::Worker => "worker",
         }
     }
 
@@ -292,7 +287,7 @@ fn key_of(provider: Provider, keys: &ProviderKeys) -> &str {
         Provider::Gemini => &keys.gemini,
         Provider::Cerebras => &keys.cerebras,
         // `thinker.rs` adds that key itself
-        Provider::Own(_) | Provider::Worker => "",
+        Provider::Own(_) => "",
     }
 }
 
@@ -847,11 +842,6 @@ async fn call_provider(
             (text, model.to_string())
         }
         Provider::Gemini => call_gemini(model, system, max_tokens, prompt, api_key, client, spoken).await?,
-        Provider::Worker => {
-            // Worker is not called directly by 9Router — it's the fallback
-            // handled by the caller. This branch should never execute.
-            return Err("Worker is a fallback, not a 9Router provider".into());
-        }
     };
 
     let latency_ms = start.elapsed().as_millis() as u64;
@@ -1504,7 +1494,6 @@ mod tests {
         assert_eq!(Provider::Groq.name(), "Groq");
         assert_eq!(Provider::Gemini.name(), "Gemini");
         assert_eq!(Provider::Cerebras.name(), "Cerebras");
-        assert_eq!(Provider::Worker.name(), "Worker");
     }
 
     #[test]

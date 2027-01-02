@@ -154,9 +154,6 @@ pub struct PendingCompound {
     pub prior_results: Vec<StepResult>,
     /// The orchestrator request_id this compound belongs to.
     pub request_id: String,
-    /// The full original transcript.
-    #[allow(dead_code)]
-    pub transcript: String,
     /// Provenance inherited from the turn that created the compound, so
     /// resumed steps keep the original ownership decision.
     pub turn: TurnContext,
@@ -307,7 +304,7 @@ pub fn drop_pending_compound_for_github(command: &serde_json::Value) -> bool {
 }
 
 /// Whether a pending compound exists for this request.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn has_pending_compound(request_id: &str) -> bool {
     PENDING_COMPOUND
         .lock()
@@ -858,7 +855,6 @@ pub async fn execute_plan<R: Runtime>(
             remaining_steps,
             prior_results: plan.results.clone(),
             request_id: request_id.to_string(),
-            transcript: plan.transcript.clone(),
             turn: turn.clone(),
             github_command,
             created: Instant::now(),
@@ -1432,7 +1428,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-xyz".to_string(),
-            transcript: "test".to_string(),
             turn: TurnContext::default(),
             github_command: None,
             created: Instant::now(),
@@ -1453,7 +1448,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-a".to_string(),
-            transcript: "test".to_string(),
             turn: TurnContext::default(),
             github_command: None,
             created: Instant::now(),
@@ -1476,7 +1470,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-gh-1".to_string(),
-            transcript: "merge pr 5 then open pr list".to_string(),
             turn: TurnContext::default(),
             github_command: Some(cmd.clone()),
             created: Instant::now(),
@@ -1509,7 +1502,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-gh-2".to_string(),
-            transcript: "test".to_string(),
             turn: TurnContext::default(),
             github_command: Some(cmd1.clone()),
             created: Instant::now(),
@@ -1537,7 +1529,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-gh-3".to_string(),
-            transcript: "test".to_string(),
             turn: TurnContext::default(),
             github_command: Some(cmd.clone()),
             created: Instant::now(),
@@ -1565,7 +1556,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-gh-4".to_string(),
-            transcript: "test".to_string(),
             turn: TurnContext::default(),
             github_command: Some(cmd.clone()),
             created: Instant::now(),
@@ -1592,7 +1582,6 @@ mod tests {
             remaining_steps: vec![],
             prior_results: vec![],
             request_id: "req-mcp-lookup".to_string(),
-            transcript: "order food then check music".to_string(),
             turn: TurnContext::default(),
             github_command: None,
             created: Instant::now(),
@@ -1624,7 +1613,6 @@ mod tests {
             remaining_steps: vec![step1, step2, step3],
             prior_results: vec![],
             request_id: "req-gh-steps".to_string(),
-            transcript: "merge then open app then search then close".to_string(),
             turn: TurnContext::default(),
             github_command: Some(cmd.clone()),
             created: Instant::now(),

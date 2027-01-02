@@ -25,7 +25,7 @@ export function isWaPayload(v: unknown): v is WaPayload {
   return p.kind === "whatsapp" && typeof p.name === "string" && Array.isArray(p.messages);
 }
 
-export interface WaRow {
+interface WaRow {
   id: string;
   text: string;
   fromMe: boolean;
@@ -47,7 +47,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Local offset in minutes east of UTC; injectable so tests do not depend on the machine's zone. */
-export function localOffsetMinutes(): number {
+function localOffsetMinutes(): number {
   return -new Date().getTimezoneOffset();
 }
 
@@ -56,7 +56,7 @@ function local(ts: number, offsetMin: number): Date {
 }
 
 /** The local day number (days since 1970) of a timestamp. */
-export function dayNumber(ts: number, offsetMin: number): number {
+function dayNumber(ts: number, offsetMin: number): number {
   return Math.floor((ts + offsetMin * 60) / DAY);
 }
 

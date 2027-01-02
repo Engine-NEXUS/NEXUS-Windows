@@ -10,6 +10,7 @@ Plans, specifications and records for every feature, from the original `prem224k
 ## Ready for other people (2027-01-02)
 
 - [323 — NEXUS ready for other people](323-production-ready-plan.md) — every area to 8 of 10: what is missing, in which order, and what only the owner can do. Status: step 1 is built (change 322).
+- [328 — The whole code, part by part](328-code-quality-part-by-part.md) — 14 parts, each cleaned, tested and committed before the next. The Command Hub waits for the owner.
 
 ## Speed of simple commands (2026-12-27)
 

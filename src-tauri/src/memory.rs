@@ -700,7 +700,7 @@ pub fn get_memory_context(app_data_dir: &Path, transcript: &str) -> Option<Strin
 
 // ─── Proactive Mail Watches Store ─────────────────────────────────────
 
-use crate::google::types::{ThreadWatchTarget, WatchStatus};
+use crate::google::types::ThreadWatchTarget;
 
 /// Load all saved thread watches from memory.
 pub fn load_mail_watches(app_data_dir: &Path) -> Vec<ThreadWatchTarget> {
@@ -756,18 +756,6 @@ pub fn advance_mail_watch(
     }
     w.last_checked_ms = now_ms;
     save_mail_watches(app_data_dir, &watches)
-}
-
-/// Update the status of a specific thread watch.
-#[allow(dead_code)]
-pub fn update_mail_watch_status(app_data_dir: &Path, watch_id: &str, status: WatchStatus) -> bool {
-    let mut watches = load_mail_watches(app_data_dir);
-    if let Some(w) = watches.iter_mut().find(|w| w.watch_id == watch_id) {
-        w.status = status;
-        save_mail_watches(app_data_dir, &watches)
-    } else {
-        false
-    }
 }
 
 // ─── Unified user profile (M1) ──────────────────────────────────────
@@ -1155,6 +1143,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::google::types::WatchStatus;
 
     fn tmpdir(name: &str) -> PathBuf {
         let mut p = std::env::temp_dir();
@@ -1361,11 +1350,6 @@ mod tests {
         assert!(advance_mail_watch(&d, "w_123", 1, None, 6000));
         assert_eq!(load_mail_watches(&d)[0].message_count, 3);
         assert!(!advance_mail_watch(&d, "missing", 9, None, 1));
-
-        // Update status to Triggered
-        assert!(update_mail_watch_status(&d, "w_123", WatchStatus::Triggered));
-        let updated = load_mail_watches(&d);
-        assert_eq!(updated[0].status, WatchStatus::Triggered);
 
         let _ = std::fs::remove_dir_all(&d);
     }

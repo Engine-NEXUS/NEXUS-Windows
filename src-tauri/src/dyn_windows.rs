@@ -28,8 +28,6 @@ pub struct WindowConfig {
     pub shadow: bool,
     pub focus: bool,
     pub center: bool,
-    #[allow(dead_code)]
-    pub hidden_title: bool,
 }
 
 impl WindowConfig {
@@ -47,7 +45,7 @@ impl WindowConfig {
             width: 520., height: 680., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: false, skip_taskbar: false, shadow: false,
-            focus: true, center: true, hidden_title: true,
+            focus: true, center: true,
         }
     }
     pub fn settings() -> Self {
@@ -56,7 +54,7 @@ impl WindowConfig {
             width: 600., height: 720., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: false, shadow: true,
-            focus: true, center: true, hidden_title: true,
+            focus: true, center: true,
         }
     }
     /// Unified dynamic sidebar — ONE window hosting every panel view
@@ -70,7 +68,7 @@ impl WindowConfig {
             width: 520., height: 980., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: true, center: false, hidden_title: true,
+            focus: true, center: false,
         }
     }
 
@@ -82,7 +80,7 @@ impl WindowConfig {
             width: 960., height: 950., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -93,7 +91,7 @@ impl WindowConfig {
             width: 1040., height: 950., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -104,7 +102,7 @@ impl WindowConfig {
             width: 720., height: 950., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -117,7 +115,7 @@ impl WindowConfig {
             width: 520., height: 520., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -129,7 +127,7 @@ impl WindowConfig {
             width: 760., height: 430., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -139,7 +137,7 @@ impl WindowConfig {
             width: 315., height: 950., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -153,7 +151,7 @@ impl WindowConfig {
             width: 1920., height: 1080., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -166,7 +164,7 @@ impl WindowConfig {
             width: 540., height: 92., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: true,
-            focus: true, center: false, hidden_title: true,
+            focus: true, center: false,
         }
     }
 
@@ -179,7 +177,7 @@ impl WindowConfig {
             width: 300., height: 250., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: false,
             always_on_top: true, skip_taskbar: true, shadow: true,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 
@@ -192,7 +190,7 @@ impl WindowConfig {
             width: 8., height: 8., min_width: None, min_height: None,
             resizable: false, decorations: false, transparent: true,
             always_on_top: true, skip_taskbar: true, shadow: false,
-            focus: false, center: false, hidden_title: true,
+            focus: false, center: false,
         }
     }
 }
@@ -242,11 +240,6 @@ pub fn get_or_create_window<R: Runtime>(
     if config.center {
         builder = builder.center();
     }
-
-    // Note: hidden_title and drag_drop_enabled are not available on the
-    // Tauri 2 WebviewWindowBuilder. They were set in tauri.conf.json before.
-    // For the sidebar, drag-drop is disabled by default on non-decorated windows.
-    // hidden_title is a macOS-only feature that's not critical for functionality.
 
     let win = builder.build().map_err(|e| format!("Failed to create {} window: {e}", config.label))?;
 

@@ -190,10 +190,6 @@ struct JsonRpcResponse {
     result: Option<serde_json::Value>,
     #[serde(default)]
     error: Option<JsonRpcError>,
-    /// Response ID — reserved for matching responses in streaming sessions.
-    #[serde(default)]
-    #[allow(dead_code)]
-    id: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1083,7 +1079,6 @@ fn parse_sse_response(body: &str) -> JsonRpcResponse {
             code: -1,
             message: "failed to parse SSE response".to_string(),
         }),
-        id: 0,
     })
 }
 

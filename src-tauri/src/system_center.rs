@@ -4,25 +4,9 @@
 //! native Windows UI Automation (UIA) tree walking, control filtering,
 //! active window management, and interactive element inspection.
 
-use crate::center::{ConfirmKind, SubCenter, Validity};
-use serde_json::{json, Value};
+use crate::center::{SubCenter, Validity};
+use serde_json::Value;
 use std::path::PathBuf;
-
-/// Actions owned by SystemCenter.
-#[allow(dead_code)]
-pub const ACTIONS: &[&str] = &[
-    "system_focus_app",
-    "system_minimize_window",
-    "system_maximize_window",
-    "system_desktop_key",
-    "system_laptop",
-    "system_window_action",
-    "system_screen_numbers",
-    "system_screen_point",
-    "system_remembered_steps",
-    "system_inspect_window",
-    "system_click_element",
-];
 
 pub struct SystemCenter;
 
@@ -48,9 +32,6 @@ pub(crate) fn slot_str(slots: &Value, key: &str) -> String {
 }
 
 impl SubCenter for SystemCenter {
-    fn name(&self) -> &'static str {
-        "SystemCenter"
-    }
 
     fn validate(&self, action: &str, slots: &Value) -> Validity {
         match action {
@@ -88,26 +69,6 @@ impl SubCenter for SystemCenter {
             _ => Validity::Ok,
         }
     }
-
-    fn confirm_kind(&self, action: &str, slots: &Value) -> ConfirmKind {
-        match action {
-            "system_click_element" | "click_element" => {
-                let elem = slot_str(slots, "element");
-                let name = slot_str(slots, "name");
-                let target = if !name.is_empty() {
-                    name
-                } else if !elem.is_empty() {
-                    elem
-                } else {
-                    "element".to_string()
-                };
-                ConfirmKind::RepeatBack {
-                    ack: format!("Clicking {}, sir.", target),
-                }
-            }
-            _ => ConfirmKind::None,
-        }
-    }
 }
 
 /// Locate Python bridge script `server/ufo/uia_engine.py`.
@@ -127,109 +88,11 @@ pub fn resolve_ufo_script_path() -> Option<PathBuf> {
     None
 }
 
-/// Inspect window interactive controls via Python UFO engine bridge.
-#[allow(dead_code)]
-pub fn inspect_window_via_bridge(title: Option<&str>) -> Result<Value, String> {
-    let script_path = resolve_ufo_script_path().ok_or_else(|| {
-        "UFO UI Automation bridge script not found at server/ufo/uia_engine.py".to_string()
-    })?;
-
-    let mut cmd = crate::no_window::command("python");
-    cmd.arg(&script_path).arg("inspect");
-
-    if let Some(t) = title {
-        if !t.is_empty() {
-            cmd.arg("--title").arg(t);
-        }
-    }
-
-    let output = cmd
-        .output()
-        .map_err(|e| format!("Failed to spawn UFO bridge: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("UFO bridge exited with error: {}", stderr));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    serde_json::from_str::<Value>(&stdout)
-        .map_err(|e| format!("Failed to parse UFO JSON output: {} | raw: {}", e, stdout))
-}
-
-/// Native Windows UI Automation control inspection using `uiautomation` crate.
-#[cfg(target_os = "windows")]
-#[allow(dead_code)]
-pub fn inspect_window_native(title_query: Option<&str>) -> Value {
-    use uiautomation::controls::ControlType;
-
-    let automation = match crate::desktop_native::ui_automation() {
-        Ok(a) => a,
-        Err(e) => return json!({ "status": "error", "message": format!("UIAutomation init error: {}", e) }),
-    };
-
-    let root = match automation.get_root_element() {
-        Ok(r) => r,
-        Err(e) => return json!({ "status": "error", "message": format!("Failed to get root element: {}", e) }),
-    };
-
-    let target_window = if let Some(query) = title_query {
-        automation
-            .create_matcher()
-            .from(root.clone())
-            .timeout(500)
-            .control_type(ControlType::Window)
-            .contains_name(query)
-            .find_first()
-            .ok()
-    } else {
-        automation.get_focused_element().ok()
-    };
-
-    let window_elem = match target_window {
-        Some(w) => w,
-        None => return json!({ "status": "error", "message": "Window not found" }),
-    };
-
-    let win_name = window_elem.get_name().unwrap_or_default();
-    let win_rect = window_elem.get_bounding_rectangle().ok();
-
-    json!({
-        "status": "ok",
-        "window": {
-            "name": win_name,
-            "rect": win_rect.map(|r| json!({
-                "left": r.get_left(),
-                "top": r.get_top(),
-                "right": r.get_right(),
-                "bottom": r.get_bottom(),
-            })).unwrap_or(Value::Null)
-        }
-    })
-}
-
-#[cfg(not(target_os = "windows"))]
-pub fn inspect_window_native(_title_query: Option<&str>) -> Value {
-    json!({ "status": "unsupported", "message": "Native UIA requires Windows" })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use crate::center::SubCenter;
-
-    #[test]
-    fn test_system_center_metadata() {
-        let center = SystemCenter::new();
-        assert_eq!(center.name(), "SystemCenter");
-        assert_eq!(center.confirm_kind("system_focus_app", &json!({})), ConfirmKind::None);
-        assert_eq!(
-            center.confirm_kind("system_click_element", &json!({ "name": "OK" })),
-            ConfirmKind::RepeatBack {
-                ack: "Clicking OK, sir.".to_string()
-            }
-        );
-    }
 
     #[test]
     fn test_system_center_validate_focus() {

@@ -291,5 +291,3 @@ export function CompanionHudApp() {
 function toArray(s: CalibrationSnapshot) {
   return [s.wakeup, s.waves, s.loading];
 }
-
-export default CompanionHudApp;

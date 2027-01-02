@@ -330,10 +330,10 @@ async function openClarificationCapture(requestId: string, timeoutMs: number): P
 }
 
 /** How long a spoken question waits for the answer to START (people need 2-4 s to think). */
-export const QUESTION_WAIT_MS = 10_000;
+const QUESTION_WAIT_MS = 10_000;
 
 /** Open the voice approval listening window for pending confirmations. */
-export function openConfirmVoiceWindow(): void {
+function openConfirmVoiceWindow(): void {
   const curStore = useAssistant.getState();
   if (curStore.pendingGithubCommand) {
     console.log("[NEXUS] orchestrator: prompt spoken — opening voice approval window");
@@ -1346,7 +1346,7 @@ export async function cancelOrchestrator(forCapture = false): Promise<void> {
 }
 
 /** Signal that a request is done (called after TTS finishes). */
-export async function signalOrchestratorDone(requestId: string): Promise<void> {
+async function signalOrchestratorDone(requestId: string): Promise<void> {
   if (!isTauri()) return;
   try {
     await invoke("orchestrator_done", { requestId });

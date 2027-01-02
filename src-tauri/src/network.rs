@@ -7,8 +7,6 @@
 //! The frontend drives it via IPC:
 //!   - `open_session`     → load config (Worker URL, user_id, device_id).
 //!   - `send_transcript`  → HTTP POST to Worker, emit events as they arrive.
-//!   - `cancel_session`   → reset state (no connection to tear down).
-//!   - `close_session`    → reset state.
 //!
 //! Events emitted to the frontend (same as the old WebSocket protocol):
 //!   `{ "type": "state", "state": "thinking" }`
@@ -73,7 +71,6 @@ struct Session {
     worker_url: String,
     user_id: String,
     device_id: String,
-    cancelled: bool,
 }
 
 static SESSION: once_cell::sync::Lazy<Arc<Mutex<Option<Session>>>> =
@@ -150,7 +147,6 @@ pub async fn open_session<R: Runtime>(
         worker_url,
         user_id,
         device_id,
-        cancelled: false,
     });
 
     Ok(session_id)
@@ -174,7 +170,6 @@ pub fn open_session_from_config(worker_url: &str, user_id: &str, device_id: &str
         worker_url: normalized,
         user_id: user_id.to_string(),
         device_id: device_id.to_string(),
-        cancelled: false,
     });
     tracing::info!("network: session auto-opened from config (user={})", user_id);
 }
@@ -197,17 +192,7 @@ pub async fn send_transcript<R: Runtime>(
     text: String,
     dialog_context: Option<serde_json::Value>,
 ) -> Result<(), String> {
-    let session_info = {
-        let mut guard = SESSION.lock();
-        match guard.as_mut() {
-            Some(s) => {
-                s.cancelled = false;
-                (s.worker_url.clone(), s.user_id.clone(), s.device_id.clone())
-            }
-            None => return Err("no session open".into()),
-        }
-    };
-    let (worker_url, user_id, device_id) = session_info;
+    let (worker_url, user_id, device_id) = get_session_info().ok_or("no session open")?;
 
     // 1. Emit "thinking" state
     let _ = app.emit("assistant:server", ServerEvent::state("thinking"));
@@ -319,17 +304,7 @@ pub async fn send_transcript<R: Runtime>(
     drop(ai_use);
     eprintln!("[NEXUS] worker response received: reply_text len={}", data["reply_text"].as_str().map(|s| s.len()).unwrap_or(0));
 
-    // 5. Check if cancelled while we were waiting
-    {
-        let guard = SESSION.lock();
-        if let Some(s) = guard.as_ref() {
-            if s.cancelled {
-                return Ok(());
-            }
-        }
-    }
-
-    // 6. Extract reply text and emit result
+    // 5. Extract reply text and emit result
     let reply_text = data["reply_text"]
         .as_str()
         .or(data["text"].as_str())
@@ -350,27 +325,11 @@ pub async fn send_transcript<R: Runtime>(
         let _ = app.emit("assistant:server", ServerEvent::result(reply_text));
     }
 
-    // 7. Do NOT emit "done" immediately — the frontend will emit "done"
+    // 6. Do NOT emit "done" immediately — the frontend will emit "done"
     // after TTS finishes speaking the result. Emitting "done" here would
     // cause the frontend's done handler to call stopTts(), cancelling the
     // response before the user hears it.
 
-    Ok(())
-}
-
-/// IPC: cancel the current turn.
-#[tauri::command]
-pub async fn cancel_session() -> Result<(), String> {
-    if let Some(s) = SESSION.lock().as_mut() {
-        s.cancelled = true;
-    }
-    Ok(())
-}
-
-/// IPC: close the session (reset state).
-#[tauri::command]
-pub async fn close_session() -> Result<(), String> {
-    *SESSION.lock() = None;
     Ok(())
 }
 

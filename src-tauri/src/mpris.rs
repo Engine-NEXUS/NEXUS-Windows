@@ -2,7 +2,6 @@
 //! Communicates directly with the D-Bus system/session bus using `zbus`.
 //! Zero-latency, zero-fork — no `pkill` or sub-shell spawning.
 
-#[cfg(target_os = "linux")]
 pub async fn send_mpris_command(command: &str) -> Result<String, String> {
     use zbus::fdo::DBusProxy;
     use zbus::Connection;
@@ -61,10 +60,4 @@ pub async fn send_mpris_command(command: &str) -> Result<String, String> {
     } else {
         Err(format!("Failed to send {} to media players.", method))
     }
-}
-
-#[allow(dead_code)]
-#[cfg(not(target_os = "linux"))]
-pub async fn send_mpris_command(_command: &str) -> Result<String, String> {
-    Err("MPRIS D-Bus is only available on Linux".to_string())
 }

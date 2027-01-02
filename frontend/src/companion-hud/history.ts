@@ -22,7 +22,7 @@ export interface HistoryState {
   present: CalibrationSnapshot;
 }
 
-export const HISTORY_CAP = 50;
+const HISTORY_CAP = 50;
 
 /** Clone a snapshot (break all references before pushing to history). */
 export function cloneSnapshot(s: CalibrationSnapshot): CalibrationSnapshot {

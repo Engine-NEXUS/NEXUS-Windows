@@ -7,14 +7,14 @@
 
 export type AnnotTool = "select" | "arrow" | "text" | "freehand" | "checkbox";
 
-export type ElKind = "stroke" | "arrow" | "text" | "checkbox";
+type ElKind = "stroke" | "arrow" | "text" | "checkbox";
 
-export interface AnnotPoint {
+interface AnnotPoint {
   x: number;
   y: number;
 }
 
-export interface AnnotBox {
+interface AnnotBox {
   x: number;
   y: number;
   w: number;

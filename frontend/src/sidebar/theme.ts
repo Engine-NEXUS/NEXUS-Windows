@@ -36,7 +36,7 @@ export function resolveThemeMode(raw: unknown): ThemeMode {
 }
 
 /** The saved preference of this window's origin (explicit stored value, else dark). */
-export function getThemePreference(): ThemePreference {
+function getThemePreference(): ThemePreference {
   try {
     return normalizePreference(localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
