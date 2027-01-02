@@ -66,6 +66,9 @@ pub(crate) fn parse_with(text: &str, active: bool) -> Option<Cmd> {
         "hide numbers" | "hide the numbers" | "remove the numbers" | "clear the numbers" => return Some(Cmd::Hide),
         _ => {}
     }
+    if everything_numbered(&t) {
+        return Some(Cmd::Show);
+    }
     let said_number = |r: &str| r.strip_prefix("number ").map(str::to_string);
     let rest = ["click on ", "click ", "press on ", "tap on ", "tap ", "choose ", "select "].iter().find_map(|p| t.strip_prefix(p));
     let (value, named) = match rest {
@@ -81,6 +84,21 @@ pub(crate) fn parse_with(text: &str, active: bool) -> Option<Cmd> {
         Some(_) if named => Some(Cmd::Click { number: 0 }),
         _ => None,
     }
+}
+
+/// "Show numbers on everything I can click", "put a number next to every button": every word is about that.
+fn everything_numbered(t: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "me", "a", "the", "some", "numbers", "number", "on", "over", "beside", "by", "next", "to", "for", "everything", "every", "all", "each", "of", "thing", "things", "button", "buttons", "link", "links", "field", "fields",
+        "control", "controls", "item", "items", "icon", "icons", "element", "elements", "clickable", "that", "which", "i", "you", "can", "click", "press", "is", "are", "this", "page", "window", "screen", "in", "and", "here", "up",
+    ];
+    let w: Vec<&str> = t.split(' ').collect();
+    let has = |list: &[&str]| w.iter().any(|x| list.contains(x));
+    if w[0] == "number" && w.len() > 1 {
+        return w[1..].iter().all(|x| WORDS.contains(x)) && has(&["everything", "every", "all", "each", "buttons", "links", "things"]);
+    }
+    w.len() > 3 && ["show", "put", "display", "give", "add", "draw"].contains(&w[0]) && w[1..].iter().all(|x| WORDS.contains(x)) && has(&["number", "numbers"]) && has(&["on", "over", "beside", "by", "next", "for"])
+        && has(&["everything", "every", "all", "each", "buttons", "links", "things", "controls", "fields", "icons", "items", "elements"])
 }
 
 pub(crate) fn parse(text: &str) -> Option<Cmd> {

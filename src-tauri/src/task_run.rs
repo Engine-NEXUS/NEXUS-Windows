@@ -106,8 +106,12 @@ fn meant(question: &str, yes_no: bool, reply: Reply, text: &str) -> Option<Said>
 pub(crate) fn answered(asked: &Offer, reply: Reply, text: &str) -> bool {
     let Offer::LargerTask { question, yes_no } = asked else { return false };
     let Some(said) = meant(question, *yes_no, reply, text) else { return false };
+    // First the answer, then the question goes: `ask` takes a question without an answer for "the owner went on". The lock
+    // is held over both, so that this cannot take away the next question.
+    let mut to = lock(&ANSWER);
+    let taken = to.take().is_some_and(|to| to.send(said).is_ok());
     offer::clear();
-    lock(&ANSWER).take().is_some_and(|to| to.send(said).is_ok())
+    taken
 }
 
 /// Ask with `say`, and wait for the answer. `None`: no answer, or the owner went on to something else.
@@ -178,10 +182,30 @@ fn has_a_command(step: &str) -> bool {
     crate::intent_parser::parse_deterministic(step).is_some()
 }
 
+/// "Open the invoice": the file of that name. One called exactly so, or the only one that has all the words in its name.
+/// `Err`: there are several, and nobody said which.
+#[cfg(any(windows, test))]
+fn document(name: &str, files: &[std::path::PathBuf]) -> Result<Option<std::path::PathBuf>, String> {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !["the", "my", "file", "document"].contains(w)).map(String::from).collect::<Vec<_>>();
+    let wanted = words(name);
+    if wanted.is_empty() {
+        return Ok(None);
+    }
+    let called = |p: &std::path::PathBuf| [p.file_stem(), p.file_name()].into_iter().flatten().any(|n| words(&n.to_string_lossy()) == wanted);
+    let has = |p: &std::path::PathBuf| p.file_name().is_some_and(|n| { let n = words(&n.to_string_lossy()); wanted.iter().all(|w| n.contains(w)) });
+    let exact: Vec<_> = files.iter().filter(|p| called(p)).collect();
+    let fits = if exact.is_empty() { files.iter().filter(|p| has(p)).collect() } else { exact };
+    match fits.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some((*one).clone())),
+        _ => Err(format!("there are {} files called {name}", fits.len())),
+    }
+}
+
 #[cfg(windows)]
 pub(crate) use on_windows::start;
 #[cfg(all(test, windows))]
-pub(crate) use on_windows::costs;
+pub(crate) use on_windows::{costs, open};
 
 #[cfg(windows)]
 mod on_windows {
@@ -233,6 +257,23 @@ mod on_windows {
         }
     }
 
+    /// A program by its name, or a window that is open, or a document of that name. Never the nearest guess.
+    pub(crate) fn open(name: &str) -> Result<(), String> {
+        let program = matches!(crate::app_registry::assess_open_target(name), crate::app_registry::OpenAssessment::Proceed(_));
+        if !program && crate::windows_settings::page_for(name).is_none() {
+            if let Some(w) = crate::task_desktop::open_windows().into_iter().find(|w| crate::task_loop::names(name, w)) {
+                crate::app_registry::focus_window(w.id as isize);
+                return Ok(());
+            }
+            let folders: Vec<_> = [dirs_next::document_dir(), dirs_next::desktop_dir(), dirs_next::download_dir()].into_iter().flatten().collect();
+            let files: Vec<_> = crate::doc_reader::scan_folders(&folders).into_iter().map(|c| c.path).collect();
+            if let Some(file) = document(name, &files)? {
+                return open::that(file).map_err(|e| e.to_string());
+            }
+        }
+        crate::command_executor::resolve_and_open_app(name).and_then(|r| if r.success { Ok(()) } else { Err(r.message) })
+    }
+
     pub(crate) fn costs(name: &str) -> Option<Risk> {
         match crate::needs_yes::costs(name)? {
             Cost::Pay => Some(Risk::Pay),
@@ -247,11 +288,11 @@ mod on_windows {
 
     /// Start `sentence`. The line is what NEXUS says right now.
     pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, sentence: String) -> String {
-        let model = crate::task_model::Thinker::new(app);
-        let mut model = match model {
-            Ok(m) => m,
-            Err(why) => return format!("{why}, sir."),
-        };
+        let mut model = crate::task_model::Thinker::new(app);
+        // Without a service only what NEXUS understands by itself.
+        if let Some(why) = model.missing.filter(|_| !crate::task_loop::understands(&sentence)) {
+            return format!("{why}, sir.");
+        }
         let Some(place) = Place::take() else {
             return "I'm still busy with the last one, sir. Say stop to end it.".into();
         };
@@ -262,7 +303,7 @@ mod on_windows {
             let guard = Arc::new(TaskGuard::new());
             let hand = guard.clone();
             let tools = crate::task_desktop::Tools {
-                open: Box::new(|name| crate::command_executor::resolve_and_open_app(name).and_then(|r| if r.success { Ok(()) } else { Err(r.message) })),
+                open: Box::new(open),
                 costs: Box::new(costs),
                 halted: Box::new(move || {
                     if stop.load(Ordering::SeqCst) {
@@ -373,9 +414,24 @@ mod tests {
         assert_eq!(meant(q, false, offer::classify("never mind"), "never mind"), Some(Said::No));
     }
 
+    #[test]
+    fn a_document_is_opened_by_its_name_and_never_guessed() {
+        let files: Vec<std::path::PathBuf> = ["Invoice 2041.pdf", "budget.xlsx", "budget old.xlsx", "notes.txt", "notes.docx"].iter().map(std::path::PathBuf::from).collect();
+        let found = |name: &str| document(name, &files).map(|f| f.map(|f| f.to_string_lossy().into_owned()));
+        assert_eq!(found("the invoice"), Ok(Some("Invoice 2041.pdf".into())));
+        assert_eq!(found("budget"), Ok(Some("budget.xlsx".into())));
+        assert_eq!(found("budget old.xlsx"), Ok(Some("budget old.xlsx".into())));
+        assert_eq!(found("receipt"), Ok(None));
+        assert_eq!(found("the file"), Ok(None));
+        assert!(found("notes").is_err());
+        assert_eq!(found("notes.txt"), Ok(Some("notes.txt".into())));
+    }
+
     /// The question, the answer and the places are shared by the whole program; one test walks through all of it.
     #[test]
     fn a_question_waits_for_its_answer_and_ends_in_every_case() {
+        // The question is the process-wide offer, which other tests set and clear in parallel.
+        let _g = offer::TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         let long = Duration::from_secs(20);
         // answered
         let answers = |text: &'static str| {
@@ -402,6 +458,28 @@ mod tests {
         assert!(stop() && place.0.load(Ordering::SeqCst));
         drop(place);
         assert!(!running());
+    }
+
+    /// The answer used to come after the question was taken away. A task that looked in between took the owner's yes for
+    /// silence. Seen on Windows on 2027-01-01.
+    #[test]
+    fn an_answer_is_never_lost_between_two_looks() {
+        let _g = offer::TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = Offer::LargerTask { question: SEND.to_string(), yes_no: true };
+        for round in 0..2_000 {
+            let (to, from) = mpsc::channel();
+            *lock(&ANSWER) = Some(to);
+            offer::set(asked.clone(), true);
+            let owner = std::thread::spawn({
+                let asked = asked.clone();
+                move || answered(&asked, offer::classify("yes"), "yes")
+            });
+            while offer::peek().is_some() {
+                std::hint::spin_loop();
+            }
+            assert_eq!(from.try_recv().ok(), Some(Said::Yes), "round {round}: the question is gone, so the answer must be here");
+            assert!(owner.join().unwrap());
+        }
     }
 
     #[test]

@@ -230,6 +230,14 @@ fn load_saved() {
     }
 }
 
+/// Only these projects exist from now on; the list on the disk is not read (`load_saved` keeps what is in memory).
+pub(crate) fn use_made_up(names: &[&str]) {
+    let made_up = |name: &&str| RepoEntry { full_name: format!("x/{name}"), owner: "x".into(), name: name.to_string(), owner_type: "User".into(), open_issues: 0 };
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((Some(Instant::now()), names.iter().map(made_up).collect()));
+    }
+}
+
 /// GitHub was disconnected: its project names go too.
 pub fn forget() {
     if let Ok(mut guard) = CACHE.lock() {

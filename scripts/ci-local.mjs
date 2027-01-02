@@ -57,7 +57,7 @@ add("worker", "Worker tests", "server/worker", "npm test");
 // local audio manifest is reported separately below and never fails the run.
 add("voice", "Wake model manifest + data gate", ".", "python scripts/wake_data_foundation.py validate --clean-checkout");
 add("voice", "Local wake audio manifest (informational)", ".", "python scripts/wake_data_foundation.py validate", { info: true });
-for (const t of ["voice_eval_tools", "wake_dsp", "wake_score", "wake_improve", "wake_train_lib", "wake_label_audit", "wake_data_fetch", "wake_data_synth"]) {
+for (const t of ["voice_eval_tools", "wake_dsp", "wake_score", "wake_improve", "wake_train_lib", "wake_label_audit", "wake_data_fetch", "wake_data_synth", "stt_server"]) {
   add("voice", `unittest ${t}`, ".", `python -m unittest scripts/test_${t}.py`);
 }
 

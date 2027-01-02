@@ -1,0 +1,131 @@
+group	sentence	NEXUS	opensky	Benson
+apps	could you fire up the calculator for me	right	passed on	passed on
+apps	open my downloads folder please	right	right	passed on
+apps	launch notepad	right	passed on	right
+apps	bring up the settings	right	passed on	right
+apps	I need the calendar open	passed on	passed on	passed on
+apps	open the file explorer	right	right	right
+apps	start chrome	right	passed on	right
+apps	open spotify and then open discord	wrong	passed on	passed on
+apps	pull up my email	right	passed on	passed on
+apps	open the camera	right	right	right
+windows	minimise everything	right	passed on	right
+windows	show me the desktop	right	passed on	right
+windows	put this window on the left half	right	passed on	passed on
+windows	make this window full screen	right	passed on	passed on
+windows	close this window	right	passed on	passed on
+windows	switch to the other app	right	passed on	passed on
+windows	go back to the window I was in before	right	passed on	passed on
+windows	put chrome on the left and notepad on the right	passed on	passed on	passed on
+windows	minimise this	right	passed on	passed on
+windows	restore the window	right	passed on	passed on
+browser	open a fresh tab	wrong	passed on	passed on
+browser	close this tab	right	passed on	right
+browser	bring back the tab I just closed	passed on	passed on	passed on
+browser	next tab please	right	right	passed on
+browser	go to the third tab	right	passed on	right
+browser	reload the page	right	passed on	passed on
+browser	go back a page	right	passed on	passed on
+browser	jump to the address bar	passed on	passed on	passed on
+browser	open youtube dot com	right	passed on	right
+browser	search the web for cheap flights to Delhi	right	passed on	passed on
+keys	scroll down a bit	right	right	right
+keys	keep going down	passed on	passed on	passed on
+keys	scroll all the way to the top	passed on	passed on	passed on
+keys	page down	right	right	right
+keys	press control s	wrong	right	passed on
+keys	hit escape	passed on	passed on	passed on
+keys	press alt tab	wrong	right	passed on
+keys	select everything	right	passed on	passed on
+keys	copy that	right	passed on	right
+keys	paste it here	right	passed on	passed on
+keys	undo that	wrong	passed on	right
+keys	redo	right	passed on	right
+keys	zoom in twice	passed on	passed on	passed on
+keys	make the text bold	wrong	passed on	passed on
+keys	find the word invoice on this page	wrong	passed on	wrong
+type	type hello there how are you	right	right	passed on
+type	write down thanks for your message	passed on	passed on	passed on
+type	type my name is Ravi then press enter	wrong	wrong	passed on
+type	delete the last word	right	passed on	passed on
+type	start a new line	passed on	passed on	passed on
+click	click the save button	right	passed on	passed on
+click	press the blue button	right	passed on	passed on
+click	tick the box that says remember me	right	passed on	passed on
+click	double click on the budget file	right	passed on	passed on
+click	right click here	right	passed on	passed on
+click	click on number seven	right	passed on	passed on
+click	open the third link	right	passed on	passed on
+click	choose cash from the payment list	right	passed on	passed on
+click	click next to continue	wrong	passed on	passed on
+click	show numbers on everything I can click	wrong	passed on	passed on
+sound	turn the volume up a little	right	passed on	passed on
+sound	set the volume to thirty percent	right	passed on	passed on
+sound	mute the sound	right	passed on	passed on
+sound	pause the music	right	passed on	passed on
+sound	skip this song	right	passed on	passed on
+sound	turn the brightness down	right	passed on	passed on
+sound	take a screenshot	right	right	right
+sound	turn on dark mode	wrong	passed on	passed on
+sound	lock the computer	right	passed on	passed on
+sound	is bluetooth on	passed on	passed on	passed on
+time	set a timer for ten minutes	right	passed on	passed on
+time	remind me at five to call mum	right	passed on	passed on
+time	wake me up at half past six tomorrow	right	passed on	passed on
+time	every weekday at nine open my calendar	passed on	passed on	passed on
+time	what time is it	right	passed on	passed on
+time	what's the date today	right	passed on	passed on
+time	cancel the timer	right	passed on	passed on
+time	how much time is left on my timer	right	passed on	passed on
+time	shut down the computer in one hour	right	passed on	passed on
+time	what's on my calendar tomorrow	right	passed on	passed on
+talk	stop	right	right	right
+talk	repeat what you just said	passed on	passed on	passed on
+talk	never mind	right	passed on	passed on
+talk	speak more slowly	passed on	passed on	passed on
+talk	go to sleep	wrong	passed on	right
+talk	when I say good morning open mail then open calendar	passed on	passed on	passed on
+talk	forget that shortcut	wrong	passed on	passed on
+talk	save that as a skill called morning setup	wrong	passed on	passed on
+talk	what can you do	right	passed on	passed on
+talk	be quiet	passed on	passed on	right
+point	where is the send button	right	passed on	passed on
+point	circle the search box	right	passed on	passed on
+point	what is this	passed on	passed on	passed on
+point	read this page to me	passed on	passed on	passed on
+point	what does this error mean	passed on	passed on	passed on
+point	remove the drawings	passed on	passed on	passed on
+point	tell me when the download is done	wrong	passed on	passed on
+point	show me how to add a printer	wrong	passed on	passed on
+point	how much battery do I have left	right	passed on	passed on
+point	summarise this document	passed on	passed on	passed on
+nothing	I opened the shop at nine this morning	passed on	passed on	passed on
+nothing	she closed the window because it was cold	passed on	passed on	passed on
+nothing	the volume of the box is thirty litres	passed on	passed on	passed on
+nothing	we should stop by the bakery later	passed on	passed on	passed on
+nothing	he turned up late again	passed on	passed on	passed on
+nothing	my sister plays the piano on Sundays	passed on	passed on	passed on
+nothing	the next tab at the bar is on me	passed on	passed on	passed on
+nothing	they shut down the factory last year	passed on	passed on	passed on
+nothing	I'll paste the poster on the wall myself	passed on	passed on	passed on
+nothing	the desktop in the office is made of oak	passed on	passed on	passed on
+nothing	he pressed the shirt before the wedding	passed on	passed on	passed on
+nothing	we scrolled through old photos all evening	passed on	passed on	passed on
+nothing	it takes a minute to get used to it	passed on	passed on	passed on
+nothing	mute swans are quite common here	passed on	passed on	passed on
+nothing	she typed the letter on an old machine	passed on	passed on	passed on
+nothing	the save was amazing, what a goalkeeper	passed on	passed on	passed on
+nothing	my timer at home is broken	passed on	passed on	passed on
+nothing	the kids want to open their presents	passed on	passed on	passed on
+nothing	copy machines used to be so loud	passed on	passed on	passed on
+nothing	I couldn't find my keys anywhere	passed on	passed on	passed on
+nothing	the screenshot he sent was blurry	passed on	passed on	passed on
+nothing	let's go back to Goa next summer	passed on	passed on	passed on
+nothing	he was double clicking his pen all meeting	passed on	passed on	passed on
+nothing	the calendar on the wall has nice pictures	passed on	passed on	passed on
+nothing	that song always makes me cry	passed on	passed on	passed on
+nothing	we undid the whole knitting by accident	passed on	passed on	passed on
+nothing	the lock on the front door is stuck	passed on	passed on	passed on
+nothing	turning left at the bank was a mistake	passed on	passed on	passed on
+nothing	the camera club meets on Friday	passed on	passed on	passed on
+nothing	he zoomed past us on a motorbike	passed on	passed on	passed on

@@ -4,7 +4,7 @@
 simulated desktop. Nothing called it, and it had never seen a real window. Now it works in real Windows programs, NEXUS starts
 it, and it is off until the owner turns on **Larger tasks** in the settings (`largerTasks`).
 
-**No real AI model has been asked yet.** Every number below comes from scripted models, so it says how well the loop does with
+**No real AI model had been asked when this was written; the first runs with one are in [320](320-real-models-on-larger-tasks.md).** Every number below comes from scripted models, so it says how well the loop does with
 good or bad answers, not how good the answers will be. The rating stays at 3 stars or below.
 
 ## What was wrong, and what changed

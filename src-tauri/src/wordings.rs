@@ -30,6 +30,9 @@ pub(crate) fn result(said: &str) -> (String, String) {
         };
         return (label, format!("{:?}", p.intent));
     }
+    if crate::memcore::routines::is_about_a_routine(said) {
+        return ("routine".into(), String::new());
+    }
     if crate::memory::parse_remember(said).is_some() || crate::rephrase::to_remember(said).as_deref().and_then(crate::memory::parse_remember).is_some() {
         return ("remember".into(), String::new());
     }
@@ -89,6 +92,7 @@ fn every_wording_reaches_its_feature() {
         include_str!("../tests/fixtures/wordings/unseen.txt"),
         include_str!("../tests/fixtures/wordings/unseen-2.txt"),
         include_str!("../tests/fixtures/wordings/bulk.txt"),
+        include_str!("../tests/fixtures/wordings/repaired.txt"),
         include_str!("../tests/fixtures/wordings/mentions.txt"),
     ];
     let wrong: Vec<String> = files

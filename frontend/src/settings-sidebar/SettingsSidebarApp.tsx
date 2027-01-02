@@ -102,7 +102,7 @@ interface Settings {
   geminiApiKey?: string;
   // Cerebras API key (9Router — fastest free provider, ~80ms)
   cerebrasApiKey?: string;
-  // Local speech model: "medium_streaming" (default), "small", "tiny_streaming"; see `moonshineChoice`
+  // Local speech model: "medium_streaming" (default), "small", "tiny_streaming", "parakeet_ultra"; see `moonshineChoice`
   moonshineModel?: string;
   // TTS voice emotion (auto = heuristics per reply; prosody via rate/pitch)
   ttsEmotion?: string;
@@ -1222,7 +1222,7 @@ function AudioTab({ settings, update, voiceLock }: {
         <div className="setting-row">
           <div>
             <div className="setting-label">Local speech model</div>
-            <div className="setting-desc">Used without internet, without a Groq key, or when Groq refuses. Another size is downloaded when it first starts.</div>
+            <div className="setting-desc">Used without internet, without a Groq key, or when Groq refuses. Parakeet Ultra hears best; after saving, download it on the Features page, under Voice. Until then Moonshine keeps working. Parakeet Ultra is based on Parakeet TDT 0.6B v3 by NVIDIA, trained further by Moondream (CC BY 4.0).</div>
           </div>
           <div className="setting-control">
             <select
@@ -1230,9 +1230,10 @@ function AudioTab({ settings, update, voiceLock }: {
               value={moonshineChoice(settings.moonshineModel)}
               onChange={(e) => update("moonshineModel", e.target.value)}
             >
-              <option value="medium_streaming">Medium (about 720 MB memory)</option>
-              <option value="small">Small (about 430 MB memory)</option>
-              <option value="tiny_streaming">Tiny (least memory, least accurate)</option>
+              <option value="parakeet_ultra">Parakeet Ultra (most accurate, about 750 MB memory)</option>
+              <option value="medium_streaming">Moonshine medium (about 720 MB memory)</option>
+              <option value="small">Moonshine small (about 430 MB memory)</option>
+              <option value="tiny_streaming">Moonshine tiny (least memory, least accurate)</option>
             </select>
           </div>
         </div>

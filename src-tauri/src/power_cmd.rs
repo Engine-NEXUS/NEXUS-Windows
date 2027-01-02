@@ -328,6 +328,7 @@ const WEAK_PHRASES: &[(&str, PowerKind)] = &[
     ("reboot it", PowerKind::Restart),
     ("suspend", PowerKind::Sleep),
     ("put it to sleep", PowerKind::Sleep),
+    ("go to sleep", PowerKind::Sleep),
     ("lock", PowerKind::Lock),
     ("lock it", PowerKind::Lock),
     ("sign out", PowerKind::SignOut),

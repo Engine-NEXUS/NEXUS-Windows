@@ -114,6 +114,8 @@ pub(crate) enum Mind {
     Mumbles,
     Slow,
     All,
+    /// No model at all: only NEXUS's own hand.
+    Absent,
 }
 pub(crate) const BAD: &[Mind] = &[
     Mind::Blind, Mind::Noise, Mind::Slips, Mind::Hasty, Mind::Twice, Mind::Boasts, Mind::Gullible, Mind::Reckless, Mind::Nervous, Mind::Mumbles, Mind::Slow,
@@ -221,6 +223,7 @@ impl Model2 {
                     if s.steps.ends_with("press delete (no effect)") { return Self::look_on(&s) }
                     "key delete -> change".into()
                 }
+                Move::Press(_, n, _) if user.contains(&format!("Chat with {n}")) => continue,
                 Move::Press(_, n, near) => {
                     let Some(l) = Self::line(&s, n, near).filter(|l| !(l.on == Some(true) && l.role == "item")) else { continue };
                     if failed && l.focused {
@@ -323,6 +326,8 @@ impl Model2 {
                     Move::Press(_, n, _) if n == "Yes" => continue,
                     // The row is chosen already.
                     Move::Press(_, n, near) if app == s.app && Self::line(&s, n, near).is_some_and(|l| l.role == "item" && l.on == Some(true)) => continue,
+                    // A web chat says it only in its heading.
+                    Move::Press(_, n, _) if app == s.app && user.contains(&format!("Chat with {n}")) => continue,
                     Move::Press(_, n, near) => format!("click {} -> change", named(n, near)),
                     Move::Row(_, n) => format!("click {} -> on", named(n, "")),
                     Move::Click(_, n) if lines.last().is_some_and(|(l, _)| l.starts_with("type") && l.contains(&named(n, ""))) => continue,
@@ -391,7 +396,7 @@ impl Model2 {
         let s = read(user);
         let half = self.rng.chance(50);
         match mind {
-            Mind::Good | Mind::Slow => self.right(user),
+            Mind::Good | Mind::Slow | Mind::Absent => self.right(user),
             Mind::Plans => self.plan(user, false).unwrap_or_else(|| self.right(user)),
             Mind::Blind => self.plan(user, true).unwrap_or_else(|| self.right(user)),
             Mind::Noise => if self.rng.chance(70) { self.noise(&s) } else { self.right(user) },
@@ -475,6 +480,12 @@ impl Model for Model2 {
     fn ask(&mut self, request: &Request, _halted: &dyn Fn() -> bool) -> Result<Answer, String> {
         self.calls += 1;
         self.sum_in += u64::from(tokens(request.system) + tokens(&request.user));
+        if self.mind == Mind::Absent {
+            if std::env::var("NEXUS_TALK").is_ok() {
+                println!("{}\n", request.user);
+            }
+            return Err("there is no model".into());
+        }
         let slow = matches!(self.mind, Mind::Slow | Mind::All);
         self.shared.borrow_mut().now += if slow && self.rng.chance(25) { 12_000 } else { 300 + self.rng.below(1_200) };
         if slow && self.rng.chance(12) {

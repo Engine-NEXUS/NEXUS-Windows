@@ -1,7 +1,7 @@
 name: Larger tasks on real Windows
 
 # Two hundred tasks in Notepad, Explorer, Calculator, Settings, Paint and Edge (with pages of a local server) on GitHub's
-# own Windows machine, with a scripted model. What really happened is read from files, registry, windows and server.
+# own Windows machine, with a scripted model and with none. What really happened is read from files, registry, windows and server.
 # See src-tauri/src/task_desktop/real.rs.
 on:
   push:
@@ -32,6 +32,13 @@ jobs:
       fail-fast: false
       matrix:
         group: [web, office, system]
+        who: [model]
+        include:
+          # No model: what NEXUS finds by itself.
+          - { group: web, who: hand }
+          - { group: office, who: hand }
+          - { group: system, who: hand }
+          - { group: long, who: hand }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1
@@ -43,7 +50,7 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: larger-tasks
-          save-if: ${{ matrix.group == 'web' }}
+          save-if: ${{ matrix.group == 'web' && matrix.who == 'model' }}
           cache-on-failure: true
       - name: Build the tests
         working-directory: src-tauri
@@ -52,6 +59,7 @@ jobs:
         working-directory: src-tauri
         env:
           NEXUS_REAL_TASKS: ${{ matrix.group }}
+          NEXUS_REAL_WHO: ${{ matrix.who }}
         run: cargo test --lib -- task_desktop::real --ignored --nocapture --test-threads=1
       - name: Picture of the screen afterwards
         if: always()
@@ -67,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screen-after-${{ matrix.group }}
+          name: screen-after-${{ matrix.group }}-${{ matrix.who }}
           path: ${{ runner.temp }}\screen.png
           if-no-files-found: ignore
           retention-days: 7

@@ -323,6 +323,8 @@ pub(crate) enum Mind {
     Expects,
     /// All of these by turns.
     Mixed,
+    /// No model at all: only NEXUS's own hand.
+    Absent,
 }
 
 pub(crate) const BAD: &[Mind] = &[
@@ -477,7 +479,7 @@ impl Pilot {
         let right = perfect(user, &self.wants);
         let s = read(user);
         match mind {
-            Mind::Perfect | Mind::Flaky => right,
+            Mind::Perfect | Mind::Absent | Mind::Flaky => right,
             Mind::Planner => if s.note.is_empty() && !right.starts_with("click") { plan(user, &self.wants, None).unwrap_or(right) } else { right },
             Mind::Rash => if self.rng.chance(60) { plan(user, &self.wants, Some(&mut self.rng)).unwrap_or(right) } else { right },
             Mind::Random => self.random(&s),
@@ -512,6 +514,12 @@ impl Model for Pilot {
         let size = nexus_lib::task_loop::tokens(request.system) + nexus_lib::task_loop::tokens(&request.user);
         self.most_in = self.most_in.max(size);
         self.sum_in += u64::from(size);
+        if self.mind == Mind::Absent {
+            if std::env::var("NEXUS_TALK").is_ok() {
+                println!("{}\n", request.user);
+            }
+            return Err("there is no model".into());
+        }
         let flaky = self.mind == Mind::Flaky || self.mind == Mind::Mixed;
         let think = if flaky && self.rng.chance(20) { 9_000 } else { 400 + self.rng.below(900) };
         self.shared.borrow_mut().now += think;

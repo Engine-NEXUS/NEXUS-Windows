@@ -2,7 +2,9 @@
 //! Offline and read-only: runs the deterministic parser over `tests/fixtures/flows/corpus_v0.jsonl` and prints how
 //! TODAY's code reads each phrase, whole and split on " and ". Executes nothing. Not a pass/fail gate; the
 //! only assertion is that the corpus loads. Run: cargo test --test flow_probe -- --nocapture
-use nexus_lib::intent_parser::parse_deterministic;
+mod common;
+
+use common::parse_deterministic;
 
 fn show(text: &str) -> String {
     match parse_deterministic(text) {

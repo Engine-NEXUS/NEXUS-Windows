@@ -1,0 +1,209 @@
+# Wrong or dead commands repaired on 2026-12-31 (docs/changes/319). First the ones the comparison of docs/changes/318
+# found, then sentences written before the repair ran once.
+
+## browser_new_tab
+open a fresh tab
+## system_desktop_key
+press alt tab
+press control s
+press enter
+make the text bold
+find the word invoice on this page
+Find on this page
+Press the left arrow key
+hit escape
+scroll all the way to the top
+start a new line
+bring back the tab I just closed
+## system_screen_numbers
+show numbers on everything I can click
+## system_click_target
+click next to continue
+## fact
+turn on dark mode
+## ask sleep
+go to sleep
+## system_remembered_steps
+forget that shortcut
+## routine
+save that as a skill called morning setup
+## need_more_info
+tell me when the download is done
+Move the screenshots, not the videos
+Rename the folder to Holiday plans and move it to the desktop
+## talk|NOT UNDERSTOOD
+show me how to add a printer
+Show me the invoice from Acme Robotics
+Show me the invoice without downloading it
+
+# written before the first run of the repair
+## system_desktop_key
+press control c
+hit the escape key
+press shift tab
+press control alt delete
+press the down arrow four times
+press backspace
+press windows e
+tap the space bar
+could you press control p please
+nexus press escape
+press page up twice
+press f eleven
+okay press control z
+press control shift escape
+press the home key
+make the selected text italic
+please bold this sentence
+turn this text into bold
+underline these words
+search for refund policy on this page
+look for the word deadline in this document
+find the phrase net profit in the article
+find text on this page
+jump to the address bar please
+reopen the tab I just closed
+bring that tab back
+scroll back to the top
+go all the way down
+insert a new line
+## system_desktop_key|browser_new_tab
+open up another tab
+get me a blank tab
+start a fresh browser tab
+can you open one more tab
+## system_screen_numbers
+put numbers on all the buttons
+show me numbers on every link
+display numbers over the things I can click
+show a number next to each button
+## system_click_target
+click ok to continue
+press continue to proceed
+click the next button to go on
+click the second link
+press the save button
+click sign in to continue
+## fact
+switch on dark mode
+change to light theme
+turn the dark theme off
+set my laptop to dark mode
+enable the light mode
+## ask sleep
+go to sleep now
+nexus go to sleep
+## need_more_info
+let me know when the upload has finished
+alert me when the update is complete
+notify me when my download is finished
+move the pdfs in downloads to documents but not the invoices
+delete the screenshots except the last one
+copy the photos to the desktop and delete the originals folder
+## routine
+save this as a routine called study time
+save it as a shortcut named evening
+## system_remembered_steps
+forget this skill
+forget the last trick
+## watch_agent_task
+tell me when claude is done
+let me know when codex finishes
+## search
+search the internet for monsoon dates
+search google for rust closures
+find cheap flights to goa
+look up the capital of peru
+## file_action
+move the screenshots to the documents folder
+rename the report file to summary
+## file_undo|system_desktop_key
+undo this
+## type_text
+type press enter to go on
+type hello and press enter
+## talk|NOT UNDERSTOOD
+show me how to tie a tie
+show me how you do that
+show me the letter from my bank
+press on with the work
+he hit the enter key by mistake
+the press was waiting for control of the story
+tap dancing is hard
+i hit the space bar with my elbow
+a dark theme runs through the novel
+the light mode of the lamp is broken
+we found the word on this page of the diary
+she went to sleep early
+the download is done
+my skill is called patience
+the numbers on the buttons have faded
+next to continue is a small arrow
+save the date for the wedding
+he pressed control over the whole company
+start a new line of business
+open another tab at the bar and i will pay
+## open_music_player|open_app
+open spotify
+## open_app
+show me chrome
+go to notepad
+## memory_forget
+forget my birthday
+## remember
+remember that my locker number is 42
+## system_desktop_key
+press the control key and v
+hit tab
+press alt left
+please press enter
+push the escape key
+press shift f ten
+press control shift t
+press ctrl f
+press the right arrow twice
+can you press the delete key
+make these words bold
+change the selection to italic
+find the words due date in this pdf
+search this page for refunds
+go to the address bar
+bring back the closed tab
+## browser_new_tab|system_desktop_key
+create an empty tab
+give me a new browser tab
+## system_screen_numbers
+number everything I can click
+put a number on every button
+give me numbers for the links
+## system_click_target
+hit next to proceed
+click done to finish
+tap the login button
+## fact
+please turn on the dark theme
+switch to dark mode
+turn light mode on
+## ask sleep
+okay go to sleep
+## need_more_info
+tell me once the installation is over
+ping me when the backup has completed
+copy the documents folder but not the videos to the desktop
+rename notes.txt to plan.txt and move it to documents
+## talk|NOT UNDERSTOOD
+show me how the engine works
+show us how to dance
+press freedom matters a lot
+hit the gym with me
+control is what he wants
+the bold text looks nice
+the page is hard to find in this book
+dark mode saves battery
+sleep is important for children
+the install is taking forever
+he numbers everything he owns
+we move the chairs not the tables
+i need to press my shirt
+delete is a strong word
+the arrow key on my old laptop fell off

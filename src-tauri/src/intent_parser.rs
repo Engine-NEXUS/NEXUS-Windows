@@ -654,10 +654,16 @@ fn strip_wake_prefix(text: &str) -> Option<String> {
 }
 
 pub fn parse_deterministic(transcript: &str) -> Option<ParseResult> {
-    parse_request(transcript).filter(|r| !crate::rephrase::only_mentions(transcript, &r.intent))
+    let transcript = &crate::rephrase::stutters(transcript);
+    parse_request(transcript).filter(|r| !names_no_app(&r.intent) && !crate::rephrase::only_mentions(transcript, &r.intent))
 }
 
 fn parse_request(transcript: &str) -> Option<ParseResult> {
+    parse_in_any_words(transcript, true)
+}
+
+/// `by_sound`: also try the commands it sounds like. Not for a sentence that came from there.
+fn parse_in_any_words(transcript: &str, by_sound: bool) -> Option<ParseResult> {
     // The laptop's own volume, brightness, clock, battery ...: whole sentences no other grammar has.
     if let Some(slots) = crate::laptop::parse(&crate::rephrase::bare(transcript)) {
         // "cut the sound" was a little less of it
@@ -703,9 +709,17 @@ fn parse_request(transcript: &str) -> Option<ParseResult> {
         }
     }
     // The same with a misheard command word: "increase the volumn", "opan the calender".
-    let named = as_said.or(loose);
+    // of an app nobody has the name without "please" behind it
+    let named = if as_said.as_ref().is_some_and(|r| names_nothing_here(r, false)) { loose.or(as_said) } else { as_said.or(loose) };
     if let Some(result) = crate::rephrase::exact_misheard(transcript).and_then(|t| parse_known(&t)).filter(|r| named.is_none() || !is_loose(&r.intent)) {
         return Some(result);
+    }
+    // A command by how it sounds: "dim the skin". Before an app of a name nobody has ("close the winter").
+    let open_name = named.as_ref().is_some_and(|r| names_nothing_here(r, false));
+    if by_sound && (named.is_none() || open_name) {
+        if let Some(result) = crate::rephrase::by_sound(transcript, open_name).iter().find_map(|t| parse_in_any_words(t, false).filter(|r| !names_nothing_here(r, true))) {
+            return Some(result);
+        }
     }
     if named.is_some() {
         return named;
@@ -739,6 +753,22 @@ fn is_vague_pr_list(text: &str) -> bool {
     let words: Vec<String> = text.to_lowercase().split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string()).collect();
     words.iter().any(|w| w == "list" || w == "lists")
         && (words.iter().any(|w| ABOUT_PRS.contains(&w.as_str())) || words.iter().all(|w| EMPTY.contains(&w.as_str())))
+}
+
+/// An app that is not here by exactly this name, or (`alike`) by none that sounds like it. A Windows settings page is here.
+fn names_nothing_here(result: &ParseResult, alike: bool) -> bool {
+    use crate::app_registry::{lookup, lookup_phonetic, lookup_strict};
+    match &result.intent {
+        ParsedIntent::OpenApp { target } if crate::windows_settings::page_for(target).is_some() => false,
+        ParsedIntent::OpenApp { target } | ParsedIntent::CloseApp { target } => lookup_strict(target).is_none() && !(alike && (lookup(target).is_some() || lookup_phonetic(target).is_some())),
+        _ => false,
+    }
+}
+
+/// "Go to sleep", "show me how to add a printer", "show me the invoice from Acme": what follows is no name of an app.
+/// The first is asked about (`unmatched`), the others are something to talk about.
+fn names_no_app(intent: &ParsedIntent) -> bool {
+    matches!(intent, ParsedIntent::OpenApp { target } if matches!(target.as_str(), "sleep" | "bed") || ["me ", "us ", "how to ", "how you ", "how i "].iter().any(|w| target.starts_with(w)) || target.contains(" and i "))
 }
 
 /// Did a grammar match that accepts any words as a name? Then a rule for the whole sentence knows better.
@@ -810,8 +840,10 @@ fn parse_desktop_command(transcript: &str) -> Option<ParseResult> {
     if let Some(label) = crate::desktop_keys::min_max_label(transcript) {
         return Some(local_label(label, serde_json::json!({})));
     }
-    let id = crate::desktop_keys::parse(transcript)?;
-    Some(local_label(crate::desktop_keys::LABEL, serde_json::json!({ "id": id })))
+    if crate::desktop_keys::is_new_tab(transcript) {
+        return parse_deterministic_inner("open a new tab");
+    }
+    crate::desktop_keys::slots(transcript).map(|slots| local_label(crate::desktop_keys::LABEL, slots))
 }
 
 /// Spellings Whisper produces for "Nexus" at the start of a command (live log 2026-10-13:
@@ -1454,6 +1486,10 @@ const OPEN_VERBS: &[&str] = &[
 fn looks_like_github_phrase(s: &str) -> bool {
     let s = s.trim().to_lowercase();
     if s.is_empty() {
+        return false;
+    }
+    // a program with "GitHub" in its name, not a page of GitHub
+    if matches!(s.trim_start_matches("the ").trim_start_matches("my ").trim_end_matches(" app"), "github desktop" | "git hub desktop") {
         return false;
     }
     let has_github = s.contains("github") || s.contains("git hub");
@@ -2179,7 +2215,7 @@ fn parse_pr_analyse(text: &str) -> Option<ParseResult> {
 /// - "the pull request in <repo>" → latest PR in repo
 /// - "the pull request [of|by|from] <author> in <repo>" → latest PR by author in repo
 /// - "latest pull request in <repo>" → latest PR in repo
-/// - "the pr of <repo>" → latest PR in repo (when "of" is followed by a known repo)
+/// - "the pr of <repo>" → latest PR in repo (a known repo, or one word that can be a repo name)
 /// - "pr in <repo>" → latest PR in repo (no "the" / "latest")
 /// - "pr [of|by|from] <author> in <repo>" → latest PR by author in repo
 fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
@@ -2311,12 +2347,24 @@ fn parse_latest_pr_analyse(text: &str) -> Option<ParseResult> {
         }
     }
 
-    // Pattern 3: "of <repo>" (when "of" is followed by a known repo)
+    // Pattern 3: "of <repo>". The list may not be loaded yet, or the project is new: one word that can be a project name is
+    // taken as one, as after "in"; the command asks GitHub and says so when there is no such project. More words are not.
     if let Some(caps) = regex_captures(after_pr, r"^of\s+(.+)$") {
+        const NOT_A_NAME: &[&str] = &[
+            "this", "that", "these", "those", "it", "mine", "yours", "ours", "his", "hers", "theirs", "him", "her", "them", "me", "us",
+            "you", "today", "yesterday", "everyone", "everything", "someone", "all", "repo", "repository", "project", "codebase",
+        ];
         let repo_part = caps[1].trim();
-        let lower_repo = repo_part.to_lowercase();
+        if let Some((owner, repo)) = parse_owner_repo(repo_part) {
+            return Some(make_result(Some(owner), repo, 1.0, "deterministic"));
+        }
+        let repo = clean_repo_name(repo_part);
+        let lower_repo = repo.to_lowercase();
         if crate::repo_names::is_known(&lower_repo) {
-            return Some(make_result(None, repo_part.to_string(), 0.9, "deterministic"));
+            return Some(make_result(None, repo, 0.9, "deterministic"));
+        }
+        if is_valid_repo_name(repo_part) && !NOT_A_NAME.contains(&lower_repo.as_str()) {
+            return Some(make_result(None, crate::repo_names::corrected(&lower_repo).unwrap_or(repo), 0.85, "deterministic"));
         }
     }
 
@@ -2647,6 +2695,12 @@ fn repo_sound_alias(canonical: &str) -> Option<&'static str> {
         "ledgerai" => Some("ledger-ai"),
         _ => None,
     }
+}
+
+/// For the test programs in `tests/`: only these project names exist, and the user's own list is never read. They link the
+/// library without `cfg(test)`, and the contributor copy's folder on Windows cannot be moved by an environment variable.
+pub fn use_made_up_projects(names: &[&str]) {
+    crate::github_repo_index::use_made_up(names);
 }
 
 /// Map a repo reference to its canonical form via the sound-alias table.
@@ -3040,6 +3094,7 @@ fn parse_youtube_command(text: &str) -> Option<ParseResult> {
 // ─── Search command ──────────────────────────────────────────────────────────
 
 const SEARCH_VERBS: &[&str] = &[
+    "search the web for", "search the internet for", "search the net for", "search online for", "search on google for", "search google for", "look on the web for", "look online for",
     "search for", "search", "google", "look up", "find me", "find", "look for",
     "so it's for", "so its for", "so it is for", "it's for", "its for", "it is for",
     "search that on", "search on",
@@ -4108,7 +4163,7 @@ fn parse_whatsapp_people_command(text: &str) -> Option<ParseResult> {
         }
         for from in [
             "the message from ", "the messages from ", "the whatsapp message from ", "the whatsapp messages from ",
-            "that message from ", "message from ", "messages from ",
+            "that message from ", "message from ", "messages from ", "my message from ", "my messages from ",
         ] {
             if let Some(n) = rest.strip_prefix(from) {
                 return read(n);
@@ -7405,6 +7460,22 @@ pub(crate) fn parse_social_block_command(text: &str) -> Option<ParseResult> {
 pub(crate) fn parse_coding_command(text: &str) -> Option<ParseResult> {
     let t = text.trim().to_lowercase().trim_end_matches(['.', '!', '?', ',']).to_string();
 
+    // a download, a copy: nothing here watches those, and a promise would be broken silently
+    if let Some(thing) = regex_captures(
+        &t,
+        r"^(?:can\s+you\s+|could\s+you\s+|please\s+)*(?:nexus\s+)?(?:please\s+)?(?:(?:update|tell|alert|notify|inform|ping|warn)\s+me|let\s+me\s+know)\s+(?:when|once|as\s+soon\s+as|after)\s+(?:the|my|this|that)\s+(?:file\s+)?(downloads?|uploads?|copy|copying|installation|install|installer|updates?|export|render|backup|transfer)\s+(?:has\s+|have\s+|is\s+|are\s+)?(?:finish(?:es|ed)?|done|over|complete[sd]?|ready|through)$",
+    )
+    .and_then(|caps| caps.get(1).map(|m| m.as_str().to_string()))
+    {
+        return Some(ParseResult {
+            intent: ParsedIntent::NeedMoreInfo {
+                prompt: format!("I can't watch the {thing} yet, sir. I can tell you when a coding agent is done, or remind you in ten minutes. Say: remind me in ten minutes."),
+            },
+            confidence: 1.0,
+            source: "deterministic".to_string(),
+        });
+    }
+
     // 0a. Explicit agent watch ("nexus watch over this update me when the response is received and claude has stopped running")
     if let Some(caps) = regex_captures(
         &t,
@@ -7421,7 +7492,10 @@ pub(crate) fn parse_coding_command(text: &str) -> Option<ParseResult> {
     if let Some(caps) = regex_captures(
         &t,
         r"^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+)?(?:nexus\s+)?(?:update\s+me|tell\s+me|alert\s+me|notify\s+me)\s+when\s+(?:the\s+response\s+is\s+received\s+and\s+)?(?:the\s+)?([a-z0-9_-]+)\s+(?:has\s+)?(?:stopped\s+running|finished|is\s+done)$",
-    ) {
+    )
+    // "tell me when the kettle is done" watched an agent called "kettle"
+    .filter(|caps| caps.get(1).is_some_and(|m| crate::coder::is_agent_name(m.as_str()) || crate::agent_hooks::Agent::from_name(m.as_str()).is_some()))
+    {
         let agent = caps.get(1).map(|m| m.as_str().trim().to_string());
         return Some(ParseResult {
             intent: ParsedIntent::WatchAgentTask { agent, query: None },
@@ -8711,6 +8785,10 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
     // --- Press key / hotkey ---
     if let Some(rest) = text.strip_prefix("press ") {
         let keys_str = rest.trim();
+        // the same keys behind a filler word ("okay press control z")
+        if let Some(slots) = crate::desktop_keys::slots(text) {
+            return Some(local_label(crate::desktop_keys::LABEL, slots));
+        }
         // "press reporters were waiting outside" names no keys
         if !keys_str.is_empty() && !crate::click_target::tells_a_story(&text) {
             let keys: Vec<&str> = keys_str.split_whitespace().collect();
@@ -8724,7 +8802,7 @@ fn parse_live_command(text: &str) -> Option<ParseResult> {
                     confidence: 1.0,
                     source: "deterministic-live".to_string(),
                 });
-            } else {
+            } else if matches!(keys[0], "control" | "ctrl" | "alt" | "shift" | "windows" | "command") {
                 return Some(ParseResult {
                     intent: ParsedIntent::NluResult {
                         intent: "press_hotkey".to_string(),
@@ -9516,6 +9594,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pr_of_an_unknown_project_is_still_about_a_pull_request() {
+        let label = |t: &str| format!("{:?}", parse_deterministic(t).map(|r| r.intent));
+        for (said, repo) in [
+            ("analyse the pr of zync", "zync"), ("analyse the pr of the zync", "zync"), ("analyse the pr of servxx", "servx"),
+            ("analyse the pr of quuxolotl", "quuxolotl"), ("analyse pull request of quuxolotl", "quuxolotl"),
+            ("analyze the pr of quux-olotl", "quux-olotl"), ("analyse the pr of acme/quuxolotl", "acme/quuxolotl"),
+        ] {
+            let l = label(said);
+            assert!(l.contains("ListPrs") && l.contains(&format!("repo: \"{repo}\"")), "'{said}' -> {l}");
+        }
+        // a person with a project, a pointing word, and several words that fit no project are not a project name
+        assert!(label("analyse the pr of ravi in servx").contains("author: Some(\"ravi\")"));
+        for said in ["analyse the pr of mine", "analyse the pr of today", "analyse the pr of the company", "analyse the pr of my best friend", "analyse quuxolotl"] {
+            assert!(!label(said).contains("ListPrs"), "'{said}' -> {}", label(said));
+        }
+    }
+
+    #[test]
     fn test_latest_or_author_pr_command_parses_to_analyse_latest_pr() {
         let res1 = parse_deterministic("analyse the latest pr in zync").expect("parse res1");
         match res1.intent {
@@ -9781,6 +9877,8 @@ mod tests {
         assert!(looks_like_github_phrase("open prs"));
         assert!(looks_like_github_phrase("my prs"));
         // Not github phrases
+        assert!(!looks_like_github_phrase("github desktop"));
+        assert!(looks_like_github_phrase("github desktop issues"));
         assert!(!looks_like_github_phrase("chrome"));
         assert!(!looks_like_github_phrase("notepad"));
         assert!(!looks_like_github_phrase("whatsapp"));
@@ -10793,8 +10891,8 @@ mod tests {
         let result = parse_deterministic("press enter");
         assert!(result.is_some());
         if let ParsedIntent::NluResult { intent, slots, .. } = result.unwrap().intent {
-            assert_eq!(intent, "press_key");
-            assert_eq!(slots["key"], "enter");
+            assert_eq!(intent, crate::desktop_keys::LABEL, "press_key had no executor");
+            assert_eq!(slots["id"], "press:Enter");
         } else {
             panic!("expected NluResult for press_key");
         }
@@ -10805,9 +10903,8 @@ mod tests {
         let result = parse_deterministic("press ctrl a");
         assert!(result.is_some());
         if let ParsedIntent::NluResult { intent, slots, .. } = result.unwrap().intent {
-            assert_eq!(intent, "press_hotkey");
-            assert_eq!(slots["keys"][0], "ctrl");
-            assert_eq!(slots["keys"][1], "a");
+            assert_eq!(intent, crate::desktop_keys::LABEL);
+            assert_eq!(slots["id"], "press:Ctrl+A");
         } else {
             panic!("expected NluResult for press_hotkey");
         }

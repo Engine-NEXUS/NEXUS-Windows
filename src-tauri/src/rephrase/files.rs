@@ -198,7 +198,8 @@ fn one_file(s: &Said, is_file: bool, to: Option<&str>, from: Option<&str>) -> Op
             return Some(format!("move the {name} file{} to {to}", at(from)));
         }
     }
-    if moves && to.is_none() && !asks && !seeks {
+    // "show me the invoice without downloading it": the rest of the sentence is no part of a name
+    if moves && to.is_none() && !asks && !seeks || s.has(&["without"]) {
         return None;
     }
     let finds = asks || seeks || s.next_to("i", "cannot") || s.has(&["lost", "misplaced"]) || is_file && s.has(&["open", "show", "see", "kholo", "khol", "dikhao", "view", "pull", "bring", "get", "display", "give"]);

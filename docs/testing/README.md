@@ -4,6 +4,7 @@ This directory contains repeatable testing procedures and release gates. Histori
 
 | Area | Document | Purpose |
 |---|---|---|
+| **The three cloud sessions, 28 to 31 December 2026** | [Every test by date and time](./cloud-sessions-2026-12-28-to-31/README.md) | Sessions 306, 307 and 308: passed, failed, repaired, tested again, and what was never run |
 | **All results, December 2026** | [Test results 2026-12-28](./test-results-2026-12-28.md) | Changes 285 to 303: tests, amounts of data, results, and what was not tested |
 | Detailed readiness handover | [2026-10-28 five-document record](../research/windows-readiness-voice-lock-handover-2026-10-28/README.md) | Source-attributed implementation/test/release history, failures, mutation inventory and every remaining P1–P6 gate |
 | Windows Voice Lock | [Speaker verification work card](speaker-verification-work-card.md), [evidence/reliability plan](../features/152-voice-lock-evidence-and-reliability-plan.md) | Exact-source gates and live owner/non-owner/recovery proof; P1 native capture audit reconciliation with scripts/capture_audit_summary.py |

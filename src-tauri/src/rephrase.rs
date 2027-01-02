@@ -381,7 +381,6 @@ static RULES: Lazy<Vec<Rule>> = Lazy::new(|| {
         // ── settings pages Windows keeps to itself: NEXUS opens the page ──
         (r"(?:turn|switch) (?:on|off) (?:the |my )?(wifi|bluetooth)|(?:turn|switch) (?:the |my )?(wifi|bluetooth) (?:on|off)|(?:connect to|join|find|disconnect from) (?:the |a |my )?(wifi|bluetooth)(?: network)?|(?:enable|disable) (?:the |my )?(wifi|bluetooth)", Any, "open $1 settings"),
         (r"(?:turn|switch) (?:on|off) (?:the )?(night light|airplane mode|flight mode)|(?:enable|disable|start|stop) (?:the )?(night light|airplane mode|flight mode)", Any, "open $1 settings"),
-        (r"(?:(?:turn|switch) (?:on|off|to)|enable|disable|use|go to) (?:the )?(?:windows )?(?:dark|light) (?:mode|theme)", Any, "open colors settings"),
         // ── how NEXUS talks ──
         (r"(?:be|talk|speak|act|sound) (?:a (?:bit|little) )?(?:more )?(?:casual|friendly|relaxed|informal)(?:ly)?", Any, "friend mode"),
         (r"(?:be|talk|speak|act|sound|go) (?:a (?:bit|little) )?(?:more |back to )?(?:formal|formally|butler mode|a butler|professional)(?: again)?", Any, "butler mode"),
@@ -447,7 +446,9 @@ fn as_spelled(text: &str) -> String {
 /// which read some of these as something else ("type as i talk" typed "as i talk"). None for "don't ...".
 pub(crate) fn exact(text: &str) -> Option<String> {
     let n = text.split_whitespace().count();
-    if n == 0 || n > 40 || refused(text) && sent::no_reminder(&bare(text)).is_none() {
+    // "copy the photos to the desktop and delete the folder" must not become one of the two
+    let two_file_orders = crate::action_kernel::voice::more_than_one_order(&bare(text)).is_some();
+    if n == 0 || n > 40 || two_file_orders || refused(text) && sent::no_reminder(&bare(text)).is_none() {
         return None;
     }
     whole(text, &bare(text))
@@ -460,6 +461,30 @@ pub(crate) fn exact_misheard(text: &str) -> Option<String> {
     }
     let usual = heard::usual(&norm(after_call(text)))?;
     whole(&usual, &bare(&usual)).or_else(|| by_rule(&usual)).or(Some(usual).filter(|u| heard::whole_order(u)))
+}
+
+/// "Remind remind me", "at elevenam": what an engine writes twice or glues together.
+pub(crate) fn stutters(text: &str) -> String {
+    heard::stutters(text)
+}
+
+/// The same by how it sounds ("dim the skin"): known sentences to try, in this order.
+pub(crate) fn by_sound(text: &str, open_name: bool) -> Vec<String> {
+    let t = short(&bare(text));
+    // "is there an alarm for ten am" asks and orders nothing
+    let asks = ["is there ", "are there ", "do i have ", "did i ", "was there ", "why "].iter().any(|q| norm(text).starts_with(q));
+    if t.is_empty() || t.split(' ').count() > 24 || asks || refused(text) {
+        return Vec::new();
+    }
+    let mut out = heard::by_sound(&t, open_name);
+    // "open microsoft tins please": the name without the word behind it
+    if open_name && t != norm(text) {
+        out.push(t.clone());
+    }
+    if let Some(usual) = heard::usual(&t) {
+        out.extend(heard::by_sound(&usual, open_name));
+    }
+    out
 }
 
 /// "Don't open chrome": the sentence asks for nothing to be done.
@@ -545,6 +570,11 @@ pub(crate) fn to_remember(text: &str) -> Option<String> {
     });
     static AFTER: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(my .+ is .+?)[,. ]+(?:please )?(?:remember|note|save) (?:that|this|it)\W*$").expect("remember after"));
     let t = text.trim().replace("nexus,", "nexus");
+    // "save that as a skill called morning setup" names no fact (`memcore::routines`)
+    static NO_FACT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(?:that|this|it|these steps) as (?:a |an |my )?(?:new )?(?:skill|routine|shortcut|macro|command|workflow)\b").expect("no fact"));
+    if NO_FACT.is_match(&t) {
+        return None;
+    }
     let c = SAVE.captures(&t).or_else(|| AFTER.captures(&t))?;
     Some(format!("remember that {}", c[1].trim()))
 }

@@ -4,6 +4,7 @@
 //! - Addresses and numbers of people leave this computer as marks (`[MAIL_1]`) and are put back into the answer, so
 //!   the model can say where they belong without ever seeing them.
 //! - In privacy mode only a thinker on this computer is asked, and nothing behind it.
+//! - Without any service the plain steps still go (`task_loop/finish/hand.rs`); only a question to the model fails.
 //! - The loop runs on its own thread and waits here; a stop ends the wait at once.
 
 use crate::router::ProviderKeys;
@@ -15,6 +16,8 @@ const WITHIN: Duration = Duration::from_secs(40);
 const LOOK_FOR_STOP: Duration = Duration::from_millis(50);
 
 pub(crate) struct Thinker {
+    /// Why there is none to ask.
+    pub(crate) missing: Option<&'static str>,
     keys: ProviderKeys,
     client: reqwest::Client,
     within: Duration,
@@ -31,15 +34,35 @@ fn allowed(keys: ProviderKeys, private: bool) -> Result<ProviderKeys, &'static s
     }
 }
 
+/// Steps on the screen need an exact form more than deep thought. On the same eight simulated tasks this model finished
+/// more than Groq's usual one (docs/changes/320). Only when the owner chose no service. Pure.
+const STEPS_MODEL: &str = "qwen/qwen3.8-27b";
+fn steps_first(mut keys: ProviderKeys) -> ProviderKeys {
+    if keys.own.is_none() {
+        keys.own = crate::thinker::groq_with(STEPS_MODEL, &keys.groq);
+    }
+    keys
+}
+
 impl Thinker {
-    pub(crate) fn new<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, &'static str> {
-        let keys = allowed(crate::router::read_provider_keys(app), crate::commands::read_local_stt_only(app))?;
-        Ok(Self { keys, client: crate::router::shared_client().clone(), within: WITHIN })
+    pub(crate) fn new<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Self {
+        Self::with(allowed(crate::router::read_provider_keys(app), crate::commands::read_local_stt_only(app)))
+    }
+
+    fn with(allowed: Result<ProviderKeys, &'static str>) -> Self {
+        let (keys, missing) = match allowed {
+            Ok(keys) => (steps_first(keys), None),
+            Err(why) => (ProviderKeys::default(), Some(why)),
+        };
+        Self { missing, keys, client: crate::router::shared_client().clone(), within: WITHIN }
     }
 }
 
 impl Model for Thinker {
     fn ask(&mut self, request: &Request, halted: &dyn Fn() -> bool) -> Result<Answer, String> {
+        if let Some(why) = self.missing {
+            return Err(why.into());
+        }
         let (mut user, marks) = crate::pii_filter::mask(&request.user);
         if let Some((mark, _)) = marks.first() {
             user.push_str(&format!("\n{mark} and the like stand for real values. Write them exactly like that."));
@@ -108,7 +131,7 @@ mod tests {
         });
         let keys = ProviderKeys { own: Some(crate::thinker::test_own("custom", &base, "test-model")), ask_refused: true, ..Default::default() };
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        (Thinker { keys, client, within: Duration::from_secs(10) }, rx)
+        (Thinker { missing: None, keys, client, within: Duration::from_secs(10) }, rx)
     }
 
     fn request(user: &str) -> Request {
@@ -141,6 +164,26 @@ mod tests {
         let begun = Instant::now();
         assert_eq!(model.ask(&request("TASK: open Notepad"), &|| false).unwrap_err(), "no answer in time");
         assert!(begun.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn the_model_for_steps_goes_first_unless_the_owner_chose_one() {
+        let keys = steps_first(ProviderKeys { groq: "k".into(), ..Default::default() });
+        assert_eq!(keys.own.as_ref().map(|o| (o.service.id, o.model)), Some(("groq", STEPS_MODEL)));
+        let own = crate::thinker::test_own("openai", "https://api.openai.com/v1", "m");
+        assert_eq!(steps_first(ProviderKeys { groq: "k".into(), own: Some(own), ..Default::default() }).own.unwrap().service.id, "openai");
+        assert!(steps_first(ProviderKeys { gemini: "k".into(), ..Default::default() }).own.is_none());
+    }
+
+    /// In privacy mode, or without a key, nothing goes out: the question ends here.
+    #[test]
+    fn without_a_service_nothing_is_asked() {
+        let cloud = ProviderKeys { groq: "k".into(), ..Default::default() };
+        for none in [allowed(ProviderKeys::default(), false), allowed(cloud, true)] {
+            let mut t = Thinker::with(none);
+            assert!(t.keys.none() && t.missing.is_some());
+            assert_eq!(t.ask(&request("hello"), &|| false).err().as_deref(), t.missing);
+        }
     }
 
     #[test]

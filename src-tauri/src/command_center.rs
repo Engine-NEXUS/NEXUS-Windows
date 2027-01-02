@@ -545,6 +545,7 @@ pub(crate) fn to_local_intent(intent: &ParsedIntent) -> Option<crate::command_ex
             target: target.clone(),
             url: url.clone(),
         },
+        ParsedIntent::OpenMusicPlayer { player } => L::OpenMusicPlayer { player: player.clone() },
         ParsedIntent::CloseApp { target } => L::CloseApp {
             target: target.clone(),
         },
@@ -1237,6 +1238,15 @@ fn merge_results(results: &[StepResult]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Open Spotify" is the music player, which had no place in a plan: the whole sentence was refused.
+    #[test]
+    fn two_apps_in_one_sentence_are_two_steps() {
+        let plan = build_plan("open spotify and then open discord", "t").expect("a plan");
+        let said: Vec<&str> = plan.steps.iter().map(|s| s.transcript.as_str()).collect();
+        assert_eq!(said, ["open spotify", "open discord"]);
+        assert!(plan.steps.iter().all(|s| to_local_intent(&s.intent).is_some()), "each step has something that runs it");
+    }
 
     #[test]
     fn test_split_compound_then() {

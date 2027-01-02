@@ -20,10 +20,11 @@ use crate::intent_parser::ParsedIntent;
 
 /// Silent 80 ms chunks before the reading starts.
 const START: u32 = 2;
-/// A pause for thought must not make a slow computer read the same words again and again.
-const ATTEMPTS: u32 = 2;
-/// Longer speech is no short command: 6 s.
-const LONGEST: usize = 6 * 16_000;
+/// A pause for thought must not make a slow computer read the same words again and again. It was 2: someone who speaks
+/// word by word had every command read only after the end, on top of the longer pause such a turn waits for (306).
+const ATTEMPTS: u32 = 5;
+/// The longest recording of a command: 10 s. It was 6 s, and what was longer was read from its start after the end (306).
+const LONGEST: usize = 10 * 16_000;
 /// New samples before the next piece goes to the engine: 0.4 s.
 const PIECE: usize = 6_400;
 
@@ -216,14 +217,34 @@ pub(crate) fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
 fn complete(text: &str) -> bool {
     match crate::intent_parser::parse_deterministic(text).map(|r| r.intent) {
         Some(ParsedIntent::OpenApp { target }) => crate::app_registry::lookup_strict(&target).is_some(),
-        Some(ParsedIntent::NluResult { intent, slots, .. }) => {
-            [crate::desktop_keys::LABEL, crate::laptop::LABEL, crate::window_actions::LABEL, "system_minimize_window", "system_maximize_window"]
+        Some(ParsedIntent::Greeting { .. } | ParsedIntent::NeedMoreInfo { .. } | ParsedIntent::StartDictation) | None => false,
+        Some(ParsedIntent::NluResult { intent, slots, .. })
+            if [crate::desktop_keys::LABEL, crate::laptop::LABEL, crate::window_actions::LABEL, "system_minimize_window", "system_maximize_window"]
                 .contains(&intent.as_str())
                 || (intent == crate::screen_numbers::LABEL && slots["act"] != "click")
-                || (intent == crate::screen_point::LABEL && slots["act"] == "clear")
+                || (intent == crate::screen_point::LABEL && slots["act"] == "clear") =>
+        {
+            true
         }
-        _ => false,
+        Some(_) => !takes_more(text),
     }
+}
+
+/// Can this command go on? It is read again with a word behind it that nobody says: when that word becomes part of the
+/// command (a name, a text, a song), the speaker may still be in the middle of it. The same for a number at the end
+/// ("remind me at five" ... "thirty").
+fn takes_more(text: &str) -> bool {
+    const NOBODY_SAYS: &str = "zorblax";
+    let said = text.trim().trim_end_matches(['.', '!', '?', ',']);
+    let last = said.rsplit(' ').next().unwrap_or("").to_lowercase();
+    const NUMBERS: &str = " one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred and ";
+    if last.chars().any(|c| c.is_ascii_digit()) || NUMBERS.contains(&format!(" {last} ")) {
+        return true;
+    }
+    ["", "in ", "to ", "for ", "about "].iter().any(|link| {
+        crate::intent_parser::parse_deterministic(&format!("{said} {link}{NOBODY_SAYS}"))
+            .is_some_and(|r| format!("{:?}", r.intent).to_lowercase().contains(NOBODY_SAYS))
+    })
 }
 
 #[cfg(test)]
@@ -235,17 +256,18 @@ mod tests {
         for t in ["show desktop", "volume up", "Close everything.", "minimize the window", "show numbers", "put this in the top right corner"] {
             assert!(complete(t), "{t}");
         }
-        for t in ["click", "click the second", "search for", "remind me to", "type hello", "send a message to", "what is the", "tell me about france", "open the", ""] {
+        for t in ["click", "click the second", "search for", "remind me to", "type hello", "send a message to", "what is the", "tell me about france", "open the", "play kesariya", "play kesariya on spotify in", "remind me to call mom", "set an alarm for seven", ""] {
             assert!(!complete(t), "{t}");
         }
     }
 
     #[test]
-    fn a_pause_is_read_once_and_only_twice_in_a_turn() {
+    fn a_pause_is_read_once_and_only_a_few_times_in_a_turn() {
         assert!(should_read(2, 0, 16_000, false));
         assert!(!should_read(1, 0, 16_000, false));
         assert!(!should_read(3, 0, 16_000, false));
-        assert!(!should_read(2, 2, 16_000, false));
+        assert!(should_read(2, 4, 16_000, false), "speaking word by word");
+        assert!(!should_read(2, 5, 16_000, false));
         assert!(!should_read(2, 0, LONGEST + 1, false));
         assert!(!should_read(2, 0, 16_000, true));
     }

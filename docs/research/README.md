@@ -2,8 +2,10 @@
 
 All research documents organized by topic.
 
-## NEXUS and its rivals (2026-12-28)
+## NEXUS and its rivals (2026-12-31)
 
+- [Newest: larger tasks beside the rivals](nexus-and-its-rivals-2027-01-01.md).
+- [Benson and opensky run beside NEXUS](nexus-and-its-rivals-2026-12-31.md), and the full table of [30 December](nexus-and-its-rivals-2026-12-30.md).
 - [Stars out of 5](nexus-and-its-rivals-2026-12-28.md) — NEXUS before and now against Skydive, Benson, opensky, OpenUltron, three projects called Jarvis, and others.
 - [All test results](../testing/test-results-2026-12-28.md) — what was tested, with how much data, and what was not.
 

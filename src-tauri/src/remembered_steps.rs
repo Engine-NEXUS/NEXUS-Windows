@@ -256,6 +256,10 @@ pub(crate) fn hints(dir: &Path, app: &str, intent: &str) -> Vec<String> {
 pub(crate) fn parse(text: &str) -> Option<Cmd> {
     let n = normalize(text);
     let w: Vec<&str> = n.split(' ').collect();
+    // what was learned, by the names other assistants have for it
+    if matches!(w.as_slice(), ["forget", "that" | "this" | "the", "shortcut" | "skill" | "trick" | "macro"] | ["forget", "that" | "this" | "the", "last", "shortcut" | "skill" | "trick" | "macro"]) {
+        return Some(Cmd::ForgetLast);
+    }
     if !w.contains(&"steps") || w.len() > 9 {
         return None;
     }

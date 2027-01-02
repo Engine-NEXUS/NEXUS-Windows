@@ -35,6 +35,7 @@ mod prompt;
 mod reply;
 mod risk;
 mod sentence;
+mod spoken;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -46,6 +47,8 @@ pub use reply::{Act, Expect, KEYS, MOST_TOKENS};
 pub use risk::{Question, Risk};
 
 use finish::Finish;
+#[cfg(windows)]
+pub(crate) use finish::names;
 use plan::{Miss, Ready};
 use reply::Reply;
 
@@ -157,6 +160,11 @@ pub trait Desktop {
     /// Another window, without bringing it to the front. `Ok(None)` only when it is closed: a window that went away
     /// can be the proof that something was sent. `Err` when it is there and cannot be read.
     fn look_at(&mut self, window: u64) -> Result<Option<View>, String>;
+    /// The windows that are open, the one in front first. After `Open` this tells whose window a "Tip of the day" in
+    /// front of the document is.
+    fn windows(&self) -> Vec<Window> {
+        vec![]
+    }
     /// Do exactly this one step. Must check right before the first input that `window` is in front (not for `Open`),
     /// must watch `halted` while typing, and must return only when all input has been delivered.
     ///
@@ -216,11 +224,13 @@ pub struct Limits {
     pub steps: u32,
     pub ms: u64,
     pub tokens: u32,
+    /// Plain steps are taken without asking the model (`finish/hand.rs`). Off only in tests that are about the model.
+    pub own_hand: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { rounds: 40, steps: 40, ms: 300_000, tokens: 40_000 }
+        Self { rounds: 40, steps: 40, ms: 300_000, tokens: 40_000, own_hand: true }
     }
 }
 
@@ -336,7 +346,7 @@ const MOST_IN_A_ROW: usize = 12;
 const MOST_SURPRISES: u32 = 3;
 const MOST_FOREIGN: u32 = 3;
 const MOST_MOVED: u32 = 6;
-const MOST_IDLE_WAITS: u32 = 4;
+const MOST_IDLE_WAITS: u32 = 6;
 /// How long a planned step waits for its control (Opensky's `wait for`: 4 seconds, a look every 150 ms).
 const PLANNED_WAIT_MS: u64 = 4_000;
 const PLANNED_LOOK_MS: u64 = 150;
@@ -346,6 +356,8 @@ const SETTLES_MS: u64 = 3_000;
 /// How long a message may still stand in its box while it is being sent.
 const LEAVES_MS: u64 = 8_000;
 const MOST_ASKED: u32 = 3;
+/// Before the owner is asked about a step of NEXUS's own.
+const RESTS_MS: u64 = 900;
 const LOOK_EVERY_MS: u64 = 100;
 /// The longest a window may say "loading" before the loop goes on without it.
 const LONGEST_SETTLE_MS: u64 = 15_000;
@@ -391,6 +403,7 @@ struct Run<'a> {
     /// The window in front when the step before ended, or when the plan was made. The next one goes on there.
     left_at: u64,
     asked: u32,
+    hand: finish::Hand,
 }
 
 type Flow = Result<(), End>;
@@ -475,6 +488,7 @@ pub fn run(
         went: false,
         left_at: 0,
         asked,
+        hand: finish::Hand::default(),
         desktop,
         model,
         owner,
@@ -567,6 +581,16 @@ impl Run<'_> {
         }
         if !self.plan.is_empty() {
             return self.planned();
+        }
+        if self.limits.own_hand {
+            let mine = self.belongs(&self.view.window);
+            if let Some((act, expect)) = self.finish.next(&self.view, mine, &mut self.hand, &self.steps) {
+                // The owner is not asked about a screen that moves by itself: a counter has to be known as one before.
+                if risky_now(&*self.desktop, &act, &self.view).is_some() {
+                    self.desktop.pause(RESTS_MS);
+                }
+                return self.step(act, expect, false);
+            }
         }
         let built = prompt::build(&self.request, &self.finish.missing(), &self.steps, &self.note, &self.finish.carried(), &self.view, self.wide);
         let expected = prompt::tokens(built.request.system) + prompt::tokens(&built.request.user);
@@ -1045,6 +1069,9 @@ impl Run<'_> {
         self.wide = false;
         match verdict {
             Outcome::Nothing if question.is_some() && !(enter && self.never_left()?) => return Err(End::Unsure(what)),
+            Outcome::Nothing if matches!(act, Act::Open { .. }) => {
+                return self.no_effect(signature, what, "no program of that name came up. Open it by the word TASK has for it");
+            }
             Outcome::Nothing => return self.no_effect(signature, what, "no visible change"),
             Outcome::Otherwise => {
                 self.surprises += 1;
@@ -1198,6 +1225,11 @@ impl Run<'_> {
         if ours {
             self.windows.push(w.id);
             self.pids.push(w.pid);
+        } else if let Act::Open { app } = act {
+            if let Some(w) = self.desktop.windows().into_iter().find(|w| finish::names(app, w)) {
+                self.windows.push(w.id);
+                self.pids.push(w.pid);
+            }
         }
     }
 

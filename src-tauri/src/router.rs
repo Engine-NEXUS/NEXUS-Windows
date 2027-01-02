@@ -111,6 +111,8 @@ impl Provider {
 const GROQ_MODELS: &[&str] = &[
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
+    // answers at once, without thinking first; its daily requests come on top of the other two
+    "qwen/qwen3.8-27b",
 ];
 const GEMINI_MODEL: &str = "gemini-flash-lite-latest";
 const CEREBRAS_MODEL: &str = "gpt-oss-120b";
@@ -882,8 +884,12 @@ pub fn provider_timeout(spoken: bool) -> Duration {
 /// against Groq on 6 short questions: the median answer came 75-110 ms sooner with about 60% fewer completion tokens,
 /// and none was empty or cut off. Only models known to accept the field get it (an unknown field is an HTTP 400, which
 /// would turn the whole lane off).
-pub fn reasoning_effort_for(url: &str, model: &str, spoken: bool) -> Option<&'static str> {
-    (spoken && url == GROQ_URL && model.starts_with("openai/gpt-oss")).then_some("low")
+///
+/// The same for background work with little room: what the model thinks counts as answer. On 2027-01-01 eight of thirteen
+/// answers to a larger task (500 tokens) came back empty, and a 90-token question used 88; with `"low"` it used 34.
+pub fn reasoning_effort_for(url: &str, model: &str, max_tokens: u32, spoken: bool) -> Option<&'static str> {
+    const LITTLE_ROOM: u32 = 500;
+    ((spoken || max_tokens <= LITTLE_ROOM) && url == GROQ_URL && model.starts_with("openai/gpt-oss")).then_some("low")
 }
 
 /// The JSON body of a chat-completions call. Pure, so the request shape is tested.
@@ -897,7 +903,7 @@ pub fn chat_body(url: &str, model: &str, system: &str, max_tokens: u32, prompt: 
         "max_tokens": max_tokens,
         "temperature": 0.3,
     });
-    if let Some(effort) = reasoning_effort_for(url, model, spoken) {
+    if let Some(effort) = reasoning_effort_for(url, model, max_tokens, spoken) {
         body["reasoning_effort"] = serde_json::Value::String(effort.to_string());
     }
     body
@@ -1548,8 +1554,8 @@ mod tests {
     fn test_missing_models_detects_dead_ids() {
         let menu = r#"{"data": [{"id": "openai/gpt-oss-120b"}]}"#;
         let missing = missing_models(menu, GROQ_MODELS);
-        assert_eq!(missing, vec!["openai/gpt-oss-20b".to_string()]);
-        let full = r#"{"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}]}"#;
+        assert_eq!(missing, GROQ_MODELS[1..].to_vec());
+        let full = r#"{"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}, {"id": "qwen/qwen3.8-27b"}]}"#;
         assert!(missing_models(full, GROQ_MODELS).is_empty());
     }
 
@@ -1562,8 +1568,9 @@ mod tests {
         let b = chat_body(GROQ_URL, "openai/gpt-oss-120b", "s", 300, "q", true);
         assert_eq!(b["reasoning_effort"], "low");
         assert_eq!(b["max_tokens"], 300);
-        // background work keeps the model's own reasoning (it asks for structured JSON)
-        assert!(chat_body(GROQ_URL, "openai/gpt-oss-120b", "s", 350, "q", false).get("reasoning_effort").is_none());
+        // background work keeps the model's own reasoning only where there is room for it
+        assert_eq!(chat_body(GROQ_URL, "openai/gpt-oss-120b", "s", crate::task_loop::MOST_TOKENS, "q", false)["reasoning_effort"], "low");
+        assert!(chat_body(GROQ_URL, "openai/gpt-oss-120b", "s", 1400, "q", false).get("reasoning_effort").is_none());
         // models and providers not known to accept the field never get it (an unknown field is an HTTP 400)
         assert!(chat_body(GROQ_URL, "qwen/qwen3-32b", "s", 300, "q", true).get("reasoning_effort").is_none());
         assert!(chat_body(CEREBRAS_URL, CEREBRAS_MODEL, "s", 300, "q", true).get("reasoning_effort").is_none());
@@ -1876,12 +1883,12 @@ mod tests {
     fn the_chosen_service_is_asked_first_and_the_free_ones_stay_behind_it() {
         let mut keys = ProviderKeys { groq: "k".into(), gemini: "k".into(), own: Some(crate::thinker::test_own("zai", "https://x.y", "glm-5.4")), ..Default::default() };
         let who = |k: &ProviderKeys| all_lanes(k).into_iter().map(|(p, m)| format!("{}/{m}", p.service())).collect::<Vec<_>>();
-        assert_eq!(who(&keys), ["zai/glm-5.4", "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b", "gemini/gemini-flash-lite-latest"]);
+        assert_eq!(who(&keys), ["zai/glm-5.4", "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b", "groq/qwen/qwen3.8-27b", "gemini/gemini-flash-lite-latest"]);
         // one of the three NEXUS always knew: its own request, its other models next
         keys.own = Some(crate::thinker::test_own("gemini", "https://x.y", "gemini-3.8-flash"));
-        assert_eq!(who(&keys), ["gemini/gemini-3.8-flash", "gemini/gemini-flash-lite-latest", "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b"]);
+        assert_eq!(who(&keys), ["gemini/gemini-3.8-flash", "gemini/gemini-flash-lite-latest", "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b", "groq/qwen/qwen3.8-27b"]);
         keys.own = Some(crate::thinker::test_own("groq", "https://x.y", "openai/gpt-oss-20b"));
-        assert_eq!(who(&keys), ["groq/openai/gpt-oss-20b", "groq/openai/gpt-oss-120b", "gemini/gemini-flash-lite-latest"]);
+        assert_eq!(who(&keys), ["groq/openai/gpt-oss-20b", "groq/openai/gpt-oss-120b", "groq/qwen/qwen3.8-27b", "gemini/gemini-flash-lite-latest"]);
         assert!(!keys.none() && ProviderKeys::default().none());
         assert!(!ProviderKeys { own: keys.own.clone(), ..Default::default() }.none());
     }
@@ -2109,7 +2116,7 @@ mod tests {
     #[test]
     fn every_model_with_a_key_is_tried_in_order() {
         let keys = ProviderKeys { groq: "k".into(), cerebras: "k".into(), ..Default::default() };
-        assert_eq!(all_lanes(&keys), vec![(Provider::Groq, GROQ_MODELS[0]), (Provider::Groq, GROQ_MODELS[1]), (Provider::Cerebras, CEREBRAS_MODEL)]);
+        assert_eq!(all_lanes(&keys), vec![(Provider::Groq, GROQ_MODELS[0]), (Provider::Groq, GROQ_MODELS[1]), (Provider::Groq, GROQ_MODELS[2]), (Provider::Cerebras, CEREBRAS_MODEL)]);
         assert!(all_lanes(&ProviderKeys::default()).is_empty());
     }
 

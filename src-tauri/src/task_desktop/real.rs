@@ -3,7 +3,10 @@
 //! windows and the server, never from the loop's own report.
 //!
 //! They open, close and end programs and type into them, so they run only on a machine nobody uses:
-//!   NEXUS_REAL_TASKS=web|office|system cargo test --lib -- task_desktop::real --ignored --nocapture --test-threads=1
+//!   NEXUS_REAL_TASKS=web|office|system|long cargo test --lib -- task_desktop::real --ignored --nocapture --test-threads=1
+//!
+//! `NEXUS_REAL_WHO=hand`: no model at all. Everything NEXUS does then, it found by itself from the owner's sentence and
+//! the screen. The group `long` (several programs in one sentence) runs only so.
 
 use super::{Screen, Tools};
 use crate::ghost_guard::{StoppedBy, TaskGuard};
@@ -151,8 +154,17 @@ struct Told {
     log: Arc<Mutex<Vec<String>>>,
 }
 
+/// No key, no network.
+fn alone() -> bool {
+    std::env::var("NEXUS_REAL_WHO").as_deref() == Ok("hand")
+}
+
 impl Model for Told {
     fn ask(&mut self, r: &Request, _: &dyn Fn() -> bool) -> Result<Answer, String> {
+        if alone() {
+            self.log.lock().unwrap().push(format!("{}\n=> nobody answers", r.user));
+            return Err("there is no model".into());
+        }
         let text = self.script.next(&r.user);
         self.log.lock().unwrap().push(format!("{}\n=> {text}", r.user));
         Ok(Answer { text, tokens: None })
@@ -670,6 +682,106 @@ fn system() -> Vec<Case> {
     all
 }
 
+/// Several programs in one sentence.
+fn long(log: &Log) -> Vec<Case> {
+    let mut all: Vec<Case> = Vec::new();
+    let documents = PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Documents");
+    let fresh = |name: &str| {
+        let file = documents.join(name);
+        let _ = std::fs::remove_file(&file);
+        file
+    };
+    let holds = |file: PathBuf, want: String| move || same(&std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?, &want);
+    let deed = |key: String, want: String| {
+        let log = log.clone();
+        move || same(&log.lock().unwrap().get(&key).into_iter().flatten().filter(|s| s.starts_with("deed ")).cloned().collect::<Vec<_>>().join("; "), &want)
+    };
+    for i in 0..5usize {
+        let person = PEOPLE[i];
+        let n = all.len();
+        let file = fresh(&format!("real-total-{i}.txt"));
+        all.push(case(
+            "copy, then save",
+            format!("copy the total from the invoice to notepad and save it as real-total-{i}.txt"),
+            Start::Page("invoice", i % 2 == 1),
+            vec![],
+            holds(file, format!("{}.50", 300 + n)),
+        ));
+        let n = all.len();
+        let (file, sent) = (fresh(&format!("real-form-{i}.txt")), deed(format!("form-{n}"), format!("deed save|{person} Berg|Oslo {i}")));
+        let noted = holds(file, format!("{person} is in the book"));
+        all.push(case(
+            "a form, then a note",
+            format!("fill in Name with \"{person} Berg\" and City with \"Oslo {i}\" in edge and save it, then open notepad, write \"{person} is in the book\" and save it as real-form-{i}.txt"),
+            Start::Page("form", i % 2 == 0),
+            vec![],
+            move || sent().and_then(|()| noted()),
+        ));
+        let n = all.len();
+        let (file, sent) = (fresh(&format!("real-told-{i}.txt")), deed(format!("chat-{n}"), format!("deed chat|{person}|lunch is at {i}")));
+        let noted = holds(file, format!("told {person}"));
+        all.push(case(
+            "a message, a note, a program",
+            format!("send {person} the message \"lunch is at {i}\" in edge, then write \"told {person}\" in notepad and save it as real-told-{i}.txt, and then open calculator"),
+            Start::Page("chat", i % 2 == 1),
+            vec![],
+            move || sent().and_then(|()| noted()).and_then(|()| window_with("calculator").map(|_| ()).ok_or_else(|| "no calculator".into())),
+        ));
+        let file = fresh(&format!("real-list-{i}.txt"));
+        let noted = holds(file, format!("bread and milk {i}"));
+        all.push(case(
+            "write, save, open, close",
+            // The same, as people say or paste it.
+            match i {
+                0 => format!("open notepad and type bread and milk {i}, save it as real-list-{i}.txt, then open paint and then close notepad"),
+                1 => format!("1. open notepad 2. write bread and milk {i} 3. save it as real-list-{i}.txt 4. open paint 5. close notepad"),
+                2 => format!("okay so open notepad write bread and milk {i} save it as real-list-{i}.txt then open paint and close notepad please"),
+                3 => format!("open notepad → write bread and milk {i} → save it as real-list-{i}.txt → open paint → close notepad"),
+                _ => format!("- open notepad\n- write bread and milk {i}\n- save it as real-list-{i}.txt\n- open paint\n- close notepad"),
+            },
+            Start::Nothing,
+            vec![],
+            move || {
+                noted()?;
+                window_with("paint").ok_or("no paint")?;
+                if window_with("notepad").is_none() { Ok(()) } else { Err("notepad is still there".into()) }
+            },
+        ));
+        let dir = folder(&format!("long{i}"));
+        for f in ["old", "notes", "draft"] {
+            std::fs::write(dir.join(format!("{f}{i}.txt")), f).unwrap();
+        }
+        let file = fresh(&format!("real-gone-{i}.txt"));
+        let noted = holds(file, format!("old{i} is gone"));
+        let d = dir.clone();
+        all.push(case(
+            "delete, then a note",
+            format!("delete old{i}.txt in file explorer, then open notepad and write \"old{i} is gone\" and save it as real-gone-{i}.txt"),
+            Start::Folder(dir),
+            vec![],
+            move || {
+                let mut left: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).collect();
+                left.sort();
+                same(&left.join(" "), &format!("draft{i}.txt notes{i}.txt")).and_then(|()| noted())
+            },
+        ));
+        let on = i % 2 == 0;
+        let file = fresh(&format!("real-set-{i}.txt"));
+        let noted = holds(file, format!("changed {i}"));
+        all.push(case(
+            "a setting, then a note",
+            format!("turn {} transparency effects in settings, then open notepad, write changed {i} and save it as real-set-{i}.txt", if on { "on" } else { "off" }),
+            Start::Settings("ms-settings:easeofaccess-visualeffects", "Settings"),
+            vec![],
+            move || {
+                let is = registry(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency").unwrap_or(0);
+                same(&is.to_string(), if on { "1" } else { "0" }).and_then(|()| noted())
+            },
+        ));
+    }
+    all
+}
+
 /// Input as a real hand gives it: without NEXUS's mark.
 fn meddle(hands: Hands) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -737,7 +849,7 @@ fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
     let tools = Tools {
         open: Box::new(|name| {
             let begun = Instant::now();
-            let r = crate::command_executor::resolve_and_open_app(name).and_then(|r| if r.success { Ok(()) } else { Err(r.message) });
+            let r = crate::task_run::open(name);
             if r.is_err() || begun.elapsed() > Duration::from_secs(3) {
                 println!("opening {name} took {} ms: {r:?}", begun.elapsed().as_millis());
             }
@@ -764,7 +876,7 @@ fn one(c: &Case, plans: bool) -> (Report, Vec<String>, Vec<String>) {
             meddle(hands);
         });
     }
-    let report = run(&c.say, Limits::default(), &mut screen, &mut model, &mut owner);
+    let report = run(&c.say, Limits { own_hand: alone(), ..Limits::default() }, &mut screen, &mut model, &mut owner);
     let log = log.lock().unwrap().clone();
     (report, log, owner.asked)
 }
@@ -780,11 +892,16 @@ fn tasks_in_real_windows() {
     let cases = match group.as_str() {
         "web" => web(&log),
         "office" => office(),
+        "long" => long(&log),
         _ => system(),
     };
     let mut sum = Sum::default();
     let mut per_kind: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
     for (n, c) in cases.iter().enumerate() {
+        // The scripted model waits there for something that never comes; by itself NEXUS is done before the hand moves.
+        if alone() && c.hands != Hands::Off {
+            continue;
+        }
         let i = if group == "web" { n / 12 } else { n };
         // Every fifth is only counted.
         let aside = n % 5 == 4;

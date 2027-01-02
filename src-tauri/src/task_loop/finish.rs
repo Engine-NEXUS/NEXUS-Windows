@@ -11,6 +11,9 @@ use super::risk::{self, Question, Risk};
 use super::sentence::{self, FILLER};
 use super::{Act, Control, Event, Role, View, Window};
 
+mod hand;
+pub(crate) use hand::Hand;
+
 /// Lower case, one space, no hidden characters.
 pub(crate) fn norm(text: &str) -> String {
     crate::risk_words::normalize(text).split_whitespace().collect::<Vec<_>>().join(" ")
@@ -66,6 +69,9 @@ fn has_all(text: &str, wanted: &[String]) -> bool {
     let have = parts(text);
     !wanted.is_empty() && wanted.iter().all(|w| have.iter().any(|h| same_word(h, w)))
 }
+
+/// Where people search.
+pub(crate) const SITES: &[&str] = &["google", "youtube", "wikipedia", "amazon", "bing", "ebay", "github", "reddit", "netflix", "spotify", "chrome", "edge", "firefox", "opera", "brave", "vivaldi", "duckduckgo"];
 
 /// Does this name mean this window?
 pub(crate) fn names(name: &str, w: &Window) -> bool {
@@ -736,7 +742,9 @@ impl Finish {
         let Some(c) = view.control(control) else { return false };
         let value = c.value.as_deref().unwrap_or("");
         if c.role == Role::Document {
-            self.typed.iter().any(|t| (t.control == control || t.label == c.label()) && t.window == view.window.id && norm(&t.text) == norm(text) && count(value, text) > 0)
+            // Two windows of one program can show the same draft.
+            let here = |t: &Typed| t.window == view.window.id || (t.title == view.window.title && count(&t.before, text) < count(value, text));
+            self.typed.iter().any(|t| (t.control == control || t.label == c.label()) && here(t) && norm(&t.text) == norm(text) && count(value, text) > 0)
         } else {
             value == text
         }
@@ -810,6 +818,16 @@ impl Finish {
             if let Check::Gone { name, .. } = &mut self.tracks[which.track].check {
                 if norm(&other).contains(&norm(name)) && norm(&other) != norm(name) {
                     *name = other;
+                    return true;
+                }
+            }
+            // "Ann Lee Phone, Ben Ode Phone, …?" "Kim Park": a row that is not loaded yet.
+            if let Check::Text { label, place, .. } = &mut self.tracks[which.track].check {
+                let who: Vec<String> = words(&other.replace("'s", "")).into_iter().skip_while(|w| ["of", "for", "the", "that", "from"].contains(&w.as_str())).collect();
+                let (who, what) = (who, if label.is_empty() { &*place } else { &*label });
+                let rows = !what.is_empty() && which.options.iter().all(|o| { let o = words(o); o.len() > what.len() && o.ends_with(what) });
+                if rows && (1..=3).contains(&who.len()) && !who.iter().any(|w| which.options.iter().any(|o| words(o).contains(w))) {
+                    *label = who.into_iter().chain(what.iter().cloned()).collect();
                     return true;
                 }
             }
@@ -892,7 +910,7 @@ impl Finish {
                 if let Some(c) = t.control.and_then(|c| again(view, c, &t.name)) {
                     // An empty box is what is left after sending.
                     let empty = c.value.as_deref().unwrap_or("").trim().is_empty();
-                    t.slipped |= !empty && !box_has(c, text, &self.typed, view.window.id);
+                    t.slipped |= !empty && !box_has(c, text, &self.typed, &view.window);
                 }
             }
         }
@@ -909,6 +927,7 @@ impl Finish {
         }
         for i in 0..self.tracks.len() {
             let (here, on) = (self.here(i, &view.window), self.goes_on(i, &view.window));
+            let only_a_page = self.only_a_page(self.tracks[i].check.place(), &view.window);
             let typed = &self.typed;
             let t = &mut self.tracks[i];
             if let Check::Text { place, text, whole, .. } | Check::Searched { place, text, whole } = &mut t.check {
@@ -925,7 +944,7 @@ impl Finish {
             }
             match &t.check {
                 Check::Window { place } => {
-                    if names_words(place, &view.window) && !view.busy {
+                    if names_words(place, &view.window) && !view.busy && !only_a_page {
                         t.seen = true;
                         t.window = Some(view.window.id);
                         t.pid = Some(view.window.pid);
@@ -954,7 +973,7 @@ impl Finish {
                     let before = *t.before.get_or_insert(rows);
                     let line = boxes(view).into_iter().filter(|c| c.role != Role::Edit);
                     let line = line.filter(|c| typed.iter().any(|t| t.window == view.window.id && (t.control == c.id || t.label == c.label()) && same_value(&t.text, text)));
-                    let hit = line.map(|c| (c.id, box_has(c, text, typed, view.window.id))).max_by_key(|(_, yes)| *yes);
+                    let hit = line.map(|c| (c.id, box_has(c, text, typed, &view.window))).max_by_key(|(_, yes)| *yes);
                     if hit.is_some() {
                         settle(t, view, hit);
                     } else if rows > before {
@@ -1293,12 +1312,14 @@ impl Finish {
         for i in 0..self.tracks.len() {
             let mut new = pending();
             let starts = match &self.tracks[i].check {
-                Check::Searched { text, .. } => {
+                Check::Searched { text, whole, .. } => {
+                    // "Look for X on Google, then search for X in Wikipedia": the first one is not both.
+                    let twice = whole.is_some() && self.tracks[..i].iter().any(|t| matches!(&t.check, Check::Searched { text: x, .. } if same_value(x, text)));
                     new.said.extend(e.before.controls.iter().filter(|c| !c.role.takes_text()).map(|c| c.name.clone()));
                     let typed = boxes(e.before).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, text)));
                     // Enter, the button beside it, or one of the suggestions.
                     let goes = matches!(e.act, Act::Key { key } if key == "enter") || pressed.is_some_and(|c| !c.role.takes_text());
-                    e.changed && typed && goes && self.here(i, &e.before.window)
+                    e.changed && typed && goes && !twice && self.here(i, &e.before.window)
                 }
                 Check::Added { text, .. } => {
                     let has = |v: &View| boxes(v).iter().any(|c| c.value.as_deref().is_some_and(|v| same_value(v, text)));
@@ -1533,9 +1554,9 @@ impl Finish {
             let still = match (&t.check, t.control.and_then(|c| again(&view, c, &t.name))) {
                 (Check::Switched { on, .. }, Some(c)) => c.on == Some(*on),
                 (Check::Added { text, .. }, None) if t.control.is_none() => rows_named(&view, text) > t.before.unwrap_or(0),
-                (Check::Text { text, .. } | Check::Added { text, .. }, Some(c)) => box_has(c, text, &self.typed, view.window.id),
+                (Check::Text { text, .. } | Check::Added { text, .. }, Some(c)) => box_has(c, text, &self.typed, &view.window),
                 (Check::Copied { .. }, Some(c)) => {
-                    t.source.as_deref().is_some_and(|text| box_has(c, text, &self.typed, view.window.id))
+                    t.source.as_deref().is_some_and(|text| box_has(c, text, &self.typed, &view.window))
                 }
                 _ => false,
             };
@@ -1653,9 +1674,11 @@ fn concerns(q: &Question, about: &[String]) -> bool {
     about.is_empty() || has_all(&all, about)
 }
 
-fn box_has(c: &Control, text: &str, typed: &[Typed], window: u64) -> bool {
+fn box_has(c: &Control, text: &str, typed: &[Typed], window: &Window) -> bool {
     let value = c.value.as_deref().unwrap_or("");
-    let ours = typed.iter().find(|t| t.window == window && (t.control == c.id || t.label == c.label()) && count(&t.text, text) > 0);
+    let box_of = |t: &&Typed| (t.control == c.id || t.label == c.label()) && count(&t.text, text) > 0;
+    // Two windows of one program can show the same draft.
+    let ours = typed.iter().find(|t| t.window == window.id && box_of(t)).or_else(|| typed.iter().find(|t| t.title == window.title && box_of(t)));
     match (c.role, ours) {
         // A document has other text too: ours must have been added exactly once.
         (Role::Document, Some(t)) => count(value, text) == count(&t.before, text) + 1,
@@ -1669,14 +1692,14 @@ fn holds(view: &View, label: &[String], nth: Option<usize>, text: &str, typed: &
     let all = boxes(view);
     if !label.is_empty() {
         let c = find_nth(label, nth, &all)?;
-        return Some((c.id, box_has(c, text, typed, view.window.id)));
+        return Some((c.id, box_has(c, text, typed, &view.window)));
     }
     // No box named: the one NEXUS typed it into. In a search box it only counts when there is no other.
     let other = all.iter().any(|c| !risk::lookup(c));
     all.iter()
         .filter(|c| !(other && risk::lookup(c)))
         .filter(|c| typed.iter().any(|t| t.window == view.window.id && (t.control == c.id || t.label == c.label()) && same_value(&t.text, text)))
-        .map(|c| (c.id, box_has(c, text, typed, view.window.id)))
+        .map(|c| (c.id, box_has(c, text, typed, &view.window)))
         .max_by_key(|(_, yes)| *yes)
 }
 
@@ -1693,6 +1716,10 @@ fn settle(t: &mut Track, view: &View, hit: Option<(u64, bool)>) {
         return;
     }
     if let Some((control, yes)) = hit {
+        // It stands in the program it was meant for. Another one with a box of that name says nothing about that.
+        if !yes && t.seen && t.pid.is_some_and(|p| p != view.window.pid) {
+            return;
+        }
         t.seen = yes;
         t.kept = if yes { t.kept } else { Kept::No };
         t.window = Some(view.window.id);

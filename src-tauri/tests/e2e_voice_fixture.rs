@@ -13,7 +13,10 @@
 //!
 //! Run: cargo test --test e2e_voice_fixture
 
-use nexus_lib::intent_parser::{intent_to_label, parse_deterministic, ParsedIntent};
+mod common;
+
+use common::parse_deterministic;
+use nexus_lib::intent_parser::{intent_to_label, ParsedIntent};
 
 /// Resolved label: inner NLU/live intent for wrapped results
 /// (browser_new_tab, type_text, …), snake label otherwise, "none" when
@@ -58,7 +61,7 @@ fn fixture_rows() -> Vec<(&'static str, &'static str)> {
         ("previous song", "media_previous"),
         // live keyboard/browser x6
         ("type hello world", "type_text"),
-        ("press enter", "press_key"),
+        ("press enter", "system_desktop_key"),
         ("new tab", "browser_new_tab"),
         ("open new tab", "browser_new_tab"),
         ("open a new tab", "browser_new_tab"),

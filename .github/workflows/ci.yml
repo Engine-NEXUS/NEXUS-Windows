@@ -143,6 +143,7 @@ jobs:
           python -m unittest scripts/test_wake_label_audit.py
           python -m unittest scripts/test_wake_data_fetch.py
           python -m unittest scripts/test_wake_data_synth.py
+          python -m unittest scripts/test_stt_server.py
 
   windows-installer:
     runs-on: windows-latest

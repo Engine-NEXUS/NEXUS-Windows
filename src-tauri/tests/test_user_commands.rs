@@ -1,25 +1,11 @@
 // Test the new PR/branch query commands
 // Run: cargo test --test test_user_commands -- --nocapture
 
+mod common;
+
+use common::parse_deterministic;
 use nexus_lib::intent_parser::{ParsedIntent, ParseResult};
 use nexus_lib::github_cmd::GitHubCommand;
-
-/// The parser, with a made-up project list. A bare name counts as a project only when it is in the user's list, and
-/// the real list of whoever runs the tests must neither help nor be read (docs/changes/315).
-fn parse_deterministic(input: &str) -> Option<ParseResult> {
-    static LIST: std::sync::Once = std::sync::Once::new();
-    LIST.call_once(|| {
-        let base = std::env::temp_dir().join(format!("nexus-test-user-commands-{}", std::process::id()));
-        let dir = base.join("com.nexus.assistant");
-        std::fs::create_dir_all(&dir).unwrap();
-        let projects = ["zync", "servx"].map(|name| {
-            format!(r#"{{"full_name":"x/{name}","owner":"x","name":"{name}","owner_type":"User","open_issues":0}}"#)
-        });
-        std::fs::write(dir.join("github_projects.json"), format!("[{}]", projects.join(","))).unwrap();
-        std::env::set_var("APPDATA", &base);
-    });
-    nexus_lib::intent_parser::parse_deterministic(input)
-}
 
 #[allow(dead_code)]
 fn get_result(input: &str) -> String {

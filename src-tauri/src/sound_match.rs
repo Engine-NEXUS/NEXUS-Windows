@@ -118,23 +118,148 @@ fn dict_lookup(word: &str) -> Option<Vec<u8>> {
     None
 }
 
-/// Crude letter-to-sound fallback for words in neither table (rare names, typos).
+// Spelling to sound for words in neither table: names mostly ("kesariya", "gachibowli"). Translated from Benson
+// (`kenveroworks/benson`, `windows/src/Benson.Core/Audio/SoundMatch.cs`; MIT, Copyright (c) 2026 Kenvero; see THIRD_PARTY_NOTICES.md).
+// Modified by NEXUS: the sounds become the ARPAbet codes of the dictionary above.
+
+/// Longest first: what the letters are, and their sound. "^" is the start of the word, "$" its end, "V" any vowel letter,
+/// "K" any consonant letter. Only what is in round brackets is used up. One letter for each sound, see [`SOUND_NAMES`].
+const SPELLING: &[(&str, &str)] = &[
+    ("^(kn)", "n"), ("^(gn)", "n"), ("^(wr)", "r"), ("^(ps)", "s"), ("^(pn)", "n"), ("^(wh)o", "h"), ("^(rh)", "r"), ("^(x)", "z"), ("^(ts)", "s"),
+    ("^(mc)", "m@k"), ("(tion)$", "S@n"), ("(sion)$", "Z@n"), ("(cious)$", "S@s"), ("(tious)$", "S@s"), ("(ture)$", "C@r"), ("(sure)$", "Z@r"),
+    ("(cial)", "S@l"), ("(tial)", "S@l"), ("(que)$", "k"), ("(gue)$", "g"), ("(ough)$", "O"), ("(ough)t", "o"), ("(augh)t", "o"), ("(eigh)", "A"),
+    ("(igh)", "Y"), ("(ould)", "ud"), ("(mb)$", "m"), ("(mn)$", "m"), ("(sc)[iey]", "s"), ("(sch)", "sk"), ("(tch)", "C"), ("(dge)", "J"),
+    ("(dg)", "J"), ("(ck)", "k"), ("(ph)", "f"), ("(gh)[aeiou]", "g"), ("(gh)", ""), ("(ch)r", "k"), ("(ch)", "C"), ("(sh)", "S"), ("(th)", "T"),
+    ("(wh)", "w"), ("(ng)$", "N"), ("(ng)[aeiouylr]", "Ng"), ("(ng)", "N"), ("(nk)", "Nk"), ("(nx)", "Nks"), ("(qu)", "kw"), ("(q)", "k"),
+    ("(cc)[iey]", "ks"), ("(cz)", "C"), ("(zz)", "ts"), ("(ssi)", "S"), ("(ti)[ao]", "S"), ("(ci)[ao]", "S"), ("(eau)", "O"), ("(ieu)", "yu"),
+    ("(air)", "er"), ("(ear)$", "ir"), ("(ear)K", "@r"), ("(eer)", "ir"), ("(ier)$", "i@r"), ("(our)", "or"), ("(oor)", "or"), ("(oar)", "or"),
+    ("(are)$", "er"), ("(ore)$", "or"), ("(ire)$", "Y@r"), ("(ure)$", "yur"), ("(ere)$", "ir"), ("(ai)", "A"), ("(ay)", "A"), ("(au)", "o"),
+    ("(aw)", "o"), ("(ae)", "A"), ("(aa)", "o"), ("(ao)", "W"), ("(ee)", "i"), ("(ea)", "i"), ("(ei)", "A"), ("(ey)$", "i"), ("(ey)", "A"),
+    ("(eu)", "yu"), ("(ew)", "yu"), ("(eo)", "iO"), ("(ie)$", "i"), ("(ie)K", "i"), ("(io)", "iO"), ("(ia)", "i@"), ("(oa)", "O"), ("(oe)$", "O"),
+    ("(oe)", "O"), ("(oo)", "u"), ("(ou)", "W"), ("(ow)$", "O"), ("(ow)K", "W"), ("(ow)", "O"), ("(oi)", "Q"), ("(oy)", "Q"), ("(ue)$", "u"),
+    ("(ui)", "u"), ("(ua)", "wa"), ("(uo)", "wO"), ("(uy)", "Y"), ("(ar)", "ar"), ("(er)", "@r"), ("(ir)", "@r"), ("(ur)", "@r"), ("(or)", "or"),
+    ("(a)Ke$", "A"), ("(e)Ke$", "i"), ("(i)Ke$", "Y"), ("(o)Ke$", "O"), ("(u)Ke$", "yu"), ("(y)Ke$", "Y"), ("(a)Kes$", "A"), ("(i)Kes$", "Y"),
+    ("(o)Kes$", "O"), ("(u)Kes$", "yu"), ("K(le)$", "@l"), ("K(les)$", "@lz"), ("K(re)$", "@r"), ("K(ed)$", "d"), ("(i)V", "Y"), ("(u)Ki", "yu"),
+    ("(u)Ka", "u"), ("^(e)K[aeiou]", "i"), ("^K(e)$", "i"), ("^K(o)$", "O"), ("^K(y)$", "Y"), ("^(y)", "y"), ("V(y)V", "y"), ("(y)$", "i"),
+    ("(y)", "I"), ("V[xKK](e)$", ""), ("K(e)$", ""), ("(a)$", "@"), ("(i)$", "i"), ("(o)$", "O"), ("(u)$", "u"), ("(e)$", ""), ("(o)KV", "O"),
+    ("(a)KV", "a"), ("(a)", "a"), ("(e)", "e"), ("(i)", "I"), ("(o)", "o"), ("(u)", "@"), ("(bb)", "b"), ("(dd)", "d"), ("(ff)", "f"), ("(gg)", "g"),
+    ("(ll)", "l"), ("(mm)", "m"), ("(nn)", "n"), ("(pp)", "p"), ("(rr)", "r"), ("(ss)", "s"), ("(tt)", "t"), ("(kk)", "k"), ("(cc)", "k"),
+    ("(vv)", "v"), ("(c)[iey]", "s"), ("(c)", "k"), ("(ge)$", "J"), ("(g)[ey]", "J"), ("(g)", "g"), ("(j)", "J"), ("V(s)$", "z"),
+    ("[bdglmnrvw](s)$", "z"), ("V(s)V", "z"), ("(s)", "s"), ("(x)", "ks"), ("(z)", "z"), ("V(h)$", ""), ("V(h)K", ""), ("(h)", "h"), ("(w)V", "w"),
+    ("(w)r", ""), ("(w)", ""), ("(b)", "b"), ("(d)", "d"), ("(f)", "f"), ("(k)", "k"), ("(l)", "l"), ("(m)", "m"), ("(n)", "n"), ("(p)", "p"),
+    ("(r)", "r"), ("(t)", "t"), ("(v)", "v"),
+];
+const SOUND_NAMES: &[(char, &str)] = &[
+    ('i', "IY"), ('I', "IH"), ('e', "EH"), ('A', "EY"), ('a', "AE"), ('o', "AA"), ('O', "OW"), ('u', "UW"), ('@', "AH"), ('Y', "AY"), ('W', "AW"), ('Q', "OY"),
+    ('S', "SH"), ('Z', "ZH"), ('C', "CH"), ('J', "JH"), ('T', "TH"), ('N', "NG"), ('y', "Y"), ('h', "HH"), ('b', "B"), ('d', "D"), ('f', "F"), ('g', "G"),
+    ('k', "K"), ('l', "L"), ('m', "M"), ('n', "N"), ('p', "P"), ('r', "R"), ('s', "S"), ('t', "T"), ('v', "V"), ('w', "W"), ('z', "Z"),
+];
+/// The names of the letters a to z, for what is said letter by letter ("vlc", "pr").
+const LETTER_NAMES: [&str; 26] = [
+    "A", "bi", "si", "di", "i", "ef", "Ji", "AC", "Y", "JA", "kA", "el", "em", "en", "O", "pi", "kyu", "ar", "es", "ti", "yu", "vi", "d@b@lyu", "eks", "wY", "zi",
+];
+
+/// One piece of a rule: the start, the end, any vowel, any consonant, or one of these letters.
+enum Piece {
+    Start,
+    End,
+    Vowel,
+    Consonant,
+    Letters(&'static str),
+}
+
+struct SpellingRule {
+    pieces: Vec<Piece>,
+    /// Where the letters begin that are used up, and how many they are.
+    first: usize,
+    len: usize,
+    sound: &'static str,
+}
+
+fn spelling_rules() -> &'static Vec<SpellingRule> {
+    static RULES: OnceLock<Vec<SpellingRule>> = OnceLock::new();
+    RULES.get_or_init(|| {
+        SPELLING
+            .iter()
+            .map(|(pattern, sound)| {
+                let (mut pieces, mut first, mut len, mut i) = (Vec::new(), 0, 0, 0);
+                while i < pattern.len() {
+                    match pattern.as_bytes()[i] {
+                        b'(' => first = pieces.len(),
+                        b')' => len = pieces.len() - first,
+                        b'^' => pieces.push(Piece::Start),
+                        b'$' => pieces.push(Piece::End),
+                        b'V' => pieces.push(Piece::Vowel),
+                        b'K' => pieces.push(Piece::Consonant),
+                        b'[' => {
+                            let close = i + pattern[i..].find(']').expect("a closed bracket");
+                            let letters = &pattern[i + 1..close];
+                            pieces.push(if letters.contains('K') { Piece::Consonant } else { Piece::Letters(letters) });
+                            i = close;
+                        }
+                        _ => pieces.push(Piece::Letters(&pattern[i..=i])),
+                    }
+                    i += 1;
+                }
+                SpellingRule { pieces, first, len, sound }
+            })
+            .collect()
+    })
+}
+
+fn fits(rule: &SpellingRule, word: &[u8], at: usize) -> bool {
+    let vowel = |c: u8| b"aeiouy".contains(&c);
+    rule.pieces.iter().enumerate().all(|(i, piece)| {
+        let here = (at + i).checked_sub(rule.first);
+        let letter = here.and_then(|h| word.get(h)).copied();
+        match piece {
+            Piece::Start => at + i + 1 == rule.first,
+            Piece::End => here == Some(word.len()),
+            Piece::Vowel => letter.is_some_and(vowel),
+            Piece::Consonant => letter.is_some_and(|c| !vowel(c)),
+            Piece::Letters(l) => letter.is_some_and(|c| l.as_bytes().contains(&c)),
+        }
+    })
+}
+
+/// Rough English sounds of a word from its spelling alone.
 fn spell_out(word: &str) -> Vec<u8> {
-    let mut out = Vec::new();
-    for ch in word.chars() {
-        let names: &[&str] = match ch {
-            'a' => &["AE"], 'b' => &["B"], 'c' => &["K"], 'd' => &["D"], 'e' => &["EH"], 'f' => &["F"], 'g' => &["G"], 'h' => &["HH"],
-            'i' => &["IH"], 'j' => &["JH"], 'k' => &["K"], 'l' => &["L"], 'm' => &["M"], 'n' => &["N"], 'o' => &["AA"], 'p' => &["P"],
-            'q' => &["K"], 'r' => &["R"], 's' => &["S"], 't' => &["T"], 'u' => &["AH"], 'v' => &["V"], 'w' => &["W"], 'x' => &["K", "S"],
-            'y' => &["Y"], 'z' => &["Z"],
-            _ => &[],
-        };
-        out.extend(names.iter().filter_map(|n| phoneme_id(n)));
+    let w: Vec<u8> = word.bytes().filter(u8::is_ascii_lowercase).collect();
+    let mut said = String::new();
+    let mut say = |sounds: &str| {
+        for c in sounds.chars() {
+            if !said.ends_with(c) {
+                said.push(c); // the same sound twice in a row is one
+            }
+        }
+    };
+    if w.len() == 1 || w.len() <= 5 && !w.iter().any(|c| b"aeiouy".contains(c)) {
+        w.iter().for_each(|c| say(LETTER_NAMES[(c - b'a') as usize]));
+    } else {
+        let mut at = 0;
+        while at < w.len() {
+            let rule = spelling_rules().iter().find(|r| matches!(r.pieces[r.first], Piece::Letters(l) if l.as_bytes().contains(&w[at])) && fits(r, &w, at));
+            if let Some(r) = rule {
+                say(r.sound);
+            }
+            at += rule.map_or(1, |r| r.len);
+        }
+    }
+    let er = phoneme_id("ER").expect("listed");
+    let mut out: Vec<u8> = Vec::with_capacity(said.len());
+    for c in said.chars() {
+        let id = SOUND_NAMES.iter().find(|(s, _)| *s == c).and_then(|(_, name)| phoneme_id(name));
+        // "@r" is one sound in the dictionary
+        if c == 'r' && out.last() == phoneme_id("AH").as_ref() {
+            *out.last_mut().expect("not empty") = er;
+        } else {
+            out.extend(id);
+        }
     }
     out
 }
 
-/// Phonemes of one lowercase word: hand table, then dictionary, then letter fallback.
+/// Phonemes of one lowercase word: hand table, then dictionary, then its spelling.
 pub fn pronounce_word(word: &str) -> Vec<u8> {
     let w: String = word.chars().filter(|c| c.is_ascii_lowercase() || *c == '\'').collect();
     if w.is_empty() {

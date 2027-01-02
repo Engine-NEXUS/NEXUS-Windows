@@ -1348,7 +1348,7 @@ pub fn parse(text: &str) -> Option<Request> {
     let after = |verbs: &[&str]| verbs.iter().find_map(|v| t.strip_prefix(v)).map(str::to_string);
 
     // the pointer's own click, a tab of the browser, "tick down my laptop"
-    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off)\b|^tick over$|\b(?:open|create|make) a new tab$").expect("others"));
+    static OTHERS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^tap (?:danc|water)|^(?:left |right |double )?(?:click|tap|press)(?: on)? (?:here|this|that|it|there|now|again)$|^(?:open|activate|use|press|hit|push|select) (?:up |me )?(?:a |an |the |another |one |my )*(?:new |more )+(?:browser |chrome |edge )?tabs?\b.*$|^(?:open|activate|use) (?:up )?(?:a |the )?tabs?$|^tick (?:down|off)\b|^tick over$|\b(?:open|create|make) a new tab$").expect("others"));
     if OTHERS.is_match(&t) || tells_a_story(&t) {
         return None;
     }
@@ -1412,6 +1412,11 @@ pub fn parse(text: &str) -> Option<Request> {
             return ask(Act::Tick { on: on == "on" }, what);
         }
         return None;
+    }
+    // "click next to continue": the button is "next", the rest says what for
+    static WHAT_FOR: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:click|tap|press|hit|push|select|choose)(?: on)? (?:the )?(next|ok|okay|continue|yes|agree|accept|start|done|got it|skip|finish|proceed)(?: button)? to (?:continue|proceed|go on|move on|carry on|go ahead|finish|begin|start|get started|go to the next (?:page|step|screen)|skip (?:it|this))$").expect("what for"));
+    if let Some(c) = WHAT_FOR.captures(&t) {
+        return ask(Act::Press, &c[1]);
     }
     if let Some(rest) = after(&["click on ", "click ", "tap on ", "tap ", "left click on ", "left click ", "single click on ", "clicking on "]) {
         return ask(Act::Press, &rest);
