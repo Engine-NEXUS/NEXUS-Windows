@@ -178,7 +178,10 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
                 _ => button(c, view),
             }
         }
-        Act::Type { .. } => commands.then_some(Risk::Other),
+        Act::Type { .. } if commands => Some(Risk::Other),
+        // A new line in the text is the Enter key, and that sends in a chat box. In a document it is only a line.
+        Act::Type { control, text } if text.contains(['\n', '\r']) => view.control(*control).filter(|c| c.role == Role::Edit && !lookup(c)).map(|_| Risk::Send),
+        Act::Type { .. } => None,
         Act::Key { key } => match key.as_str() {
             _ if commands && !matches!(key.as_str(), "escape" | "up" | "down" | "left" | "right" | "ctrl+c") => {
                 Some(Risk::Other)
@@ -212,6 +215,7 @@ pub(crate) fn of(act: &Act, view: &View) -> Option<Risk> {
             _ => None,
         },
         Act::Open { app } => {
+            let app = super::files::last(app);
             if command_app(app) {
                 Some(Risk::Other)
             } else {

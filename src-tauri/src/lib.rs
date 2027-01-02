@@ -91,6 +91,8 @@ mod owner_sentences;
 mod heard_commands;
 #[cfg(test)]
 mod wordings;
+#[cfg(test)]
+mod scoreboard;
 mod hold_audio;
 mod text_target;
 // wakeword-oww (default): openWakeWord via tract-onnx (pure Rust, no C++ deps)
@@ -184,6 +186,8 @@ mod meeting_detect;
 mod mic_permissions;
 #[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake")))]
 mod mic_probe;
+#[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake"), target_os = "windows"))]
+mod mic_stream;
 mod mpris;
 pub(crate) mod media_player;
 mod architect;
@@ -230,6 +234,8 @@ pub(crate) mod ghost_lines;
 pub(crate) mod ghost_planner;
 pub mod task_loop;
 mod task_desktop;
+#[cfg(any(windows, test))]
+mod task_files;
 mod task_model;
 mod task_run;
 pub(crate) mod early_turn;

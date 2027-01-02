@@ -26,6 +26,8 @@ pub(crate) enum Heard {
 pub(crate) enum Step {
     Leave,
     Restart,
+    /// The room can be heard, only not through the filter: listen without it from now on.
+    Unfiltered,
 }
 
 /// What the owner is told, once until sound comes back.
@@ -45,11 +47,6 @@ impl Tell {
 }
 
 const MIN: u64 = 60_000;
-/// A working microphone is looked at again after this long; zeros for hours are normal in an empty room.
-const LOOK_AGAIN_MS: u64 = 10 * MIN;
-/// The unfiltered path works but the normal one has been zero this long: one precautionary restart, in case only
-/// NEXUS's own stream is stuck.
-const PRECAUTION_MS: u64 = 30 * MIN;
 /// Longest wait between two restarts of a microphone that gives nothing (1, 2, 4, 8, then this).
 const MAX_GAP_MS: u64 = 15 * MIN;
 
@@ -57,7 +54,6 @@ const MAX_GAP_MS: u64 = 15 * MIN;
 #[derive(Debug, Default)]
 pub(crate) struct Watch {
     next_look_ms: u64,
-    precaution_ms: u64,
     restarts: u32,
     told: Option<Tell>,
 }
@@ -72,20 +68,16 @@ impl Watch {
         *self = Self::default();
     }
 
-    pub(crate) fn decide(&mut self, heard: Heard, now_ms: u64) -> (Step, Option<Tell>) {
+    /// `filtered`: NEXUS listens through a filter of Windows at the moment.
+    ///
+    /// Zeros from a filter used to be left alone, as a quiet room. The same filter also gave zeros while the owner called
+    /// (docs/changes/322), and from outside the two look alike, so the filter is no longer trusted.
+    pub(crate) fn decide(&mut self, heard: Heard, filtered: bool, now_ms: u64) -> (Step, Option<Tell>) {
         match heard {
             Heard::Sound(_) => {
-                self.next_look_ms = now_ms + LOOK_AGAIN_MS;
-                self.restarts = 0;
                 self.told = None;
-                if self.precaution_ms == 0 {
-                    self.precaution_ms = now_ms + PRECAUTION_MS;
-                }
-                if now_ms >= self.precaution_ms {
-                    self.precaution_ms = now_ms + PRECAUTION_MS;
-                    return (Step::Restart, None);
-                }
-                (Step::Leave, None)
+                self.wait_longer(now_ms);
+                (if filtered { Step::Unfiltered } else { Step::Restart }, None)
             }
             // A restart cannot unmute it.
             Heard::Muted => {
@@ -93,13 +85,17 @@ impl Watch {
                 (Step::Leave, self.tell(Tell::Muted))
             }
             Heard::Nothing | Heard::Unknown => {
-                self.next_look_ms = now_ms + (MIN << self.restarts.min(4)).min(MAX_GAP_MS);
-                self.restarts += 1;
+                self.wait_longer(now_ms);
                 // Said only when one restart has already not helped, and never on a guess.
                 let tell = (heard == Heard::Nothing && self.restarts > 1).then_some(Tell::NoSound);
                 (Step::Restart, tell.and_then(|t| self.tell(t)))
             }
         }
+    }
+
+    fn wait_longer(&mut self, now_ms: u64) {
+        self.next_look_ms = now_ms + (MIN << self.restarts.min(4)).min(MAX_GAP_MS);
+        self.restarts += 1;
     }
 
     fn tell(&mut self, what: Tell) -> Option<Tell> {
@@ -215,7 +211,7 @@ mod tests {
         let (mut w, mut restarts, mut said) = (Watch::default(), 0, vec![]);
         for now in (MIN..=minutes * MIN).step_by(5_000) {
             if w.due(now) {
-                let (step, tell) = w.decide(heard, now);
+                let (step, tell) = w.decide(heard, true, now);
                 restarts += (step == Step::Restart) as usize;
                 said.extend(tell);
             }
@@ -224,12 +220,13 @@ mod tests {
     }
 
     #[test]
-    fn a_quiet_room_behind_the_windows_filter_is_not_a_broken_microphone() {
-        assert_eq!(zeros_for(29, Heard::Sound(0.001)), (0, vec![]));
-        // Eight hours at night: the old rule restarted about 480 times.
-        let (restarts, said) = zeros_for(480, Heard::Sound(0.001));
-        assert!(restarts <= 16, "{restarts}");
-        assert!(said.is_empty());
+    fn a_filter_that_swallows_the_room_is_left_out() {
+        let mut w = Watch::default();
+        assert_eq!(w.decide(Heard::Sound(0.001), true, 0), (Step::Unfiltered, None));
+        // Without a filter and still zeros, while the room can be heard: NEXUS's own stream is stuck.
+        assert!(!w.due(MIN - 1) && w.due(MIN));
+        assert_eq!(w.decide(Heard::Sound(0.001), false, MIN), (Step::Restart, None));
+        assert!(!w.due(3 * MIN - 1), "with growing gaps");
     }
 
     #[test]
@@ -256,13 +253,13 @@ mod tests {
     #[test]
     fn sound_starts_everything_afresh() {
         let mut w = Watch::default();
-        w.decide(Heard::Nothing, 0);
-        assert_eq!(w.decide(Heard::Nothing, MIN), (Step::Restart, Some(Tell::NoSound)));
+        w.decide(Heard::Nothing, true, 0);
+        assert_eq!(w.decide(Heard::Nothing, true, MIN), (Step::Restart, Some(Tell::NoSound)));
         assert!(!w.due(MIN + 1));
         w.sound_is_back();
         assert!(w.due(MIN + 1));
-        assert_eq!(w.decide(Heard::Nothing, 5 * MIN), (Step::Restart, None));
-        assert_eq!(w.decide(Heard::Nothing, 6 * MIN), (Step::Restart, Some(Tell::NoSound)), "a new failure is told again");
+        assert_eq!(w.decide(Heard::Nothing, true, 5 * MIN), (Step::Restart, None));
+        assert_eq!(w.decide(Heard::Nothing, true, 6 * MIN), (Step::Restart, Some(Tell::NoSound)), "a new failure is told again");
     }
 
     #[test]

@@ -57,6 +57,13 @@ pub struct Plan {
     dests: Vec<PathBuf>,
 }
 
+impl Plan {
+    /// Where each source ends up, or the new folder.
+    pub(crate) fn dests(&self) -> &[PathBuf] {
+        &self.dests
+    }
+}
+
 pub fn human_bytes(b: u64) -> String {
     const U: [&str; 4] = ["B", "KB", "MB", "GB"];
     let mut v = b as f64;

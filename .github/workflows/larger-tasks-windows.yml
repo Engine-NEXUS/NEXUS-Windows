@@ -5,7 +5,7 @@ name: Larger tasks on real Windows
 # See src-tauri/src/task_desktop/real.rs.
 on:
   push:
-    branches: [claude/308-larger-tasks-screen]
+    branches: [claude/308-larger-tasks-screen, claude/serene-bell-5m35h0]
     paths:
       - "src-tauri/src/task_*.rs"
       - "src-tauri/src/task_loop/**"
@@ -39,6 +39,7 @@ jobs:
           - { group: office, who: hand }
           - { group: system, who: hand }
           - { group: long, who: hand }
+          - { group: disk, who: hand }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1
@@ -55,6 +56,12 @@ jobs:
       - name: Build the tests
         working-directory: src-tauri
         run: cargo test --lib --no-run
+      - name: Edge as on a computer that is in use
+        shell: powershell
+        run: |
+          # Without this the first page Edge shows for a pdf is its own welcome.
+          New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name HideFirstRunExperience -Value 1 -Type DWord
       - name: The tasks
         working-directory: src-tauri
         env:

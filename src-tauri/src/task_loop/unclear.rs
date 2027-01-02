@@ -135,6 +135,11 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
         }
     }
     for (n, clause) in all.iter().enumerate() {
+        // "create a folder called Trips and open it"
+        let filed = n > 0 && super::files::read(&all[n - 1], true, None).is_some();
+        if super::files::read(clause, filed, None).is_some() {
+            continue;
+        }
         let (mut verb, mut from) = (low(&clause[0]), 0);
         while from + 1 < clause.len() && POLITE.contains(&verb.as_str()) {
             from += 1;
@@ -177,6 +182,8 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
         // "… in the mail": where, not what.
         let place = body.iter().position(|t| ["in", "into", "from", "on", "to"].contains(&low(t).as_str())).unwrap_or(body.len());
         match verb.as_str() {
+            // "unzip photos.zip and open the folder": that one, and not "what should I open?".
+            "open" if does && has(&["folder", "file", "document"]) && strip(body).is_empty() => {}
             "open" | "launch" | "start" if strip(body).is_empty() && !back && !has(&["new"]) => {
                 return made(format!("What should I {verb}?"), 0, body.len(), "", "", Kind::Name);
             }
@@ -227,7 +234,11 @@ pub(crate) fn gap(request: &str) -> Option<Gap> {
             "copy" | "take" => {
                 let goes = has(&["to", "into"]) || all.get(n + 1).is_some_and(|c| ["put", "paste", "enter", "type", "write", "send", "email", "message", "add"].contains(&low(&c[0]).as_str()));
                 let what = strip(&body[..place]).join(" ");
-                if !goes && !what.is_empty() {
+                // "take a photo" copies nothing.
+                if verb == "take" && body.first().is_some_and(|t| ["a", "an"].contains(&low(t).as_str())) {
+                    continue;
+                }
+                if !goes && !what.is_empty() && what.split(' ').count() <= 5 {
                     return made(format!("Where should I put the {what}?"), body.len(), body.len(), "to", "", Kind::Person);
                 }
                 if what.is_empty() && !body.is_empty() && !body.iter().any(|t| t.quoted) && !back {

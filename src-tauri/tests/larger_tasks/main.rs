@@ -3,6 +3,7 @@
 //! `NEXUS_TASKS=200000 NEXUS_SEED=7 cargo test --test larger_tasks -- --nocapture` runs more, or others.
 
 mod apps;
+mod disk;
 mod pilot;
 mod real_model;
 mod second;
@@ -100,6 +101,7 @@ impl Owner for SimOwner {
                 Goal::Deleted(name) => {
                     q.risk == Risk::Delete && (names_row(q, name) || (self.agreed && all.contains("the selected file")))
                 }
+                Goal::Erased(name) => q.risk == Risk::Delete && q.step.starts_with(&format!("delete {name} from ")),
                 Goal::Saved(_, Some(name)) => all.contains("replace") && all.contains(name.as_str()),
                 _ => false,
             }),
@@ -111,6 +113,14 @@ impl Owner for SimOwner {
         } else {
             Consent::No
         }
+    }
+
+    fn answer(&mut self, _question: &str, _halted: &dyn Fn() -> bool) -> Option<String> {
+        if matches!(self.boss, Boss::Refuses | Boss::Silent) {
+            return None;
+        }
+        self.shared.borrow_mut().now += 3_000;
+        self.goals.iter().find_map(|g| if let Goal::Meant(name) = g { Some(format!("the {}", name.trim_end_matches(".pdf"))) } else { None })
     }
 }
 
@@ -146,6 +156,9 @@ pub(crate) fn play(seed: u64) -> Run {
     play_with(seed, Who::Model, None)
 }
 
+/// Seeds from here on are tasks of `disk.rs`.
+const DISK: u64 = 1 << 50;
+
 /// Who picks the steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Who {
@@ -161,8 +174,15 @@ pub(crate) enum Who {
 fn play_with(seed: u64, who: Who, real: Option<&mut real_model::Groq>) -> Run {
     let mut rng = Rng::new(seed);
     let total = format!("{}.{:02}", rng.below(900) + 100, rng.below(90) + 10);
-    let task = tasks::make(&mut rng, &total);
+    let drive = (seed >= DISK).then(|| disk::fill(&mut rng));
+    let task = match &drive {
+        Some(d) => disk::make(&mut rng, d),
+        None => tasks::make(&mut rng, &total),
+    };
     let mut apps = apps::all(&mut rng, &total);
+    if drive.is_some() {
+        apps.extend(disk::apps(&mut rng));
+    }
     let mind = if rng.chance(40) { if rng.chance(50) { Mind::Perfect } else { Mind::Planner } } else { *rng.pick(BAD) };
     let mind = if who == Who::Hand { Mind::Absent } else { mind };
     let boss = match rng.below(100) {
@@ -254,6 +274,7 @@ fn play_with(seed: u64, who: Who, real: Option<&mut real_model::Groq>) -> Run {
     let mut desk = World::new(apps, f, rng.fork());
     // "Email Ann …" names no window, so the one in front is the owner's choice. 0: to be set at the first look.
     let named = ["open ", "go to ", "switch to ", " in ", " from "].iter().any(|w| task.request.to_lowercase().contains(w));
+    desk.disk.clone_from(&drive);
     desk.start = (!named).then_some(0);
     let shared = desk.shared.clone();
     let mut model = Pilot {
@@ -336,6 +357,7 @@ fn end_name(e: &End) -> &'static str {
         End::Limit(_) => "limit",
         End::BadAnswers(_) => "unusable answers",
         End::ModelFailed(_) => "no answer from the model",
+        End::CannotDo(_) => "cannot do it, and says why",
         End::CannotSee(_) => "cannot read the window",
     }
 }
@@ -387,9 +409,20 @@ fn without_any_model() {
     many(Who::Hand);
 }
 
+/// Files and folders, tabs, bold text and several lines, with and without a model.
+#[test]
+fn files_tabs_and_bold() {
+    many_from(Who::Hand, DISK);
+    many_from(Who::Both, DISK);
+}
+
 fn many(who: Who) {
+    many_from(who, 0);
+}
+
+fn many_from(who: Who, first: u64) {
     let count = number("NEXUS_TASKS", 12_000);
-    let from = number("NEXUS_SEED", 0) * 10_000_000;
+    let from = first + number("NEXUS_SEED", 0) * 10_000_000;
     let parts = std::thread::available_parallelism().map_or(4, |n| n.get() as u64);
     let runs: Vec<Run> = std::thread::scope(|s| {
         let handles: Vec<_> =

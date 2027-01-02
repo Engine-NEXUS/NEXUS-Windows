@@ -373,6 +373,29 @@ pub fn split_compound(transcript: &str) -> Vec<String> {
     parts
 }
 
+/// A command took several steps for the name of one thing ("chrome, go to youtube and search for songs").
+pub(crate) fn swallowed(transcript: &str) -> bool {
+    parse_deterministic(transcript).is_some_and(|p| match &p.intent {
+        ParsedIntent::OpenApp { target } | ParsedIntent::CloseApp { target } | ParsedIntent::Search { query: target } | ParsedIntent::SearchProduct { query: target } => {
+            crate::task_loop::swallowed(transcript, target)
+        }
+        _ => false,
+    })
+}
+
+/// "Open chrome, set the volume to 40 and open notepad": every step is a command of its own, only nobody said "then".
+/// The same with "then" between them. `None` when a step depends on the one before it, like a search on the page that was
+/// just opened.
+pub(crate) fn in_a_row(transcript: &str) -> Option<String> {
+    if !swallowed(transcript) {
+        return None;
+    }
+    let row = crate::task_loop::steps_of(transcript).join(" then ");
+    let plan = build_plan(&row, "")?;
+    let alone = |p: &PlanStep| !matches!(p.intent, ParsedIntent::Search { .. } | ParsedIntent::SearchProduct { .. });
+    plan.steps.iter().all(alone).then_some(row)
+}
+
 // ─── Plan building ─────────────────────────────────────────────────────
 
 /// Build a `TaskPlan` from a compound transcript.

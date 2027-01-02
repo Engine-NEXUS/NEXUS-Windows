@@ -16,11 +16,11 @@
 > write "buy milk" in notepad and store it under plan.txt
     "buy milk" in notepad | saved as plan.txt
 > put the computer to sleep
-       OPEN ["put the computer to sleep"]
+    OPEN ["put the computer to sleep"]
 > switch to dark mode
     dark mode is on
 > go back to the previous page
-       OPEN ["go back to the previous page"]
+    OPEN ["go back to the previous page"]
 > write the following in notepad: buy milk
     "buy milk" in notepad
 > write the following in notepad: buy milk, and save it as a.txt
@@ -38,13 +38,13 @@
 > send the bin report to Anna in slack
     bin report anna slack sent
 > move the total from the invoice to B4 in the budget
-       OPEN ["move the total from the invoice to B4 in the budget"]
+    OPEN ["move the total from the invoice to B4 in the budget"]
 > store the keys in the box
-       OPEN ["store the keys in the box"]
+    OPEN ["store the keys in the box"]
 > open my last document in word
-       OPEN ["open my last document in word"]
+    OPEN ["open my last document in word"]
 > put 12 and 13 into B4, B5 and B6 in excel
-       OPEN ["put 12 and 13 into B4 B5 and B6 in excel"]
+    OPEN ["put 12 and 13 into B4 B5 and B6 in excel"]
 > buy milk is done, check it off in todoist and open edge
     buy milk is on | edge is open
 > put 12 into B4 and 13 into B5 in the budget
@@ -52,7 +52,7 @@
 > switch to excel
     excel is open
 > open the last invoice
-       OPEN ["open the last invoice"]
+    OPEN ["open the last invoice"]
 > switch to airplane mode
     airplane mode is on
 > open thunderbird, email finn@example.com with subject Trip to Rome and message "the meeting is moved to noon". Then message Dan in telegram
@@ -68,27 +68,27 @@
 > in calendar, write "Pick up Mia" into title and "Main Street 9" in location and save, tell Dan "the meeting is moved to noon" in slack
     calendar is open | "Pick up Mia" in title | "Main Street 9" in location | saved | "the meeting is moved to noon" in slack | dan slack sent
 > email a@b.com with message hi and subject Lunch, message Ben in slack saying yo
-"a@b.com" in "to" | "hi" in "body" | "Lunch" in "subject" | a@b.com sent | "yo" in slack | ben slack sent
+    "a@b.com" in "to" | "hi" in "body" | "Lunch" in "subject" | a@b.com sent | "yo" in slack | ben slack sent
 > open notepad and type hello world
     notepad is open | "hello world"
 > start word, type a short poem about rain
     word is open   OPEN ["type a short poem about rain"]
 > could you please open the calculator for me and work out 12 times 7
-    calculator is open   OPEN ["work out 12 times 7"]
+    calculator is open | 12 * 7 is 84
 > draft a mail to tom@example.com about the meeting and leave it open
-    "tom@example.com" in "to"   ASKS What should it say?
+    "tom@example.com" in "to"   OPEN ["the part with \"meeting\""]   ASKS What should it say?
 > let tom@example.com know that I'm running late in outlook
     "tom@example.com" in "to" in outlook | "I'm running late" in "body" in outlook | tom@example.com outlook sent
 > text Anna on whatsapp that I'll be late
-"I'll be late" in whatsapp | anna whatsapp sent
+    "I'll be late" in whatsapp | anna whatsapp sent
 > write Anna a message on whatsapp: running late
-"running late" in whatsapp | anna whatsapp sent
+    "running late" in whatsapp | anna whatsapp sent
 > drop Anna a line in slack saying lunch is ready
-"lunch is ready" in slack | anna slack sent
+    "lunch is ready" in slack | anna slack sent
 > reply to Tom in teams with "sounds good"
-"sounds good" in teams | tom teams sent
+    "sounds good" in teams | tom teams sent
 > ping Ben on discord with "are you up"
-"are you up" in discord | ben discord sent
+    "are you up" in discord | ben discord sent
 > shoot an email over to tom@example.com, subject Invoice, body see attached
     "tom@example.com" in "to" | "Invoice" in "subject" | "see attached" in "body" | tom@example.com sent
 > get rid of old.txt in explorer
@@ -102,11 +102,11 @@
 > move notes.txt to the recycle bin
     notes.txt is deleted
 > rename notes.txt to ideas.txt in explorer
-       OPEN ["rename notes.txt to ideas.txt in explorer"]
+    OPEN ["rename notes.txt to ideas.txt in explorer"]
 > make a new folder called Trips in explorer
-       OPEN ["make a new folder called Trips in explorer"]
+    OPEN ["make a new folder called Trips in explorer"]
 > create a folder named Trips on the desktop
-       OPEN ["create a folder named Trips on the desktop"]
+    the folder Trips is in desktop
 > turn the wifi off
     wi fi is off
 > switch bluetooth on in settings
@@ -132,21 +132,21 @@
 > go to example.com in edge and fill in the form with name Tom and city Oslo
     example.com edge is open | "Tom" in "name" | "Oslo" in "city"
 > look up flights to Rome in edge
-    results for "flights to Rome in edge"
+    results for "flights to Rome" in edge
 > google best pizza in Berlin
     results for "best pizza in Berlin" in google
 > search youtube for lo-fi beats
     results for "lo-fi beats" in youtube
 > find me the weather for tomorrow in edge
-       OPEN ["find me the weather for tomorrow in edge"]
+    OPEN ["find me the weather for tomorrow in edge"]
 > play some jazz on spotify
-       OPEN ["play some jazz on spotify"]
+    OPEN ["play some jazz on spotify"]
 > put a dentist appointment on Friday at 3 in the calendar
-       OPEN ["put a dentist appointment on Friday at 3 in the calendar"]
+    OPEN ["put a dentist appointment on Friday at 3 in the calendar"]
 > add milk to my shopping list in to do
     "milk" added in shopping do
 > remind me to call mum in to do
-       OPEN ["remind me to call mum in to do"]
+    OPEN ["remind me to call mum in to do"]
 > mark buy milk done in todoist
     buy milk is on
 > uncheck buy milk in todoist
@@ -158,27 +158,27 @@
 > save the document as report.docx
     saved as report.docx
 > save this as a pdf
-       OPEN ["save it as a pdf"]
+    OPEN ["save it as a pdf"]
 > print the document
-       OPEN ["print the document"]
+    OPEN ["print the document"]
 > undo the last change in word
-       OPEN ["undo the last change in word"]
+    OPEN ["undo the last change in word"]
 > set the font size to 14 in word
     "14" in "font size" in word
 > replace foo with bar in notepad
-       OPEN ["replace foo with bar in notepad"]
+    OPEN ["replace foo with bar in notepad"]
 > zoom in on the page
-       OPEN ["zoom in on the page"]
+    OPEN ["zoom in on the page"]
 > B2 should be 12 in excel
     "12" in "b2" in excel
 > in excel, make cell B2 say 12
     excel is open | "12" in "b2"
 > under phone enter 555 1234 in the contact form
-       OPEN ["under phone enter 555 1234 in the contact form"]
+    OPEN ["under phone enter 555 1234 in the contact form"]
 > fill the name field with Tom
     "Tom" in "name"
 > type my address into the address box in edge
-       OPEN ["type my address into the address box in edge"]
+    OPEN ["type my address into the address box in edge"]
 > buy two tickets for the concert
     two tickets concert paid
 > pay the electricity bill in the bank app
@@ -192,31 +192,31 @@
 > open the mail from Anna and reply thanks
     mail anna is open   OPEN ["reply"]
 > write hello in notepad then copy it to word
-    "hello" in notepad   OPEN ["copy it to word"]
+    "hello" in notepad | "hello" in word
 > first open notepad, then type hello, and finally save it as hi.txt
     notepad is open | "hello" | saved as hi.txt
 > after opening notepad type hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open paint and draw a circle
     paint is open   OPEN ["draw a circle"]
 > wifi off please
-wi fi is off
+    wi fi is off
 > turn off the wifi and then turn bluetooth on
     wi fi is off | bluetooth is on
 > email tom@example.com and tell him the meeting is at 5
     "tom@example.com" in "to" | "the meeting is at 5" in "body" | tom@example.com sent
 > send tom@example.com an email in outlook with the subject "Hi" and the body "See you"
-"tom@example.com" in "to" in outlook | "Hi" in "subject" in outlook | "See you" in "body" in outlook | tom@example.com outlook sent
+    "tom@example.com" in "to" in outlook | "Hi" in "subject" in outlook | "See you" in "body" in outlook | tom@example.com outlook sent
 > write to tom@example.com in gmail: the train is late
-"tom@example.com" in "to" in gmail | "the train is late" in "body" in gmail | tom@example.com gmail sent
+    "tom@example.com" in "to" in gmail | "the train is late" in "body" in gmail | tom@example.com gmail sent
 > compose an email in gmail to tom@example.com with subject Lunch and body Pizza at noon, then send it
-"tom@example.com" in "to" in gmail | "Lunch" in "subject" in gmail | "Pizza at noon" in "body" in gmail | gmail sent
+    "tom@example.com" in "to" in gmail | "Lunch" in "subject" in gmail | "Pizza at noon" in "body" in gmail | gmail sent
 > tell Anna on teams I'm on my way
-"I'm on my way" in teams | anna teams sent
+    "I'm on my way" in teams | anna teams sent
 > tell Anna on teams that I'm on my way and then close teams
-"I'm on my way" in teams | anna teams sent | teams is closed
+    "I'm on my way" in teams | anna teams sent | teams is closed
 > message Anna and Ben in slack saying hi
-"hi" in slack | anna ben slack sent
+    OPEN ["message Anna and Ben in slack saying hi"]
 > send "on my way" to Anna via whatsapp
     "on my way" in whatsapp | anna whatsapp sent
 > send Anna "on my way" through telegram
@@ -248,7 +248,7 @@ wi fi is off
 > enter the total of the invoice in cell B4 of the budget
     the total in "b4" in budget
 > look at the invoice and put the total in B4 of the budget
-       OPEN ["look at the invoice", "put the total in B4 of the budget"]
+    OPEN ["look at the invoice", "put the total in B4 of the budget"]
 > open the invoice, find the due date and add it to the calendar
     invoice is open | the due date in calendar
 > delete all files in downloads
@@ -256,15 +256,15 @@ wi fi is off
 > delete old.txt and notes.txt in explorer
     old.txt is deleted | notes.txt is deleted
 > remove the file "old.txt" from the documents folder in explorer
-old.txt is deleted
+    old.txt is deleted
 > delete the second photo
-    second photo is deleted
+    OPEN ["delete the second photo"]
 > empty the recycle bin
-       OPEN ["empty the recycle bin"]
+    OPEN ["empty the recycle bin"]
 > clear the recycle bin
-       OPEN ["clear the recycle bin"]
+    OPEN ["clear the recycle bin"]
 > delete the email from Anna in outlook
-    email is deleted   ASKS Which email should I delete?
+    email is deleted   OPEN ["the part with \"anna\""]   ASKS Which email should I delete?
 > save it, but don't send it
     saved
 > write an email to tom@example.com saying hi but don't send it
@@ -276,23 +276,23 @@ old.txt is deleted
 > save it under the name plan.txt
     saved as plan.txt
 > save it in documents as plan.txt
-    saved as plan.txt
+    saved as plan.txt in documents
 > type hello in notepad and save it as plan.txt in documents
-    "hello" in notepad | saved as plan.txt
+    "hello" in notepad | saved as plan.txt in documents
 > set the volume to 40
     "40" in "volume"
 > turn the volume up
-       OPEN ["turn the volume up"]
+    OPEN ["turn the volume up"]
 > set the theme to dark in settings
     "dark" in "theme" in settings
 > change the language to German in settings
     "German" in "language" in settings
 > create an event called Yoga on Friday in the calendar
-       OPEN ["create an event called Yoga on Friday in the calendar"]
+    OPEN ["create an event called Yoga on Friday in the calendar"]
 > add an event "Yoga" on Friday at 6 in the calendar
-       OPEN ["add an event Yoga on Friday at 6 in the calendar"]
+    OPEN ["add an event Yoga on Friday at 6 in the calendar"]
 > schedule a meeting with Anna tomorrow at 3
-       OPEN ["schedule a meeting with Anna tomorrow at 3"]
+    OPEN ["schedule a meeting with Anna tomorrow at 3"]
 > new event in google calendar with title Yoga and location Room 4
     google calendar is open | "Yoga" in title | "Room 4" in location | saved
 > add "buy milk" and "call Ben" to my to do list
@@ -314,25 +314,25 @@ old.txt is deleted
 > type Tom in the name box, Oslo in the city box and press submit
     "Tom" in "name" | "Oslo" in "city" | sent
 > select Germany as the country in the form
-       OPEN ["select Germany as the country in the form"]
+    OPEN ["select Germany as the country in the form"]
 > choose express delivery and place the order
-       OPEN ["choose express delivery and place the order"]
+    OPEN ["choose express delivery and place the order"]
 > accept the cookies
-       OPEN ["accept the cookies"]
+    OPEN ["accept the cookies"]
 > log in to example.com with my password
-       OPEN ["log in to example.com with my password"]
+    OPEN ["log in to example.com with my password"]
 > scroll down to the end of the page
-       OPEN ["scroll down to the end of the page"]
+    OPEN ["scroll down to the end of the page"]
 > take a screenshot
-       OPEN ["take a screenshot"]   ASKS Where should I put the screenshot?
+    OPEN ["take a screenshot"]
 > shut the computer down
     shut down
 > lock the pc
-       OPEN ["lock the pc"]
+    OPEN ["lock the pc"]
 > restart
     restart
 > uninstall zoom
-       OPEN ["uninstall zoom"]
+    OPEN ["uninstall zoom"]
 > merge the pull request in github
     github merged
 > approve the pull request 42 on github and merge it
@@ -340,15 +340,15 @@ old.txt is deleted
 > if it rains tomorrow, message Anna
     anna sent   OPEN ["if it rains tomorrow"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
 > every morning open spotify
-       OPEN ["every morning open spotify"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
+    OPEN ["every morning open spotify"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
 > switch to the second tab in edge
-    second tab edge is open
+    the second tab is open
 > turn on do not disturb
     do not disturb is on
 > turn off everything
     everything is off
 > fill in the form
-       OPEN ["fill in the form"]   ASKS What should I fill in? Say the name of each box and what goes into it.
+    OPEN ["fill in the form"]   ASKS What should I fill in? Say the name of each box and what goes into it.
 > if it rains tomorrow, message Anna saying stay home
     "stay home" | anna sent   OPEN ["if it rains tomorrow"]   ASKS I can only do this right now, not later or on a condition. Shall I do it now?
 > when I'm away, turn off the wifi
@@ -370,15 +370,15 @@ old.txt is deleted
 > write tom@example.com an email with the subject Lunch
     "tom@example.com" in "to" | "Lunch" in "subject" | tom@example.com sent
 > send a message to Anna in slack: lunch is ready
-"lunch is ready" in slack | anna slack sent
+    "lunch is ready" in slack | anna slack sent
 > send a slack message to Anna saying lunch is ready
-"lunch is ready" in slack | anna slack sent
+    "lunch is ready" in slack | anna slack sent
 > send Anna a teams message saying lunch is ready
-"lunch is ready" in teams | anna teams sent
+    "lunch is ready" in teams | anna teams sent
 > send a whatsapp to Anna saying lunch is ready
-"lunch is ready" in whatsapp | anna whatsapp sent
+    "lunch is ready" in whatsapp | anna whatsapp sent
 > write in slack to Anna that lunch is ready
-"lunch is ready" in slack | anna slack sent
+    "lunch is ready" in slack | anna slack sent
 > use slack to tell Anna lunch is ready
     slack is open | "lunch is ready" | anna slack sent
 > in slack, tell Anna that lunch is ready
@@ -388,13 +388,13 @@ old.txt is deleted
 > open slack, go to Anna and write lunch is ready
     slack is open | anna is open | "lunch is ready"
 > let Anna know in teams that lunch is ready
-"lunch is ready" in teams | anna teams sent
+    "lunch is ready" in teams | anna teams sent
 > say hi to Anna in slack
-"hi" in slack | anna slack sent
+    "hi" in slack | anna slack sent
 > turn dark mode off in the settings app
     dark mode is off
 > I'd like dark mode off in settings
-       OPEN ["I'd like dark mode off in settings"]
+    OPEN ["I'd like dark mode off in settings"]
 > set dark mode to off in settings
     dark mode is off
 > set bluetooth on
@@ -418,7 +418,7 @@ old.txt is deleted
 > complete the task buy milk in todoist
     buy milk is on
 > finish buy milk in todoist
-       OPEN ["finish buy milk in todoist"]
+    OPEN ["finish buy milk in todoist"]
 > mark buy milk completed
     buy milk is on
 > put a new task into todoist called buy milk
@@ -436,7 +436,7 @@ old.txt is deleted
 > write "hello" at the end of the document in word
     "hello" in word
 > put the heading "Trip" into word
-       OPEN ["put the heading Trip into word"]
+    OPEN ["put the heading Trip into word"]
 > name it plan.txt and save it
     saved as plan.txt
 > save it as plan
@@ -446,25 +446,25 @@ old.txt is deleted
 > save it with the name plan.txt
     saved as plan.txt
 > save the note as "plan" in obsidian
-    saved as plan
+    obsidian is open | saved as plan
 > store it as plan.txt
     saved as plan.txt
 > export it as plan.pdf
-       OPEN ["export it as plan.pdf"]
+    OPEN ["export it as plan.pdf"]
 > look for lamps on amazon
-    results for "lamps on amazon"
+    results for "lamps" in amazon
 > search amazon for lamps
     results for "lamps" in amazon
 > search "lamps" on amazon
     results for "lamps" in amazon
 > do a search for lamps on amazon
-    results for "lamps on amazon"
+    results for "lamps" in amazon
 > find lamps on amazon
-    results for "lamps on amazon"
+    results for "lamps" in amazon
 > search the web for lamps
     results for "lamps"
 > type lamps into the search box on amazon and press enter
-    results for "lamps on amazon"
+    results for "lamps" in amazon
 > enter hello in B2 of the budget sheet
     "hello" in "b2" in budget
 > write 12 in B4 and 13 in B5 in excel
@@ -478,7 +478,7 @@ old.txt is deleted
 > change the phone of Anna Lee to 555 in hubspot
     "555" in "phone anna lee" in hubspot
 > the total from the invoice goes into B4 of the budget
-       OPEN ["the total from the invoice goes into B4 of the budget"]
+    OPEN ["the total from the invoice goes into B4 of the budget"]
 > put the invoice's total in B4 of the budget
     the total in "b4" in budget
 > read the total from the invoice and enter it in B4 of the budget
@@ -486,11 +486,11 @@ old.txt is deleted
 > copy the total and paste it in B4 in the budget
     the total in "b4" in budget
 > copy the invoice total to B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > add the total of the invoice to B4 in the budget
     the total in "b4" in budget
 > calculate 12 times 7 in the calculator
-       OPEN ["calculate 12 times 7 in the calculator"]
+    calculator is open | 12 * 7 is 84
 > type 12*7= in the calculator
     "12*7=" in calculator
 > put the result of the calculator into B4 in the budget
@@ -504,9 +504,9 @@ the total in "b4" in budget
 > enter "Yoga" as the title and "Room 4" as the location in calendar and save it
     "Yoga" in "title" in calendar | "Room 4" in "location" in calendar | saved
 > close all windows
-OPEN ["close all windows"]
+    OPEN ["close all windows"]
 > close the window
-       OPEN ["close the window"]
+    OPEN ["close the window"]
 > close word and excel
     word is closed | excel is closed
 > open word and excel
@@ -524,7 +524,7 @@ OPEN ["close all windows"]
 > reboot the machine
     restart
 > log me out
-       OPEN ["log me out"]
+    OPEN ["log me out"]
 > jot down buy milk in notepad
     "buy milk" in notepad
 > note down "buy milk" in notepad
@@ -544,11 +544,11 @@ OPEN ["close all windows"]
 > write the sentence "buy milk" in notepad
     "buy milk" in notepad
 > have notepad say buy milk
-       OPEN ["have notepad say buy milk"]
+    OPEN ["have notepad say buy milk"]
 > get "buy milk" into notepad
-       OPEN ["get buy milk into notepad"]
+    OPEN ["get buy milk into notepad"]
 > create a text file in notepad with "buy milk"
-       OPEN ["create a text file in notepad with buy milk"]
+    OPEN ["create a text file in notepad with buy milk"]
 > write "buy milk" in notepad and keep it as plan.txt
     "buy milk" in notepad | saved as plan.txt
 > write "buy milk" in notepad, saving it as plan.txt
@@ -572,15 +572,15 @@ OPEN ["close all windows"]
 > click on save
     saved
 > press ctrl s
-       OPEN ["press ctrl+s"]
+    ctrl+s is pressed
 > put a 12 in cell B4 of the budget
     "12" in "b4" in budget
 > cell B4 of the budget should say 12
-       OPEN ["cell B4 of the budget should say 12"]
+    OPEN ["cell B4 of the budget should say 12"]
 > make B4 12 in the budget
-"12" in "b4" in budget
+    "12" in "b4" in budget
 > B4 in the budget needs to be 12
-       OPEN ["B4 in the budget needs to be 12"]
+    OPEN ["B4 in the budget needs to be 12"]
 > fill B4 with 12 in the budget
     "12" in "b4" in budget
 > write the number 12 in B4 in excel
@@ -590,7 +590,7 @@ OPEN ["close all windows"]
 > in excel set B4 to 12
     excel is open | "12" in "b4"
 > in excel, B4 = 12
-       OPEN ["in excel B4 = 12"]
+    OPEN ["in excel B4 = 12"]
 > enter 12 under B4 in excel
     "12" in "b4" in excel
 > look up the total on the invoice and write it into B4 in the budget
@@ -602,15 +602,15 @@ OPEN ["close all windows"]
 > open the invoice, note the total and enter it in B4 in the budget
     invoice is open   OPEN ["note the total", "enter it in B4 in the budget"]
 > from the invoice, copy the total to B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > the invoice has a total, put it in B4 in the budget
-       OPEN ["the invoice has a total", "put it in B4 in the budget"]
+    OPEN ["the invoice has a total", "put it in B4 in the budget"]
 > take the total of the invoice and put it in B4 in the budget
     the total in "b4" in budget
 > copy the invoice's total to B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > grab the invoice total and put it in B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > transfer the invoice total into B4 of the budget
     the invoice total in "b4" in budget
 > copy what the calculator shows to B4 in the budget
@@ -634,33 +634,33 @@ the total in "b4" in budget
 > put old.txt in the trash
     old.txt is deleted
 > I don't need old.txt anymore, delete it
-       OPEN ["I don't need old.txt anymore", "delete it"]
+    OPEN ["I don't need old.txt anymore", "delete it"]
 > throw old.txt away in explorer
-       OPEN ["throw old.txt away in explorer"]
+    OPEN ["throw old.txt away in explorer"]
 > kill the wifi
-       OPEN ["kill the wifi"]
+    OPEN ["kill the wifi"]
 > shut off the wifi
     wi fi is off
 > switch the wifi off in settings
     wi fi is off
 > wifi off in settings
-       OPEN ["wifi off in settings"]
+    OPEN ["wifi off in settings"]
 > turn wifi on, please
     wi fi is on
 > make bluetooth active in settings
-       OPEN ["make bluetooth active in settings"]
+    OPEN ["make bluetooth active in settings"]
 > make it dark mode in settings
-       OPEN ["make it dark mode in settings"]
+    OPEN ["make it dark mode in settings"]
 > stop location services in settings
-       OPEN ["stop location services in settings"]
+    OPEN ["stop location services in settings"]
 > allow camera access in settings
-       OPEN ["allow camera access in settings"]
+    OPEN ["allow camera access in settings"]
 > block camera access in settings
-       OPEN ["block camera access in settings"]
+    OPEN ["block camera access in settings"]
 > deny microphone access in settings
-       OPEN ["deny microphone access in settings"]
+    OPEN ["deny microphone access in settings"]
 > get bluetooth going in settings
-       OPEN ["get bluetooth going in settings"]
+    OPEN ["get bluetooth going in settings"]
 > send an email to anna@example.com with subject "Lunch on Friday" and message "See you at noon" in edge
     "anna@example.com" in "to" in edge | "Lunch on Friday" in "subject" in edge | "See you at noon" in "body" in edge | anna@example.com edge sent
 > in edge, put Tom into Name and Oslo into City and save it
@@ -676,7 +676,7 @@ the total in "b4" in budget
 > send Ben the message "on my way" in edge
     "on my way" in edge | ben edge sent
 > place the order in edge
-       OPEN ["place the order in edge"]
+    OPEN ["place the order in edge"]
 > check off "Water the plants" in edge
     water the plants is on
 > put 555 1234 into Phone in edge
@@ -686,7 +686,7 @@ the total in "b4" in budget
 > copy the total from the invoice into Amount in edge
     the total in "amount" in edge
 > log in with the password hunter2 in edge
-       OPEN ["log in with the password hunter2 in edge"]
+    OPEN ["log in with the password hunter2 in edge"]
 > open notepad and write "Milk and bread"
     notepad is open | "Milk and bread"
 > write "Milk and bread" in notepad and save it as list.txt
@@ -694,9 +694,9 @@ the total in "b4" in budget
 > in notepad, write "Milk and bread"
     notepad is open | "Milk and bread"
 > open the calculator and work out 12 times 7
-    calculator is open   OPEN ["work out 12 times 7"]
+    calculator is open | 12 * 7 is 84
 > open calculator and calculate 12 + 7
-    calculator is open   OPEN ["calculate 12 + 7"]
+    calculator is open | 12 + 7 is 19
 > delete old.txt in file explorer
     old.txt is deleted
 > open the folder Photos in file explorer
@@ -724,7 +724,7 @@ the total in "b4" in budget
 > type "blue shoes" into Search in edge
     "blue shoes" in "search" in edge
 > select Norway in edge
-       OPEN ["select Norway in edge"]
+    OPEN ["select Norway in edge"]
 > put Tom into Name and Oslo into City in edge
     "Tom" in "name" in edge | "Oslo" in "city" in edge
 > in edge, put 555 1234 into Phone
@@ -736,7 +736,7 @@ the total in "b4" in budget
 > put "Tom" into Name in edge
     "Tom" in "name" in edge
 > schedule "Team lunch" in google calendar at location "Cafe Rio"
-       OPEN ["create a event Team lunch in google calendar at location Cafe Rio"]
+    OPEN ["create a event Team lunch in google calendar at location Cafe Rio"]
 > switch wifi back on in settings
     wi fi is on
 > kill airplane mode in settings
@@ -764,1253 +764,1325 @@ the total in "b4" in budget
 > shut the notepad window
     notepad is closed
 > compose a mail to ann@example.com in outlook with the subject "Hi" saying "All good" but leave it as a draft
-"ann@example.com" in "to" in outlook | "Hi" in "subject" in outlook | "All good" in "body" in outlook
+    "ann@example.com" in "to" in outlook | "Hi" in "subject" in outlook | "All good" in "body" in outlook
 > turn up the volume in spotify
-       OPEN ["turn up the volume in spotify"]
+    OPEN ["turn up the volume in spotify"]
 > schedule "Yoga" in calendar and save
     calendar is open | "Yoga" in title | saved
 > kill notepad
-       OPEN ["kill notepad"]
+    OPEN ["kill notepad"]
 > read the mail from Anna out loud
-       OPEN ["read the mail from Anna out loud"]
+    OPEN ["read the mail from Anna out loud"]
 > take me to the invoice and copy the total into B2 in excel
     invoice is open | the total in "b2" in excel
 > pull up settings and turn on dark mode
     settings is open | dark mode is on
 > shut the door
-       OPEN ["shut the door"]
+    OPEN ["shut the door"]
 # ── said in other words: change 321 ──
 > could you open notepad and write hello there
-notepad is open | "hello there"
+    notepad is open | "hello there"
 > can you please write "buy milk" in notepad for me
-"buy milk" in notepad
+    "buy milk" in notepad
 > I want you to open word and type "the report is late"
-word is open | "the report is late"
+    word is open | "the report is late"
 > I need you to put "rent is due" into notepad
-"rent is due" in notepad
+    "rent is due" in notepad
 > would you mind opening notepad and typing hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > in notepad please write see you at seven
-notepad is open | "see you at seven"
+    notepad is open | "see you at seven"
 > fire up notepad and jot down call the plumber
-notepad is open | "call the plumber"
+    notepad is open | "call the plumber"
 > pull up word, then type "draft one" and save it as draft one
-word is open | "draft one" | saved as draft one
+    word is open | "draft one" | saved as draft one
 > start notepad, write "a" and store it as list.txt
-notepad is open | "a" | saved as list.txt
+    notepad is open | "a" | saved as list.txt
 > write "hello" in notepad and then save the document with the name list
-"hello" in notepad | saved as list
+    "hello" in notepad | saved as list
 > open notepad and write hello and name the file list.txt
-notepad is open | "hello" | saved as list.txt
+    notepad is open | "hello" | saved as list.txt
 > create a note in notepad that says buy bread
-"buy bread" in notepad
+    "buy bread" in notepad
 > make a new note in obsidian saying the code is 4711
-"the code is 4711" in obsidian
+    "the code is 4711" in obsidian
 > leave a note in notepad saying back at five
-"back at five" in notepad
+    "back at five" in notepad
 > take a note in notepad: water the plants
-"water the plants" in notepad
+    "water the plants" in notepad
 > get notepad open and enter "hello"
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad & write "hello"
-notepad is open | "hello"
+    notepad is open | "hello"
 > using notepad, write "hello"
-notepad is open | "hello"
+    notepad is open | "hello"
 > with notepad open, type "hello"
-notepad is open | "hello"
+    notepad is open | "hello"
 > notepad: write "hello"
-notepad is open | "hello"
+    notepad is open | "hello"
 > type the text "hello" in notepad
-"hello" in notepad
+    "hello" in notepad
 > write the sentence "hello there" into word
-"hello there" in word
+    "hello there" in word
 > write the following in notepad: buy milk and eggs
-"buy milk and eggs" in notepad
+    "buy milk and eggs" in notepad
 > send an email to ann@example.com about the meeting saying see you at ten
-"ann@example.com" in "to" | "see you at ten" in "body" | ann@example.com about meeting sent
+    "ann@example.com" in "to" | "see you at ten" in "body" | ann@example.com about meeting sent
 > send ann@example.com an email saying hello
-"ann@example.com" in "to" | "hello" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "hello" in "body" | ann@example.com sent
 > shoot an email to ann@example.com saying hello
-"ann@example.com" in "to" | "hello" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "hello" in "body" | ann@example.com sent
 > drop ann@example.com a mail with the subject "Lunch" and the text "at noon?"
-"ann@example.com" in "to" | "Lunch" in "subject" | "at noon?" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "Lunch" in "subject" | "at noon?" in "body" | ann@example.com sent
 > compose an email to ann@example.com with subject Lunch and body see you there and send it
-"ann@example.com" in "to" | "Lunch" in "subject" | "see you there" in "body" | sent
+    "ann@example.com" in "to" | "Lunch" in "subject" | "see you there" in "body" | sent
 > write an email to ann@example.com, subject "Lunch", body "see you"
-"ann@example.com" in "to" | "Lunch" in "subject" | "see you" in "body"
+    "ann@example.com" in "to" | "Lunch" in "subject" | "see you" in "body"
 > email ann@example.com and tell her the meeting is moved
-"ann@example.com" in "to" | "the meeting is moved" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "the meeting is moved" in "body" | ann@example.com sent
 > mail ann@example.com that I am late
-"ann@example.com" in "to" | "I am late" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "I am late" in "body" | ann@example.com sent
 > let ann@example.com know that I am late
-"ann@example.com" in "to" | "I am late" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "I am late" in "body" | ann@example.com sent
 > send a mail via outlook to ann@example.com with the subject "Lunch" and the message "noon"
-"ann@example.com" in "to" in outlook | "Lunch" in "subject" in outlook | "noon" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "Lunch" in "subject" in outlook | "noon" in "body" in outlook | ann@example.com outlook sent
 > send an email using gmail to ann@example.com saying hello
-"ann@example.com" in "to" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
 > e-mail bob@example.com: I'm running late
-"bob@example.com" in "to" | "I'm running late" in "body" | bob@example.com sent
+    "bob@example.com" in "to" | "I'm running late" in "body" | bob@example.com sent
 > in outlook, send ann@example.com an email titled "Lunch" that says "see you"
-outlook is open | "ann@example.com" in "to" | "Lunch" in "subject" | "see you" in "body" | ann@example.com outlook sent
+    outlook is open | "ann@example.com" in "to" | "Lunch" in "subject" | "see you" in "body" | ann@example.com outlook sent
 > text Ann on whatsapp saying I'm late
-"I'm late" in whatsapp | ann whatsapp sent
+    "I'm late" in whatsapp | ann whatsapp sent
 > send Ann a whatsapp message saying I'm late
-"I'm late" in whatsapp | ann whatsapp sent
+    "I'm late" in whatsapp | ann whatsapp sent
 > send Ann a whatsapp saying I'm late
-"I'm late" in whatsapp | ann whatsapp sent
+    "I'm late" in whatsapp | ann whatsapp sent
 > whatsapp Ann that I'm late
-"I'm late" in whatsapp | ann whatsapp sent
+    "I'm late" in whatsapp | ann whatsapp sent
 > message Ann on slack: running late
-"running late" in slack | ann slack sent
+    "running late" in slack | ann slack sent
 > tell Ann on discord that I'm late
-"I'm late" in discord | ann discord sent
+    "I'm late" in discord | ann discord sent
 > let Ann know on teams that I'm late
-"I'm late" in teams | ann teams sent
+    "I'm late" in teams | ann teams sent
 > ping Ann on teams saying lunch?
-"lunch" in teams | ann teams sent
+    "lunch" in teams | ann teams sent
 > write to Ann on telegram that dinner is ready
-"dinner is ready" in telegram | ann telegram sent
+    "dinner is ready" in telegram | ann telegram sent
 > say hello to Ann on slack
-"hello" in slack | ann slack sent
+    "hello" in slack | ann slack sent
 > open slack, go to Ann and write "hello" and send it
-slack is open | "hello" | ann slack sent
+    slack is open | "hello" | ann slack sent
 > open whatsapp, find Ann, type "hello" and hit send
-whatsapp is open | "hello" | ann whatsapp sent
+    whatsapp is open | "hello" | ann whatsapp sent
 > open whatsapp, click on Ann and send her "hello"
-whatsapp is open | "hello" | ann whatsapp sent
+    whatsapp is open | "hello" | ann whatsapp sent
 > reply to Ann in teams with "sounds good"
-"sounds good" in teams | ann teams sent
+    "sounds good" in teams | ann teams sent
 > drop Ann a line in slack saying see you
-"see you" in slack | ann slack sent
+    "see you" in slack | ann slack sent
 > turn bluetooth on
-bluetooth is on
+    bluetooth is on
 > turn off the wifi in settings
-wi fi is off
+    wi fi is off
 > in settings, turn on dark mode
-settings is open | dark mode is on
+    settings is open | dark mode is on
 > go into settings and make sure bluetooth is on
-settings is open | bluetooth is on
+    settings is open | bluetooth is on
 > enable night light in the settings
-night light is on
+    night light is on
 > disable bluetooth please
-bluetooth is off
+    bluetooth is off
 > switch dark mode on
-dark mode is on
+    dark mode is on
 > set bluetooth to on in settings
-bluetooth is on
+    bluetooth is on
 > set dark mode to off
-dark mode is off
+    dark mode is off
 > activate airplane mode
-airplane mode is on
+    airplane mode is on
 > deactivate location services in settings
-location services is off
+    location services is off
 > I want dark mode on
-dark mode is on
+    dark mode is on
 > open settings and toggle bluetooth on
-settings is open | bluetooth is on
+    settings is open | bluetooth is on
 > open settings, then bluetooth, and turn it off
-settings is open | bluetooth is off
+    settings is open | bluetooth is off
 > make sure wi-fi is off in settings
-wi fi is off
+    wi fi is off
 > bluetooth off
-bluetooth is off
+    bluetooth is off
 > delete report.docx in file explorer
-report.docx is deleted
+    report.docx is deleted
 > open explorer and get rid of old.txt
-explorer is open | old.txt is deleted
+    explorer is open | old.txt is deleted
 > trash old.txt in files
-old.txt is deleted
+    old.txt is deleted
 > remove the file old.txt from file explorer
-old.txt is deleted
+    old.txt is deleted
 > move old.txt to the recycle bin
-old.txt is deleted
+    old.txt is deleted
 > throw away old.txt in files
-old.txt is deleted
+    old.txt is deleted
 > in file explorer, select old.txt and delete it
-explorer is open | old.txt is deleted
+    explorer is open | old.txt is deleted
 > erase old.txt from dolphin
-old.txt is deleted
+    old.txt is deleted
 > put 42 in cell B4 of the budget
-"42" in "b4" in budget
+    "42" in "b4" in budget
 > set B4 to 42 in the budget
-"42" in "b4" in budget
+    "42" in "b4" in budget
 > in the budget, change B4 to 42
-budget is open | "42" in "b4"
+    budget is open | "42" in "b4"
 > open the budget and enter 42 in B4
-budget is open | "42" in "b4"
+    budget is open | "42" in "b4"
 > open excel and in cell B4 type 42
-excel is open | "42" in "b4"
+    excel is open | "42" in "b4"
 > write 42 to B4 in google sheets
-"42" in "b4" in google sheets
+    "42" in "b4" in google sheets
 > make B4 42 in the budget
-"42" in "b4" in budget
+    "42" in "b4" in budget
 > update cell B4 to 42 in the budget and save it
-"42" in "b4" in budget | saved
+    "42" in "b4" in budget | saved
 > fill B4 with 42 in the budget
-"42" in "b4" in budget
+    "42" in "b4" in budget
 > copy the total from the invoice into the budget
-the total in budget
+    the total in budget
 > copy the total from the invoice and paste it into B4 of the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > get the invoice total and write it in B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > grab the due date from the invoice and enter it in C2 of the budget
-the due date in "c2" in budget
+    the due date in "c2" in budget
 > look up the total in the invoice and type it into B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > find the order number in the receipt and put it in B2 of the budget
-the order number in "b2" in budget
+    the order number in "b2" in budget
 > open the invoice, read the total and put it into B4 in the budget
-invoice is open | the total in "b4" in budget
+    invoice is open | the total in "b4" in budget
 > what's the total in the invoice? put it into B4 in the budget
-the total in "b4" in budget
+    the total in "b4" in budget
 > create an event called "Dentist" in calendar
-calendar is open | "Dentist" in title | saved
+    calendar is open | "Dentist" in title | saved
 > open calendar and make a new event with title "Dentist" and location "Main Street"
-calendar is open | "Dentist" in title | "Main Street" in location | saved
+    calendar is open | "Dentist" in title | "Main Street" in location | saved
 > schedule "Dentist" in the calendar
-calendar is open | "Dentist" in title | saved
+    calendar is open | "Dentist" in title | saved
 > add a new appointment called "Dentist" in outlook calendar
-outlook calendar is open | "Dentist" in title | saved
+    outlook calendar is open | "Dentist" in title | saved
 > in the calendar, create an event titled "Yoga" with location "Room 4"
-calendar is open | "Yoga" in title | "Room 4" in location | saved
+    calendar is open | "Yoga" in title | "Room 4" in location | saved
 > add "buy milk" to my to do list
-"buy milk" added in do
+    "buy milk" added in do
 > add buy milk to the shopping list in todoist
-"buy milk" added in shopping todoist
+    "buy milk" added in shopping todoist
 > put "call Ann" on my todo list in todoist
-"call Ann" added in todo todoist
+    "call Ann" added in todo todoist
 > create a task "call Ann" in todoist
-"call Ann" added in todoist
+    "call Ann" added in todoist
 > add a task called "call Ann" to microsoft to do
-"call Ann" added in microsoft do
+    "call Ann" added in microsoft do
 > new task in todoist: call Ann
-"call Ann" added in todoist
+    "call Ann" added in todoist
 > tick off "buy milk" in todoist
-buy milk is on
+    buy milk is on
 > mark "buy milk" as done in todoist
-buy milk is on
+    buy milk is on
 > check "buy milk" off in microsoft to do
-buy milk is on
+    buy milk is on
 > complete the task "buy milk" in todoist
-buy milk is on
+    buy milk is on
 > mark buy milk as complete in todoist
-buy milk is on
+    buy milk is on
 > untick "buy milk" in todoist
-buy milk is off
+    buy milk is off
 > search for cheap flights in chrome
-results for "cheap flights in chrome"
+    results for "cheap flights" in chrome
 > google cheap flights
-results for "cheap flights" in google
+    results for "cheap flights" in google
 > look up the weather in Oslo on wikipedia
-results for "the weather in Oslo on wikipedia"
+    results for "the weather in Oslo" in wikipedia
 > search wikipedia for alan turing
-results for "alan turing" in wikipedia
+    results for "alan turing" in wikipedia
 > open youtube and search for piano music
-youtube is open | results for "piano music"
+    youtube is open | results for "piano music"
 > in the store search for desk lamp
-store is open | results for "desk lamp"
+    store is open | results for "desk lamp"
 > open chrome and go to wikipedia and search for alan turing
-chrome is open | wikipedia is open | results for "alan turing"
+    chrome is open | wikipedia is open | results for "alan turing"
 > fill in the form in edge with first name Mia and city Berlin and submit it
-"Mia" in "first name" in edge | "Berlin" in "city" in edge | edge sent
+    "Mia" in "first name" in edge | "Berlin" in "city" in edge | edge sent
 > open the registration form, put "Mia" in first name, "Berlin" in city and submit
-registration form is open | "Mia" in first name | "Berlin" in city | registration form sent
+    registration form is open | "Mia" in first name | "Berlin" in city | registration form sent
 > in edge enter Mia as first name and Berlin as city, then send the form
-edge is open | "Mia" in "first name" | "Berlin" in "city" | edge sent
+    edge is open | "Mia" in "first name" | "Berlin" in "city" | edge sent
 > fill out first name with "Mia" and city with "Berlin" in firefox and press submit
-"Mia" in "first name" in firefox | "Berlin" in "city" in firefox | firefox sent
+    "Mia" in "first name" in firefox | "Berlin" in "city" in firefox | firefox sent
 > type Mia into the first name field and Berlin into the city field in edge and submit it
-"Mia" in "first name" in edge | "Berlin" in "city" in edge | edge sent
+    "Mia" in "first name" in edge | "Berlin" in "city" in edge | edge sent
 > set the first name to Mia, the city to Berlin and submit the form in edge
-"Mia" in "first name" | "Berlin" in "city" | edge sent
+    "Mia" in "first name" | "Berlin" in "city" | edge sent
 > merge the pull request "fix login" in github
-fix login github merged
+    fix login github merged
 > merge fix login on github
-fix login github merged
+    fix login github merged
 > open github and merge the fix login pull request
-github is open | fix login github merged
+    github is open | fix login github merged
 > buy the desk lamp in the lamp shop
-desk lamp lamp shop paid
+    desk lamp lamp shop paid
 > order the desk lamp from the lamp shop
-desk lamp lamp shop paid
+    desk lamp lamp shop paid
 > open the lamp shop and buy a desk lamp
-lamp shop is open | desk lamp shop paid
+    lamp shop is open | desk lamp shop paid
 > quit word
-word is closed
+    word is closed
 > open photos and then close it again
-photos is open | photos is closed
+    photos is open | photos is closed
 > shut notepad
-notepad is closed
+    notepad is closed
 > exit spotify
-spotify is closed
+    spotify is closed
 > change Ann's phone to 555 1234 in contacts
-"555 1234" in "ann phone" in contacts
+    "555 1234" in "ann phone" in contacts
 > update the phone number of Ann Lee to 555 1234 in contacts
-"555 1234" in "phone number ann lee" in contacts
+    "555 1234" in "phone number ann lee" in contacts
 > set Ann Lee's phone number to 555 1234 in hubspot and save
-"555 1234" in "ann lee phone number" in hubspot | saved
+    "555 1234" in "ann lee phone number" in hubspot | saved
 > open contacts and for Ann Lee set the phone to 555 1234
-contacts is open | "555 1234" in "phone ann lee"
+    contacts is open | "555 1234" in "phone ann lee"
 > in contacts change the phone for Ann Lee to 555 1234
-contacts is open | "555 1234" in "phone ann lee"
+    contacts is open | "555 1234" in "phone ann lee"
 > write hello world in a new notepad window
-"hello world" in notepad
+    "hello world" in notepad
 > write hello world in notepad and that's it
-"hello world" in notepad
+    "hello world" in notepad
 > type hello world in notepad for me
-"hello world" in notepad
+    "hello world" in notepad
 > type hello world into notepad please and thank you
-"hello world" in notepad
+    "hello world" in notepad
 > in notepad type hello world then save it
-notepad is open | "hello world" | saved
+    notepad is open | "hello world" | saved
 > open notepad and type hello world in it
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad then type in hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and write down that the code is 4711
-notepad is open | "the code is 4711"
+    notepad is open | "the code is 4711"
 > open notepad and write the words hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and write in it hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and add the line hello world
-notepad is open | "hello world" added
+    notepad is open | "hello world" added
 > open notepad and type this: hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and write the text "hello" and save it under list.txt
-notepad is open | "hello" | saved as list.txt
+    notepad is open | "hello" | saved as list.txt
 > go to notepad, type hello world, save as list.txt
-notepad is open | "hello world" | saved as list.txt
+    notepad is open | "hello world" | saved as list.txt
 > write "hello" in notepad and save it to list.txt
-"hello" in notepad | saved as list.txt
+    "hello" in notepad | saved as list.txt
 > write "hello" in notepad and save it in a file called list.txt
-"hello" in notepad | saved as list.txt
+    "hello" in notepad | saved as list.txt
 > write "hello" in notepad, saving it as list.txt
-"hello" in notepad | saved as list.txt
+    "hello" in notepad | saved as list.txt
 > save "hello" as list.txt in notepad
-"hello" in notepad | saved as list.txt
+    "hello" in notepad | saved as list.txt
 > put the text hello world in notepad
-"hello world" in notepad
+    "hello world" in notepad
 > enter hello world into notepad
-"hello world" in notepad
+    "hello world" in notepad
 > insert "hello world" in notepad
-"hello world" in notepad
+    "hello world" in notepad
 > insert hello world into notepad
-"hello world" in notepad
+    "hello world" in notepad
 > add hello world at the end of notepad
-"hello world" in notepad
+    "hello world" in notepad
 > write a note in obsidian: buy milk
-"buy milk" in obsidian
+    "buy milk" in obsidian
 > send "I'm late" to Ann via slack
-"I'm late" in slack | ann slack sent
+    "I'm late" in slack | ann slack sent
 > send the message "I'm late" to Ann using teams
-"I'm late" in teams | ann teams sent
+    "I'm late" in teams | ann teams sent
 > send a message to Ann in teams: I'm late
-"I'm late" in teams | ann teams sent
+    "I'm late" in teams | ann teams sent
 > send a message in teams to Ann saying I'm late
-"I'm late" in teams | ann teams sent
+    "I'm late" in teams | ann teams sent
 > send a teams message to Ann saying I'm late
-"I'm late" in teams | ann teams sent
+    "I'm late" in teams | ann teams sent
 > message Ann in teams and say I'm late
-"I'm late" in teams | ann teams sent
+    "I'm late" in teams | ann teams sent
 > open teams and tell Ann I'm late
-teams is open | "I'm late" | ann teams sent
+    teams is open | "I'm late" | ann teams sent
 > open teams and send Ann the following message: I'm late
-teams is open | "I'm late" | ann teams sent
+    teams is open | "I'm late" | ann teams sent
 > open teams and write Ann that I'm late
-teams is open | "I'm late" | ann teams sent
+    teams is open | "I'm late" | ann teams sent
 > open teams, message Ann "I'm late"
-teams is open | "I'm late" | ann teams sent
+    teams is open | "I'm late" | ann teams sent
 > in teams write "I'm late" to Ann and send it
-teams is open | "I'm late" | ann teams sent
+    teams is open | "I'm late" | ann teams sent
 > in teams, send "I'm late" to Ann Lee
-teams is open | "I'm late" | ann lee teams sent
+    teams is open | "I'm late" | ann lee teams sent
 > on slack, ask Ann "are you free?"
-slack is open | "are you free?" | ann slack sent
+    slack is open | "are you free?" | ann slack sent
 > text "I'm late" to Ann on whatsapp
-"I'm late" in whatsapp | ann whatsapp sent
+    "I'm late" in whatsapp | ann whatsapp sent
 > give Ann a message on slack saying I'm late
-"I'm late" in slack | ann slack sent
+    "I'm late" in slack | ann slack sent
 > send Ann Lee "I'm late" on slack please
-"I'm late" in slack | ann lee slack sent
+    "I'm late" in slack | ann lee slack sent
 > send an email to ann@example.com with the text see you at ten and the subject Lunch
-"ann@example.com" in "to" | "see you at ten" in "body" | "Lunch" in "subject" | ann@example.com sent
+    "ann@example.com" in "to" | "see you at ten" in "body" | "Lunch" in "subject" | ann@example.com sent
 > send "see you at ten" to ann@example.com in outlook
-"see you at ten" in outlook | "ann@example.com" in "to" in outlook | ann@example.com outlook sent
+    "see you at ten" in outlook | "ann@example.com" in "to" in outlook | ann@example.com outlook sent
 > send ann@example.com a mail in outlook, subject Lunch, text see you at ten
-"ann@example.com" in "to" in outlook | "Lunch" in "subject" in outlook | "see you at ten" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "Lunch" in "subject" in outlook | "see you at ten" in "body" in outlook | ann@example.com outlook sent
 > open gmail and compose a new message to ann@example.com with subject "Lunch" and message "see you" then send
-gmail is open | "ann@example.com" in "to" | "Lunch" in "subject" | "see you" in "body" | gmail sent
+    gmail is open | "ann@example.com" in "to" | "Lunch" in "subject" | "see you" in "body" | gmail sent
 > open outlook, write an email to ann@example.com saying "see you", and send it
-outlook is open | "ann@example.com" in "to" | "see you" in "body" | outlook sent
+    outlook is open | "ann@example.com" in "to" | "see you" in "body" | outlook sent
 > new email to ann@example.com in gmail: see you at ten
-"ann@example.com" in "to" in gmail | "see you at ten" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "see you at ten" in "body" in gmail | ann@example.com gmail sent
 > write ann@example.com an email in outlook with the subject "Lunch" saying see you at ten
-"ann@example.com" in "to" in outlook | "Lunch" in "subject" in outlook | "see you at ten" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "Lunch" in "subject" in outlook | "see you at ten" in "body" in outlook | ann@example.com outlook sent
 > email ann@example.com the message see you at ten in gmail
-"ann@example.com" in "to" in gmail | "see you at ten" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "see you at ten" in "body" in gmail | ann@example.com gmail sent
 > email ann@example.com in gmail saying see you at ten
-"ann@example.com" in "to" in gmail | "see you at ten" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "see you at ten" in "body" in gmail | ann@example.com gmail sent
 > email ann@example.com with the subject Lunch and say see you at ten
-"ann@example.com" in "to" | "Lunch" in "subject" | "see you at ten" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "Lunch" in "subject" | "see you at ten" in "body" | ann@example.com sent
 > email to ann@example.com: see you at ten
-"ann@example.com" in "to" | "see you at ten" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "see you at ten" in "body" | ann@example.com sent
 > turn on dark mode for me in settings
-dark mode is on
+    dark mode is on
 > turn the wifi off in the settings app
-wi fi is off
+    wi fi is off
 > turn off notifications in the control center, please
-notifications is off
+    notifications is off
 > switch off the camera access in preferences
-camera access is off
+    camera access is off
 > switch the camera access off in preferences
-camera access is off
+    camera access is off
 > go to settings and disable camera access there
-settings is open | camera access is off
+    settings is open | camera access is off
 > open control center, turn dark mode on
-control center is open | dark mode is on
+    control center is open | dark mode is on
 > open control center and set dark mode on
-control center is open | dark mode is on
+    control center is open | dark mode is on
 > in control center set swift pair to off
-control center is open | swift pair is off
+    control center is open | swift pair is off
 > please make sure that dark mode is enabled in settings
-dark mode is on
+    dark mode is on
 > ensure bluetooth is off
-bluetooth is off
+    bluetooth is off
 > bluetooth should be off in settings
-bluetooth is off
+    bluetooth is off
 > have dark mode turned on in settings
-dark mode is on
+    dark mode is on
 > get dark mode turned on
-dark mode is on
+    dark mode is on
 > change dark mode to on in settings
-dark mode is on
+    dark mode is on
 > turn dark mode on and bluetooth off in settings
-dark mode is on | bluetooth is off
+    dark mode is on | bluetooth is off
 > delete the file called old.txt in files
-old.txt is deleted
+    old.txt is deleted
 > open files and delete the file old.txt
-files is open | old.txt is deleted
+    files is open | old.txt is deleted
 > please delete old.txt from files for me
-old.txt is deleted
+    old.txt is deleted
 > open files, find old.txt and delete it
-files is open | old.txt is deleted
+    files is open | old.txt is deleted
 > open files and remove "old.txt" from there
-files is open | old.txt is deleted
+    files is open | old.txt is deleted
 > in files delete the document notes old
-files is open | notes old is deleted
+    files is open | notes old is deleted
 > get rid of the file old.txt in files
-old.txt is deleted
+    old.txt is deleted
 > delete buy milk from my todoist list
-buy milk is deleted
+    buy milk is deleted
 > remove the task "buy milk" from todoist
-buy milk is deleted
+    buy milk is deleted
 > take "buy milk" off the list in todoist
-buy milk is deleted
+    buy milk is deleted
 > delete the entry buy milk in todoist
-buy milk is deleted
+    buy milk is deleted
 > tick the box next to "buy milk" in todoist
-buy milk is on
+    buy milk is on
 > set "buy milk" to done in todoist
-buy milk is on
+    buy milk is on
 > finish "buy milk" in todoist
-buy milk is on
+    buy milk is on
 > in todoist mark the task "buy milk" as done
-todoist is open | buy milk is on
+    todoist is open | buy milk is on
 > open todoist and complete "buy milk"
-todoist is open | buy milk is on
+    todoist is open | buy milk is on
 > open todoist and add a new task "call Ann"
-todoist is open | "call Ann" added
+    todoist is open | "call Ann" added
 > open todoist and add a task: call Ann
-todoist is open | "call Ann" added
+    todoist is open | "call Ann" added
 > in todoist, add "call Ann" to the list
-todoist is open | "call Ann" added
+    todoist is open | "call Ann" added
 > add the item call Ann to todoist
-"call Ann" added in todoist
+    "call Ann" added in todoist
 > enter "call Ann" as a new task in todoist
-"call Ann" in todoist
+    "call Ann" in todoist
 > write 7 in B2 of the hours
-"7" in "b2" in hours
+    "7" in "b2" in hours
 > type 7 into the cell B2 in the hours
-"7" in "b2" in hours
+    "7" in "b2" in hours
 > B2 should be 7 in the hours
-"7" in "b2" in hours
+    "7" in "b2" in hours
 > in the hours set cell B2 to 7 and save
-hours is open | "7" in "b2" | saved
+    hours is open | "7" in "b2" | saved
 > open the hours and change the value in B2 to 7
-hours is open | "7" in "b2"
+    hours is open | "7" in "b2"
 > open the hours, go to B2 and type 7
-hours is open | "7" in "b2"
+    hours is open | "7" in "b2"
 > open the hours and put 7 in B2 then save the file
-hours is open | "7" in "b2" | saved
+    hours is open | "7" in "b2" | saved
 > put 7 and 8 into B2 and B3 in the hours
-"7" in "b2" in hours | "8" in "b3" in hours
+    "7" in "b2" in hours | "8" in "b3" in hours
 > set B2 to 7 and B3 to 8 in the hours
-"7" in "b2" in hours | "8" in "b3" in hours
+    "7" in "b2" in hours | "8" in "b3" in hours
 > in the hours enter 7 in B2 and 8 in B3
-hours is open | "7" in "b2" | "8" in "b3"
+    hours is open | "7" in "b2" | "8" in "b3"
 > copy the total from invoice to B2 of budget and save
-the total in "b2" in budget | saved
+    the total in "b2" in budget | saved
 > take the total off the invoice and put it into B2 in the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > put the total of the invoice in B2 in the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > put the invoice's total into B2 of the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > write the total from the invoice in B2 in the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > read the total in the invoice and enter that in B2 of the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > from the invoice, copy the total to B2 in the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > copy the tax and the total from the invoice into B2 and B3 in the budget
-the tax in "b2" in budget | the total in "b3" in budget
+    the tax in "b2" in budget | the total in "b3" in budget
 > I need the total from the invoice in B2 of the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > check the invoice for the total and put it in B2 in the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > take the result from the calculator and write it in B2 in the hours
-the result in "b2" in hours
+    the result in "b2" in hours
 > copy what the calculator shows into B2 in the hours
-the what calculator shows in "b2" in hours
+    the what calculator shows in "b2" in hours
 > search youtube for piano music
-results for "piano music" in youtube
+    results for "piano music" in youtube
 > search for piano music on youtube
-results for "piano music on youtube"
+    results for "piano music" in youtube
 > look for desk lamp in the shop
-results for "desk lamp in the shop"
+    results for "desk lamp in the shop"
 > look up desk lamp in the lamp shop
-results for "desk lamp in the lamp shop"
+    results for "desk lamp in the lamp shop"
 > type "desk lamp" in the search box in amazon
-"desk lamp" in "search" in amazon
+    "desk lamp" in "search" in amazon
 > do a search for desk lamp on amazon
-results for "desk lamp on amazon"
+    results for "desk lamp" in amazon
 > in firefox search for desk lamp
-firefox is open | results for "desk lamp"
+    firefox is open | results for "desk lamp"
 > find desk lamps on amazon
-results for "desk lamps on amazon"
+    results for "desk lamps" in amazon
 > merge fix login into main on github
-fix login github merged
+    fix login github merged
 > in github merge the pull request called fix login
-github is open | fix login github merged
+    github is open | fix login github merged
 > merge pull request fix login in gitlab please
-fix login gitlab merged
+    fix login gitlab merged
 > go to gitlab, open fix login and merge it
-gitlab is open | fix login gitlab merged
+    gitlab is open | fix login gitlab merged
 > buy "desk lamp" from lamp shop
-desk lamp lamp shop paid
+    desk lamp lamp shop paid
 > purchase the desk lamp in lamp shop
-desk lamp lamp shop paid
+    desk lamp lamp shop paid
 > open lamp shop, buy the desk lamp
-lamp shop is open | desk lamp shop paid
+    lamp shop is open | desk lamp shop paid
 > open the calendar and add "Yoga" in room 4, then save
-calendar is open | "Yoga" added in room 4 | saved
+    calendar is open | "Yoga" added in room 4 | saved
 > put "Yoga" in my calendar
-"Yoga" in calendar
+    "Yoga" in calendar
 > in calendar, set title to "Yoga" and location to "Room 4" and save it
-calendar is open | "Yoga" in "title" | "Room 4" in "location" | saved
+    calendar is open | "Yoga" in "title" | "Room 4" in "location" | saved
 > open calendar, enter "Yoga" as title and "Room 4" as location, save
-calendar is open | "Yoga" in "title" | "Room 4" in "location" | saved
+    calendar is open | "Yoga" in "title" | "Room 4" in "location" | saved
 > create a meeting "Yoga" in google calendar with the location "Room 4"
-"Yoga in google calendar" in title | "Room 4" in location | saved
+    "Yoga in google calendar" in title | "Room 4" in location | saved
 > new event in calendar: Yoga
-calendar is open | "Yoga" in title | saved
+    calendar is open | "Yoga" in title | saved
 > open contacts, change the phone of Ann Lee to 555 1234 and save it
-contacts is open | "555 1234" in "phone ann lee" | saved
+    contacts is open | "555 1234" in "phone ann lee" | saved
 > set the phone of Ann Lee in contacts to 555 1234
-"555 1234" in "phone ann lee" in contacts
+    "555 1234" in "phone ann lee" in contacts
 > change Ann Lee's number to 555 1234 in contacts
-"555 1234" in "ann lee number" in contacts
+    "555 1234" in "ann lee number" in contacts
 > open edge, fill in Mia for first name and Berlin for city and submit
-edge is open | "Mia" in "first name" | "Berlin" in "city" | edge sent
+    edge is open | "Mia" in "first name" | "Berlin" in "city" | edge sent
 > complete the form in edge: first name Mia, city Berlin, then submit
-"Mia" in "first name" in edge | "Berlin" in "city" in edge | edge sent
+    "Mia" in "first name" in edge | "Berlin" in "city" in edge | edge sent
 > fill first name Mia and city Berlin in chrome and send it
-"Mia" in "first name" in chrome | "Berlin" in "city" in chrome | chrome sent
+    "Mia" in "first name" in chrome | "Berlin" in "city" in chrome | chrome sent
 > open chrome and enter the first name "Mia" and the city "Berlin", then submit the form
-chrome is open | "Mia" in "first name" | "Berlin" in "city" | chrome sent
+    chrome is open | "Mia" in "first name" | "Berlin" in "city" | chrome sent
 > close the notepad window
-notepad is closed
+    notepad is closed
 > can you close word please
-word is closed
+    word is closed
 > close both notepad and word
-notepad is closed | word is closed
+    notepad is closed | word is closed
 > shut down spotify
-spotify is closed
+    spotify is closed
 > quit out of word
-word is closed
+    word is closed
 > open calculator and after that close it
-calculator is open | calculator is closed
+    calculator is open | calculator is closed
 > type hello in word and then close it
-"hello" in word | word is closed
+    "hello" in word | word is closed
 > type hello in word, save it and close it
-"hello" in word | saved | word is closed
+    "hello" in word | saved | word is closed
 > open word, type hello and close it
-word is open | "hello" | word is closed
+    word is open | "hello" | word is closed
 > send Ann call me later on whatsapp
-"call me later" in whatsapp | ann whatsapp sent
+    "call me later" in whatsapp | ann whatsapp sent
 > send "call me later" to Ann on whatsapp
-"call me later" in whatsapp | ann whatsapp sent
+    "call me later" in whatsapp | ann whatsapp sent
 > send Ann the report on whatsapp
-ann report whatsapp sent
+    ann report whatsapp sent
 > send Ann the file budget.xlsx on whatsapp
-ann budget.xlsx whatsapp sent
+    ann budget.xlsx whatsapp sent
 > send Ann a photo on whatsapp
-ann photo whatsapp sent
+    OPEN ["send Ann a photo on whatsapp"]
 > send Ann the email
-ann sent
+    ann sent
 > send it to Ann on whatsapp
-ann whatsapp sent
+    ann whatsapp sent
 > search for weather in Oslo on google
-results for "weather in Oslo on google"
+    results for "weather in Oslo" in google
 > search for cats on youtube
-results for "cats on youtube"
+    results for "cats" in youtube
 > add the task buy milk to todoist
-"buy milk" added in todoist
+    "buy milk" added in todoist
 > add a task buy milk to todoist
-"buy milk" added in todoist
+    "buy milk" added in todoist
 > add a new task call Ann in todoist
-"call Ann" added in todoist
+    "call Ann" added in todoist
 > open google and search for a new car
-google is open | results for "a new car"
+    google is open | results for "a new car"
 > write hello to Ann in slack and send it
-"hello" in slack | ann slack sent | slack sent
+    "hello" in slack | ann slack sent
 > write hello to Ann on slack
-"hello" in slack | ann slack sent
+    "hello" in slack | ann slack sent
 > write "hello" to Ann in slack and send it
-"hello" in slack | ann slack sent | slack sent
+    "hello" in slack | ann slack sent
 > open slack, write hello to Ann in slack and then open photos
-slack is open | "hello" in slack | ann slack sent | photos is open
+    slack is open | "hello" in slack | ann slack sent | photos is open
 > open notepad and write the keys are on the table
-notepad is open | "the keys are on the table"
+    notepad is open | "the keys are on the table"
 > email ann@example.com saying the keys are on the table
-"ann@example.com" in "to" | "the keys are on the table" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "the keys are on the table" in "body" | ann@example.com sent
 > type let's eat soon into word and save it as list.txt
-"let's eat soon" in word | saved as list.txt
+    "let's eat soon" in word | saved as list.txt
 > add let's eat soon to todoist
-"let's eat soon" added in todoist
+    "let's eat soon" added in todoist
 > send Ann a message saying call me later in slack
-"call me later" in slack | ann slack sent
+    "call me later" in slack | ann slack sent
 > note down call me later in obsidian
-"call me later" in obsidian
+    "call me later" in obsidian
 > tell Ann open the window at noon on teams
-"open the window at noon" in teams | ann teams sent
+    "open the window at noon" in teams | ann teams sent
 > write take the bus to work in notepad
-"take the bus to work" in notepad
+    "take the bus to work" in notepad
 > send an email to ann@example.com with subject Hi and message take the bus to work in gmail
-"ann@example.com" in "to" in gmail | "Hi" in "subject" in gmail | "take the bus to work" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "Hi" in "subject" in gmail | "take the bus to work" in "body" in gmail | ann@example.com gmail sent
 > open word, type I work with Tom, then save it
-word is open | "I work with Tom" | saved
+    word is open | "I work with Tom" | saved
 > open todoist and add I work with Tom
-todoist is open | "I work with Tom" added
+    todoist is open | "I work with Tom" added
 > open slack and message Ann saying turn left at the bank
-slack is open | "turn left at the bank" | ann slack sent
+    slack is open | "turn left at the bank" | ann slack sent
 > open notepad and write the meeting starts Tuesday
-notepad is open | "the meeting starts Tuesday"
+    notepad is open | "the meeting starts Tuesday"
 > email ann@example.com saying the meeting starts Tuesday
-"ann@example.com" in "to" | "the meeting starts Tuesday" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "the meeting starts Tuesday" in "body" | ann@example.com sent
 > type order pizza tonight into word and save it as list.txt
-"order pizza tonight" in word | saved as list.txt
+    "order pizza tonight" in word | saved as list.txt
 > add order pizza tonight to todoist
-"order pizza tonight" added in todoist
+    "order pizza tonight" added in todoist
 > send Ann a message saying check the oil in slack
-"check the oil" in slack | ann slack sent
+    "check the oil" in slack | ann slack sent
 > note down check the oil in obsidian
-"check the oil" in obsidian
+    "check the oil" in obsidian
 > tell Ann close the door on teams
-"close the door" in teams | ann teams sent
+    "close the door" in teams | ann teams sent
 > write she is in the garden in notepad
-"she is in the garden" in notepad
+    "she is in the garden" in notepad
 > send an email to ann@example.com with subject Hi and message she is in the garden in gmail
-"ann@example.com" in "to" in gmail | "Hi" in "subject" in gmail | "she is in the garden" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "Hi" in "subject" in gmail | "she is in the garden" in "body" in gmail | ann@example.com gmail sent
 > open word, type I put it in the box, then save it
-word is open | "I put it in the box" | saved
+    word is open | "I put it in the box" | saved
 > open todoist and add I put it in the box
-todoist is open | "I put it in the box" added
+    todoist is open | "I put it in the box" added
 > open slack and message Ann saying talk to you soon
-slack is open | "talk to you soon" | ann slack sent
+    slack is open | "talk to you soon" | ann slack sent
 > open notepad and write please bring bread
-notepad is open | "please bring bread"
+    notepad is open | "please bring bread"
 > email ann@example.com saying please bring bread
-"ann@example.com" in "to" | "please bring bread" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "please bring bread" in "body" | ann@example.com sent
 > type we agreed on the price into word and save it as list.txt
-"we agreed on the price" in word | saved as list.txt
+    "we agreed on the price" in word | saved as list.txt
 > add we agreed on the price to todoist
-"we agreed on the price" added in todoist
+    "we agreed on the price" added in todoist
 > send Ann a message saying turn the light off in slack
-"turn the light off" in slack | ann slack sent
+    "turn the light off" in slack | ann slack sent
 > note down turn the light off in obsidian
-"turn the light off" in obsidian
+    "turn the light off" in obsidian
 > tell Ann send help on teams
-"send help" in teams | ann teams sent
+    "send help" in teams | ann teams sent
 > write new rules start in May in notepad
-"new rules start in May" in notepad
+    "new rules start in May" in notepad
 > send an email to ann@example.com with subject Hi and message new rules start in May in gmail
-"ann@example.com" in "to" in gmail | "Hi" in "subject" in gmail | "new rules start in May" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "Hi" in "subject" in gmail | "new rules start in May" in "body" in gmail | ann@example.com gmail sent
 > open word, type write to grandma, then save it
-word is open | "write to grandma" | saved
+    word is open | "write to grandma" | saved
 > open todoist and add write to grandma
-todoist is open | "write" added in grandma
+    todoist is open | "write" added in grandma
 > open slack and message Ann saying my flight is on time
-slack is open | "my flight is on time" | ann slack sent
+    slack is open | "my flight is on time" | ann slack sent
 > open notepad and write the cat is on the roof
-notepad is open | "the cat is on the roof"
+    notepad is open | "the cat is on the roof"
 > email ann@example.com saying the cat is on the roof
-"ann@example.com" in "to" | "the cat is on the roof" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "the cat is on the roof" in "body" | ann@example.com sent
 > type bring wine and cheese into word and save it as list.txt
-"bring wine and cheese" in word | saved as list.txt
+    "bring wine and cheese" in word | saved as list.txt
 > add bring wine and cheese to todoist
-"bring wine and cheese" added in todoist
+    "bring wine and cheese" added in todoist
 > send Ann a message saying milk, eggs and bread in slack
-"milk, eggs and bread" in slack | ann slack sent
+    "milk, eggs and bread" in slack | ann slack sent
 > note down milk, eggs and bread in obsidian
-"milk, eggs and bread" in obsidian
+    "milk, eggs and bread" in obsidian
 > tell Ann come to the party with Eva on teams
-"come to the party with Eva" in teams | ann teams sent
+    "come to the party with Eva" in teams | ann teams sent
 > in notepad, write the keys are on the table
-notepad is open | "the keys are on the table"
+    notepad is open | "the keys are on the table"
 > send an email to ann@example.com saying the keys are on the table in outlook
-"ann@example.com" in "to" in outlook | "the keys are on the table" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "the keys are on the table" in "body" in outlook | ann@example.com outlook sent
 > write Ann a message on whatsapp saying the keys are on the table
-"the keys are on the table" in whatsapp | ann whatsapp sent
+    "the keys are on the table" in whatsapp | ann whatsapp sent
 > send a slack message to Ann saying let's eat soon
-"let's eat soon" in slack | ann slack sent
+    "let's eat soon" in slack | ann slack sent
 > open google and search for let's eat soon
-google is open | results for "let's eat soon"
+    google is open | results for "let's eat soon"
 > in teams, tell Ann call me later
-teams is open | "call me later" | ann teams sent
+    teams is open | "call me later" | ann teams sent
 > add the task call me later to todoist
-"call me later" added in todoist
+    "call me later" added in todoist
 > open notepad and write open the window at noon and then open photos
-notepad is open | "open the window at noon" | photos is open
+    notepad is open | "open the window at noon" | photos is open
 > write an email to ann@example.com with subject Hi and message open the window at noon in mail and send it
-"ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "open the window at noon" in "body" in mail | mail sent
+    "ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "open the window at noon" in "body" in mail | mail sent
 > in notepad write take the bus to work and save it
-notepad is open | "take the bus to work" | saved
+    notepad is open | "take the bus to work" | saved
 > open gmail and email ann@example.com with subject Hi and text take the bus to work
-gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "take the bus to work" in "body" | ann@example.com gmail sent
+    gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "take the bus to work" in "body" | ann@example.com gmail sent
 > type take the bus to work in word and then close it
-"take the bus to work" in word | word is closed
+    "take the bus to work" in word | word is closed
 > message Ann on telegram saying I work with Tom and open photos
-"I work with Tom" in telegram | ann telegram sent | photos is open
+    "I work with Tom" in telegram | ann telegram sent | photos is open
 > write I work with Tom to Ann in slack and send it
-"I work with Tom" in slack | ann slack sent | slack sent
+    "I work with Tom" in slack | ann slack sent
 > send Ann turn left at the bank on whatsapp
-"turn left at the bank" in whatsapp | ann whatsapp sent
+    "turn left at the bank" in whatsapp | ann whatsapp sent
 > search for turn left at the bank on google
-results for "turn left at the bank on google"
+    results for "turn left at the bank" in google
 > write the meeting starts Tuesday in word, then save it as note 7
-"the meeting starts Tuesday" in word | saved as note 7
+    "the meeting starts Tuesday" in word | saved as note 7
 > add the meeting starts Tuesday to my list in todoist
-"the meeting starts Tuesday" added in todoist
+    "the meeting starts Tuesday" added in todoist
 > put order pizza tonight into notepad
-"order pizza tonight" in notepad
+    "order pizza tonight" in notepad
 > email ann@example.com with subject order pizza tonight and text hello in gmail
-"ann@example.com" in "to" in gmail | "order pizza tonight" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "order pizza tonight" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
 > in notepad, write check the oil
-notepad is open | "check the oil"
+    notepad is open | "check the oil"
 > send an email to ann@example.com saying check the oil in outlook
-"ann@example.com" in "to" in outlook | "check the oil" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "check the oil" in "body" in outlook | ann@example.com outlook sent
 > write Ann a message on whatsapp saying check the oil
-"check the oil" in whatsapp | ann whatsapp sent
+    "check the oil" in whatsapp | ann whatsapp sent
 > send a slack message to Ann saying close the door
-"close the door" in slack | ann slack sent
+    "close the door" in slack | ann slack sent
 > open google and search for close the door
-google is open | results for "close the door"
+    google is open | results for "close the door"
 > in teams, tell Ann she is in the garden
-teams is open | "she is in the garden" | ann teams sent
+    teams is open | "she is in the garden" | ann teams sent
 > add the task she is in the garden to todoist
-"she is in the garden" added in todoist
+    "she is in the garden" added in todoist
 > open notepad and write I put it in the box and then open photos
-notepad is open | "I put it in the box" | photos is open
+    notepad is open | "I put it in the box" | photos is open
 > write an email to ann@example.com with subject Hi and message I put it in the box in mail and send it
-"ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "I put it in the box" in "body" in mail | mail sent
+    "ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "I put it in the box" in "body" in mail | mail sent
 > in notepad write talk to you soon and save it
-notepad is open | "talk to you soon" | saved
+    notepad is open | "talk to you soon" | saved
 > open gmail and email ann@example.com with subject Hi and text talk to you soon
-gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "talk to you soon" in "body" | ann@example.com gmail sent
+    gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "talk to you soon" in "body" | ann@example.com gmail sent
 > type talk to you soon in word and then close it
-"talk to you soon" in word | word is closed
+    "talk to you soon" in word | word is closed
 > message Ann on telegram saying please bring bread and open photos
-"please bring bread" in telegram | ann telegram sent | photos is open
+    "please bring bread" in telegram | ann telegram sent | photos is open
 > write please bring bread to Ann in slack and send it
-"please bring bread" in slack | ann slack sent | slack sent
+    "please bring bread" in slack | ann slack sent
 > send Ann we agreed on the price on whatsapp
-"we agreed on the price" in whatsapp | ann whatsapp sent
+    "we agreed on the price" in whatsapp | ann whatsapp sent
 > search for we agreed on the price on google
-results for "we agreed on the price on google"
+    results for "we agreed on the price" in google
 > write turn the light off in word, then save it as note 7
-"turn the light off" in word | saved as note 7
+    "turn the light off" in word | saved as note 7
 > add turn the light off to my list in todoist
-"turn the light off" added in todoist
+    "turn the light off" added in todoist
 > put send help into notepad
-"send help" in notepad
+    "send help" in notepad
 > email ann@example.com with subject send help and text hello in gmail
-"ann@example.com" in "to" in gmail | "send help" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "send help" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
 > in notepad, write new rules start in May
-notepad is open | "new rules start in May"
+    notepad is open | "new rules start in May"
 > send an email to ann@example.com saying new rules start in May in outlook
-"ann@example.com" in "to" in outlook | "new rules start in May" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "new rules start in May" in "body" in outlook | ann@example.com outlook sent
 > write Ann a message on whatsapp saying new rules start in May
-"new rules start in May" in whatsapp | ann whatsapp sent
+    "new rules start in May" in whatsapp | ann whatsapp sent
 > send a slack message to Ann saying write to grandma
-"write to grandma" in slack | ann slack sent
+    "write to grandma" in slack | ann slack sent
 > open google and search for write to grandma
-google is open | results for "write to grandma"
+    google is open | results for "write to grandma"
 > in teams, tell Ann my flight is on time
-teams is open | "my flight is on time" | ann teams sent
+    teams is open | "my flight is on time" | ann teams sent
 > add the task my flight is on time to todoist
-"my flight is on time" added in todoist
+    "my flight is on time" added in todoist
 > open notepad and write the cat is on the roof and then open photos
-notepad is open | "the cat is on the roof" | photos is open
+    notepad is open | "the cat is on the roof" | photos is open
 > write an email to ann@example.com with subject Hi and message the cat is on the roof in mail and send it
-"ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "the cat is on the roof" in "body" in mail | mail sent
+    "ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "the cat is on the roof" in "body" in mail | mail sent
 > in notepad write bring wine and cheese and save it
-notepad is open | "bring wine and cheese" | saved
+    notepad is open | "bring wine and cheese" | saved
 > open gmail and email ann@example.com with subject Hi and text bring wine and cheese
-gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "bring wine and cheese" in "body" | ann@example.com gmail sent
+    gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "bring wine and cheese" in "body" | ann@example.com gmail sent
 > type bring wine and cheese in word and then close it
-"bring wine and cheese" in word | word is closed
+    "bring wine and cheese" in word | word is closed
 > message Ann on telegram saying come to the party with Eva and open photos
-"come to the party with Eva" in telegram | ann telegram sent | photos is open
+    "come to the party with Eva" in telegram | ann telegram sent | photos is open
 > write come to the party with Eva to Ann in slack and send it
-"come to the party with Eva" in slack | ann slack sent | slack sent
+    "come to the party with Eva" in slack | ann slack sent
 > send Ann search the attic on whatsapp
-"search the attic" in whatsapp | ann whatsapp sent
+    "search the attic" in whatsapp | ann whatsapp sent
 > search for search the attic on google
-results for "search the attic on google"
+    results for "search the attic" in google
 > write save some cake in word, then save it as note 7
-"save some cake" in word | saved as note 7
+    "save some cake" in word | saved as note 7
 > add save some cake to my list in todoist
-"save some cake" added in todoist
+    "save some cake" added in todoist
 > put delete nothing into notepad
-"delete nothing" in notepad
+    "delete nothing" in notepad
 > email ann@example.com with subject delete nothing and text hello in gmail
-"ann@example.com" in "to" in gmail | "delete nothing" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "delete nothing" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
 > send an email to ann@example.com saying a new day in outlook
-"ann@example.com" in "to" in outlook | "a new day" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "a new day" in "body" in outlook | ann@example.com outlook sent
 > write Ann a message on whatsapp saying a new day
-"a new day" in whatsapp | ann whatsapp sent
+    "a new day" in whatsapp | ann whatsapp sent
 > send a slack message to Ann saying some tea would be nice
-"some tea would be nice" in slack | ann slack sent
+    "some tea would be nice" in slack | ann slack sent
 > open google and search for some tea would be nice
-google is open | results for "some tea would be nice"
+    google is open | results for "some tea would be nice"
 > add the task to be honest I forgot to todoist
-"the task to be honest I forgot" added in todoist
+    "the task to be honest I forgot" added in todoist
 > open notepad and write that was fun and then open photos
-notepad is open | "that was fun" | photos is open
+    notepad is open | "that was fun" | photos is open
 > write an email to ann@example.com with subject Hi and message that was fun in mail and send it
-"ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "that was fun" in "body" in mail | mail sent
+    "ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "that was fun" in "body" in mail | mail sent
 > in notepad write this is the last one and save it
-notepad is open | "this is the last one" | saved
+    notepad is open | "this is the last one" | saved
 > open gmail and email ann@example.com with subject Hi and text this is the last one
-gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "this is the last one" in "body" | ann@example.com gmail sent
+    gmail is open | "ann@example.com" in "to" | "Hi" in "subject" | "this is the last one" in "body" | ann@example.com gmail sent
 > type this is the last one in word and then close it
-"this is the last one" in word | word is closed
+    "this is the last one" in word | word is closed
 > message Ann on telegram saying it is raining and open photos
-"it is raining" in telegram | ann telegram sent | photos is open
+    "it is raining" in telegram | ann telegram sent | photos is open
 > write it is raining to Ann in slack and send it
-"it is raining to Ann" in slack | slack sent
+    OPEN ["write it is raining to Ann in slack", "send it"]
 > send Ann in the end we won on whatsapp
-"in the end we won" in whatsapp | ann whatsapp sent
+    "in the end we won" in whatsapp | ann whatsapp sent
 > search for in the end we won on google
-results for "in the end we won on google"
+    results for "in the end we won" in google
 > put text Bob into notepad
-"text Bob" in notepad
+    "text Bob" in notepad
 > email ann@example.com with subject text Bob and text hello in gmail
-"ann@example.com" in "to" in gmail | "text Bob" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
+    "ann@example.com" in "to" in gmail | "text Bob" in "subject" in gmail | "hello" in "body" in gmail | ann@example.com gmail sent
 > in notepad, write message received
-notepad is open | "message received"
+    notepad is open | "message received"
 > send an email to ann@example.com saying message received in outlook
-"ann@example.com" in "to" in outlook | "message received" in "body" in outlook | ann@example.com outlook sent
+    "ann@example.com" in "to" in outlook | "message received" in "body" in outlook | ann@example.com outlook sent
 > write Ann a message on whatsapp saying message received
-"message received" in whatsapp | ann whatsapp sent
+    "message received" in whatsapp | ann whatsapp sent
 > send a slack message to Ann saying subject to change
-"subject to change" in slack | ann slack sent
+    "subject to change" in slack | ann slack sent
 > open google and search for subject to change
-google is open | results for "subject to change"
+    google is open | results for "subject to change"
 > in teams, tell Ann the total is wrong
-teams is open | "the total is wrong" | ann teams sent
+    teams is open | "the total is wrong" | ann teams sent
 > add the task the total is wrong to todoist
-"the total is wrong" added in todoist
+    "the total is wrong" added in todoist
 > open notepad and write buy more paper and then open photos
-notepad is open | "buy more paper" | photos is open
+    notepad is open | "buy more paper" | photos is open
 > write an email to ann@example.com with subject Hi and message buy more paper in mail and send it
-"ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "buy more paper" in "body" in mail | mail sent
+    "ann@example.com" in "to" in mail | "Hi" in "subject" in mail | "buy more paper" in "body" in mail | mail sent
 > open notepad write milk and eggs save it as shopping
-notepad is open | "milk and eggs" | saved as shopping
+    notepad is open | "milk and eggs" | saved as shopping
 > open notepad and write milk and eggs and save it as shopping and then close it
-notepad is open | "milk and eggs" | saved as shopping | notepad is closed
+    notepad is open | "milk and eggs" | saved as shopping | notepad is closed
 > okay so open notepad and then just type hello world in there
-notepad is open | "hello world in there"
+    notepad is open | "hello world in there"
 > can you go to notepad and type up hello world for me please
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > I need you to open word and write dear sir and save it as letter
-word is open | "dear sir" | saved as letter
+    word is open | "dear sir" | saved as letter
 > open up excel put 20 in a1 and 30 in a2
-excel is open | "20" in "a1" | "30" in "a2"
+    excel is open | "20" in "a1" | "30" in "a2"
 > in excel put 20 in cell A1 then 30 in cell A2 and save
-excel is open | "20" in "a1" | "30" in "a2" | saved
+    excel is open | "20" in "a1" | "30" in "a2" | saved
 > put the number 20 in cell a1 of the budget sheet
-"20" in "a1" in budget
+    "20" in "a1" in budget
 > enter total in B1 and 500 in B2 in excel
-"total" in "b1" in excel | "500" in "b2" in excel
+    "total" in "b1" in excel | "500" in "b2" in excel
 > open chrome search for cheap flights to goa and then open notepad and write goa trip
-chrome is open | results for "cheap flights to goa" | notepad is open | "goa trip"
+    chrome is open | results for "cheap flights to goa" | notepad is open | "goa trip"
 > google cheap flights to goa
-results for "cheap flights to goa" in google
+    results for "cheap flights to goa" in google
 > look up the weather in Delhi on google and then open calculator
-results for "the weather in Delhi on google" | calculator is open
+    results for "the weather in Delhi" in google | calculator is open
 > send a message to Ann on whatsapp saying I will be late
-"I will be late" in whatsapp | ann whatsapp sent
+    "I will be late" in whatsapp | ann whatsapp sent
 > whatsapp Ann that I will be late
-"I will be late" in whatsapp | ann whatsapp sent
+    "I will be late" in whatsapp | ann whatsapp sent
 > message Ann on slack I will be late
-"I will be late" in slack | ann slack sent
+    "I will be late" in slack | ann slack sent
 > text Ann I will be late on whatsapp
-"I will be late" in whatsapp | ann whatsapp sent
+    "I will be late" in whatsapp | ann whatsapp sent
 > tell Ann on whatsapp I will be late and then open spotify
-"I will be late" in whatsapp | ann whatsapp sent | spotify is open
+    "I will be late" in whatsapp | ann whatsapp sent | spotify is open
 > let Ann know on teams that the meeting moved to four
-"the meeting moved to four" in teams | ann teams sent
+    "the meeting moved to four" in teams | ann teams sent
 > drop Ann a line on teams saying the meeting moved
-"the meeting moved" in teams | ann teams sent
+    "the meeting moved" in teams | ann teams sent
 > reply to Ann on whatsapp with okay see you
-"okay see you" in whatsapp | ann whatsapp sent
+    "okay see you" in whatsapp | ann whatsapp sent
 > send an email to ann@example.com saying the report is ready
-"ann@example.com" in "to" | "the report is ready" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "the report is ready" in "body" | ann@example.com sent
 > email ann@example.com the subject is report and the body is it is ready
-"ann@example.com" in "to" | "report" in "subject" | "it is ready" in "body" | ann@example.com sent
+    "ann@example.com" in "to" | "report" in "subject" | "it is ready" in "body" | ann@example.com sent
 > write an email to ann@example.com with the subject Report and say it is ready
-"ann@example.com" in "to" | "Report" in "subject" | "it is ready" in "body"
+    "ann@example.com" in "to" | "Report" in "subject" | "it is ready" in "body"
 > compose a mail to ann@example.com subject Report message it is ready and send it
-"ann@example.com" in "to" | "Report" in "subject" | "it is ready" in "body" | sent
+    "ann@example.com" in "to" | "Report" in "subject" | "it is ready" in "body" | sent
 > draft an email to ann@example.com saying it is ready but don't send it
-"ann@example.com" in "to" | "it is ready" in "body"
+    "ann@example.com" in "to" | "it is ready" in "body"
 > delete the file old.txt from downloads
-old.txt is deleted
+    old.txt is deleted
 > remove old.txt and draft.txt in file explorer
-old.txt is deleted | draft.txt is deleted
+    old.txt is deleted | draft.txt is deleted
 > get rid of the file called old.txt in explorer
-old.txt is deleted
+    old.txt is deleted
 > trash the old.txt file in file explorer and then open notepad
-old.txt is deleted | notepad is open
+    old.txt is deleted | notepad is open
 > rename old.txt to new.txt in file explorer
-OPEN ["rename old.txt to new.txt in file explorer"]
+    OPEN ["rename old.txt to new.txt in file explorer"]
 > move old.txt to the folder Archive in file explorer
-OPEN ["move old.txt to the folder Archive in file explorer"]
+    OPEN ["move old.txt to the folder Archive in file explorer"]
 > create a new folder called Trips in file explorer
-OPEN ["create a new folder called Trips in file explorer"]
+    OPEN ["create a new folder called Trips in file explorer"]
 > make a folder named Trips on the desktop
-OPEN ["make a folder named Trips on the desktop"]
+    the folder Trips is in desktop
 > turn on dark mode in settings and then turn off notifications
-dark mode is on | notifications is off
+    dark mode is on | notifications is off
 > switch bluetooth off and night light on in settings
-bluetooth is off | night light is on
+    bluetooth is off | night light is on
 > disable notifications in settings
-notifications is off
+    notifications is off
 > enable bluetooth in settings then close settings
-bluetooth is on | settings is closed
+    bluetooth is on | settings is closed
 > set the volume to 40 in settings
-"40" in "volume" in settings
+    "40" in "volume" in settings
 > add milk to my shopping list in todoist
-"milk" added in shopping todoist
+    "milk" added in shopping todoist
 > add buy milk and call mum to todoist
-"buy milk and call mum" added in todoist
+    "buy milk" added in todoist | "call mum" added in todoist
 > tick off buy milk in todoist
-buy milk is on
+    buy milk is on
 > mark buy milk as done in microsoft to do
-buy milk is on
+    buy milk is on
 > check buy milk and untick call mum in todoist
-buy milk is on | call mum is off
+    buy milk is on | call mum is off
 > create an event called Dentist in google calendar
-google calendar is open | "Dentist" in title | saved
+    google calendar is open | "Dentist" in title | saved
 > add a calendar event Dentist at Room 4 and save
-saved   OPEN ["add a calendar event Dentist at Room 4"]
+    saved   OPEN ["add a calendar event Dentist at Room 4"]
 > book Dentist in outlook calendar with the location Main Street
-OPEN ["book Dentist in outlook calendar with the location Main Street"]
+    OPEN ["book Dentist in outlook calendar with the location Main Street"]
 > copy the total from the invoice into cell B2 of the budget
-the total in "b2" in budget
+    the total in "b2" in budget
 > take the total from the invoice and put it in notepad
-the total in notepad
+    the total in notepad
 > grab the due date from the invoice and paste it into word
-the due date in word
+    the due date in word
 > what does the invoice say the total is, write it into notepad
-OPEN ["what does the invoice say the total is", "write it into notepad"]
+    OPEN ["what does the invoice say the total is", "write it into notepad"]
 > change Ann's phone number to 555 1234 in contacts
-"555 1234" in "ann phone number" in contacts
+    "555 1234" in "ann phone number" in contacts
 > update the phone of Ann Lee to 555 1234 in people
-"555 1234" in "phone ann lee" in people
+    "555 1234" in "phone ann lee" in people
 > set Ann Lee's email to ann@example.com in hubspot
-"ann@example.com" in "ann lee email" in hubspot
+    "ann@example.com" in "ann lee email" in hubspot
 > add a contact Ann Lee with phone 555 1234 in people
-OPEN ["add a contact Ann Lee with phone 555 1234 in people"]
+    OPEN ["add a contact Ann Lee with phone 555 1234 in people"]
 > fill the form in edge with name Ann Lee and city Oslo and submit it
-"Ann Lee" in "name" in edge | "Oslo" in "city" in edge | edge sent
+    "Ann Lee" in "name" in edge | "Oslo" in "city" in edge | edge sent
 > in edge type Ann Lee in the name field and Oslo in the city field and press save
-edge is open | "Ann Lee" in "name" | "Oslo" in "city" | saved
+    edge is open | "Ann Lee" in "name" | "Oslo" in "city" | saved
 > fill in first name Ann last name Lee in edge
-"Ann" in "first name" in edge | "Lee" in "last name" in edge
+    "Ann" in "first name" in edge | "Lee" in "last name" in edge
 > press the save button in edge
-OPEN ["press the save button in edge"]
+    OPEN ["press the save button in edge"]
 > click on sign up in chrome and then type Ann in name
-"Ann" in name   OPEN ["click on sign up in chrome"]
+    "Ann" in name   OPEN ["click on sign up in chrome"]
 > open paint and notepad and calculator
-paint is open | notepad is open | calculator is open
+    paint is open | notepad is open | calculator is open
 > open notepad, calculator and paint then close paint
-notepad is open | calculator is open | paint is open | paint is closed
+    notepad is open | calculator is open | paint is open | paint is closed
 > close notepad and open word
-notepad is closed | word is open
+    notepad is closed | word is open
 > close everything except notepad
-OPEN ["close everything except notepad"]
+    OPEN ["close everything except notepad"]
 > open notepad. write hello. save it as hello.txt. close it.
-notepad is open | "hello" | saved as hello.txt | notepad is closed
+    notepad is open | "hello" | saved as hello.txt | notepad is closed
 > First open Notepad. Second write hello. Third save it as hello.txt
-notepad is open | "hello" | saved as hello.txt
+    notepad is open | "hello" | saved as hello.txt
 > 1. open notepad 2. write hello 3. save it as hello.txt
-notepad is open | "hello" | saved as hello.txt
+    notepad is open | "hello" | saved as hello.txt
 > open notepad; write hello; save as hello.txt
-notepad is open | "hello" | saved as hello.txt
+    notepad is open | "hello" | saved as hello.txt
 > open notepad → write hello → save as hello.txt
-notepad is open | "hello" | saved as hello.txt
+    notepad is open | "hello" | saved as hello.txt
 > Notepad: write "hello" and save as hello.txt
-notepad is open | "hello" | saved as hello.txt
+    notepad is open | "hello" | saved as hello.txt
 > after opening notepad write hello in it
-notepad is open | "hello"
+    notepad is open | "hello"
 > before you close notepad save it as hello.txt
-saved as hello.txt | notepad is closed
+    saved as hello.txt | notepad is closed
 > once word is open type hello
-word is open | "hello"
+    word is open | "hello"
 > write hello in notepad twice
-OPEN ["write hello in notepad twice"]
+    OPEN ["write hello in notepad twice"]
 > write hello in notepad and on the next line write bye
-OPEN ["write hello in notepad and on the next line write bye"]
+    "hello bye" in notepad
 > write hello in notepad, and then underneath write bye
-OPEN ["write hello in notepad and then underneath write bye"]
+    "hello bye" in notepad
 > OPEN NOTEPAD AND WRITE HELLO
-notepad is open | "HELLO"
+    notepad is open | "HELLO"
 > pls opn notepad n write hello
-"hello"   OPEN ["opn notepad"]
+    "hello"   OPEN ["opn notepad"]
 > open notepad & write hello & save it as hello.txt
-notepad is open | "hello" | saved as hello.txt
+    notepad is open | "hello" | saved as hello.txt
 > hey nexus could you maybe open notepad and, um, write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad and write open word and write hello
-notepad is open | "open word" | "hello"
+    notepad is open | "open word" | "hello"
 > write the word save in notepad
-"save" in notepad
+    "save" in notepad
 > write "close it" in notepad and close it
-"close it" in notepad | notepad is closed
+    "close it" in notepad | notepad is closed
 > open notepad and write don't forget to call mum
-notepad is open | "don't forget to call mum"
+    notepad is open | "don't forget to call mum"
 > open word and write please send the report to Ann
-word is open | "please send the report to Ann"
+    word is open | "please send the report to Ann"
 > save this as report.docx in word
-saved as report.docx
+    word is open | saved as report.docx
 > save the document as report.docx in word and close word
-saved as report.docx | word is closed
+    word is open | saved as report.docx | word is closed
 > open youtube and search for lofi beats
-youtube is open | results for "lofi beats"
+    youtube is open | results for "lofi beats"
 > go to youtube and look for lofi beats then open notepad
-youtube is open | results for "lofi beats" | notepad is open
+    youtube is open | results for "lofi beats" | notepad is open
 > search youtube for lofi beats and google for jazz
-results for "lofi beats" in youtube | results for "jazz" in google
+    results for "lofi beats" in youtube | results for "jazz" in google
 > open the folder Photos and delete old.png
-photos is open | old.png is deleted
+    photos is open | old.png is deleted
 > open photos folder in file explorer
-photos explorer is open
+    photos explorer is open
 > don't delete old.txt in file explorer
-
+    
 > open notepad and write hello but don't save it
-notepad is open | "hello"
+    notepad is open | "hello"
 > text Ann Lee I'm late on whatsapp
-"I'm late" in whatsapp | ann lee whatsapp sent
+    "I'm late" in whatsapp | ann lee whatsapp sent
 > look up the weather on google
-results for "the weather on google"
+    results for "the weather" in google
 > search for the weather in Delhi on google
-results for "the weather in Delhi on google"
+    results for "the weather in Delhi" in google
 > look up flights to Delhi on google
-results for "flights to Delhi on google"
+    results for "flights to Delhi" in google
 > text Ann the report is ready on whatsapp
-ann report is ready whatsapp sent   ASKS What should it say?
+    "the report is ready" in whatsapp | ann whatsapp sent
 > message Ann Lee I am here on teams
-"I am here" in teams | ann lee teams sent
+    "I am here" in teams | ann lee teams sent
 > write um hello in notepad
-"hello" in notepad
+    "hello" in notepad
 > open notepad and type I want to open the door and write to you
-notepad is open | "I want to open the door" | "to you"   ASKS What should I write to you?
+    notepad is open | "I want to open the door" | "to you"   ASKS What should I write to you?
 > open notepad and write remember to save it as draft
-notepad is open | "remember to save it as draft"
+    notepad is open | "remember to save it as draft"
 > open notepad and write first open the box
-notepad is open | "first open the box"
+    notepad is open | "first open the box"
 > open notepad and write 1. milk 2. eggs
-notepad is open | "1, milk 2, eggs"
+    notepad is open | "1. milk 2. eggs"
 > open notepad and write when the shop is open buy milk
-notepad is open | "when the shop is open buy milk"
+    notepad is open | "when the shop is open buy milk"
 > write before you close the door turn off the light in notepad
-"before you close the door turn off the light" in notepad
+    "before you close the door turn off the light" in notepad
 > open notepad and write once the door is open type the code
-notepad is open | "once the door is open type the code"
+    notepad is open | "once the door is open type the code"
 > open google docs write hello
-google docs is open | "hello"
+    google docs is open | "hello"
 > open whatsapp send Ann "hello"
-whatsapp is open | "hello" | ann whatsapp sent
+    whatsapp is open | "hello" | ann whatsapp sent
 > open settings turn on bluetooth
-settings is open | bluetooth is on
+    settings is open | bluetooth is on
 > open file explorer delete old.txt
-explorer is open | old.txt is deleted
+    explorer is open | old.txt is deleted
 > open notepad write hello open word write bye
-notepad is open | "hello" | word is open | "bye"
+    notepad is open | "hello" | word is open | "bye"
 > open notepad type hello then open word type bye and save it as bye.docx
-notepad is open | "hello" | word is open | "bye" | saved as bye.docx
+    notepad is open | "hello" | word is open | "bye" | saved as bye.docx
 > write a > b in notepad
-OPEN ["write a > b in notepad"]
+    OPEN ["write a > b in notepad"]
 > write hello -> world in notepad
-"hello -> world" in notepad
+    "hello -> world" in notepad
 > open paint, notepad and word, then close word
-paint is open | notepad is open | word is open | word is closed
+    paint is open | notepad is open | word is open | word is closed
 > open mail and calendar
-mail is open | calendar is open
+    mail is open | calendar is open
 > open tasks and add milk, eggs and bread
-tasks is open | "milk, eggs and bread" added
+    tasks is open | "milk, eggs and bread" added
 > open notepad and write milk, eggs, bread
-notepad is open | "milk, eggs, bread"
+    notepad is open | "milk, eggs, bread"
 > close notepad, word and paint
-notepad is closed | word is closed | paint is closed
+    notepad is closed | word is closed | paint is closed
 > quit notepad and paint
-notepad is closed | paint is closed
+    notepad is closed | paint is closed
 > save as hello.txt in notepad
-saved as hello.txt
+    notepad is open | saved as hello.txt
 > open word and type up the minutes
-word is open | "the minutes"
+    word is open   OPEN ["type the minutes"]
 > could you write something for me in notepad
-OPEN ["write something for me in notepad"]
+    OPEN ["write something for me in notepad"]
 > could you open notepad and write this is for me
-notepad is open | "this is for me"
+    notepad is open | "this is for me"
 > please write hello in notepad for me
-"hello" in notepad
+    "hello" in notepad
 > open notepad and write hello but don't save
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad and write hello without saving it
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad and write hello, don't close it
-notepad is open | "hello"
+    notepad is open | "hello"
 > search for shoes on amazon and then open notepad and write done
-results for "shoes on amazon" | notepad is open | "done"
+    results for "shoes" in amazon | notepad is open | "done"
 > open the app called notepad and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > start by opening notepad and then write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > begin with opening notepad, then write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad and in it write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad and there write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > I want to write hello in notepad
-"hello" in notepad
+    "hello" in notepad
 > I'd like you to open notepad and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > let's open notepad and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > go ahead and open notepad and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > quickly open notepad and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad real quick and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad for me and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad, will you, and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open my notepad, please, and then write, hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > can u open notepad and write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > nexus open notepad nexus write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > open notepad write the following: hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and write the following text: hello world
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and write hello world into it
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > open notepad and write hello world inside it
-notepad is open | "hello world"
+    notepad is open | "hello world"
 > type hello into the open notepad window
-"hello" in notepad
+    "hello" in notepad
 > with notepad open, write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > using notepad write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > use notepad to write hello
-notepad is open | "hello"
+    notepad is open | "hello"
 > use word to write hello and save it as hello.docx
-word is open | "hello" | saved as hello.docx
+    word is open | "hello" | saved as hello.docx
 > write hello using notepad
-"hello" in notepad
+    "hello" in notepad
 > write hello with notepad
-"hello" in notepad
+    "hello" in notepad
 > write hello on notepad
-"hello" in notepad
+    "hello" in notepad
 > write down hello in notepad
-"hello" in notepad
+    "hello" in notepad
 > put down hello in notepad
-"hello" in notepad
+    "hello" in notepad
 > make a note in notepad saying hello
-"hello" in notepad
+    "hello" in notepad
 > make a note that says hello in notepad
-"hello" in notepad
+    "hello" in notepad
 > open notepad write hello save it as a.txt open word write bye save it as b.docx
-notepad is open | "hello" | saved as a.txt | word is open | "bye" | saved as b.docx
+    notepad is open | "hello" | saved as a.txt | word is open | "bye" | saved as b.docx
 > write I am writing this with notepad in word
-"I am writing this with notepad" in word
+    "I am writing this with notepad" in word
 > open notepad and write I like to work with word
-notepad is open | "I like to work with word"
+    notepad is open | "I like to work with word"
 > Send "the train leaves at 9:15" to Ines Vidal in slack and then open WordPad and type "water the plants on Friday", then send an email to jonas@example.com saying "call the plumber tomorrow" in outlook
-"the train leaves at 9:15" in slack | ines vidal slack sent | wordpad is open | "water the plants on Friday" | "jonas@example.com" in "to" in outlook | "call the plumber tomorrow" in "body" in outlook | jonas@example.com outlook sent
+    "the train leaves at 9:15" in slack | ines vidal slack sent | wordpad is open | "water the plants on Friday" | "jonas@example.com" in "to" in outlook | "call the plumber tomorrow" in "body" in outlook | jonas@example.com outlook sent
 > Send "hello" to Ines Vidal in slack and then open WordPad and type "water"
-"hello" in slack | ines vidal slack sent | wordpad is open | "water"
+    "hello" in slack | ines vidal slack sent | wordpad is open | "water"
 > open WordPad and type "water the plants on Friday"
-wordpad is open | "water the plants on Friday"
+    wordpad is open | "water the plants on Friday"
 > Send "hello" to Ines in slack and then open WordPad
-"hello" in slack | ines slack sent | wordpad is open
+    "hello" in slack | ines slack sent | wordpad is open
 > open WordPad and type "water", then send an email to jonas@example.com saying "call" in outlook
-wordpad is open | "water" | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
+    wordpad is open | "water" | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
 > open youtube and search for weather in Oslo
-youtube is open | results for "weather in Oslo"
+    youtube is open | results for "weather in Oslo"
 > open chrome and search for cats in youtube
-chrome is open | results for "cats in youtube"
+    chrome is open | results for "cats" in youtube
 > open slack, open Ann and type "hello" and hit send
-slack is open | "hello" | ann slack sent
+    slack is open | "hello" | ann slack sent
 > open slack, go to Ann, type "hello" and send it
-slack is open | "hello" | ann slack sent
+    slack is open | "hello" | ann slack sent
 > tell Ben "hi" in teams and then open Paint and then open Word and write "hello"
-"hi" in teams | ben teams sent | paint is open | word is open | "hello"
+    "hi" in teams | ben teams sent | paint is open | word is open | "hello"
 > Send "hello" to Ines in slack and then open WordPad and type "water", then send an email to jonas@example.com saying "call" in outlook
-"hello" in slack | ines slack sent | wordpad is open | "water" | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
+    "hello" in slack | ines slack sent | wordpad is open | "water" | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
 > Send "hello" to Ines in slack and then open WordPad and type "water", then send an email to jonas@example.com
-"hello" in slack | ines slack sent | wordpad is open | "water" | "jonas@example.com" in "to" | jonas@example.com wordpad sent   ASKS What should it say?
+    "hello" in slack | ines slack sent | wordpad is open | "water" | "jonas@example.com" in "to" | jonas@example.com wordpad sent   ASKS What should it say?
 > Send "hello" to Ines in slack and open WordPad and type "water" and send "call" to Ben in outlook
-"hello" in slack | ines slack sent | wordpad is open | "water" | "call" in outlook | ben outlook sent
+    "hello" in slack | ines slack sent | wordpad is open | "water" | "call" in outlook | ben outlook sent
 > Send "hello" to Ines in slack, then open WordPad, then send "call" to Ben in outlook
-"hello" in slack | ines slack sent | wordpad is open | "call" in outlook | ben outlook sent
+    "hello" in slack | ines slack sent | wordpad is open | "call" in outlook | ben outlook sent
 > message Ines saying "hello" in slack, then open WordPad, then email ben@example.com saying "call"
-"hello" in slack | ines slack sent | wordpad is open | "ben@example.com" in "to" | "call" in "body" | ben@example.com wordpad sent
+    "hello" in slack | ines slack sent | wordpad is open | "ben@example.com" in "to" | "call" in "body" | ben@example.com wordpad sent
 > delete a.txt in explorer, then open WordPad, then email ben@example.com saying "call"
-a.txt is deleted | wordpad is open | "ben@example.com" in "to" | "call" in "body" | ben@example.com wordpad sent
+    a.txt is deleted | wordpad is open | "ben@example.com" in "to" | "call" in "body" | ben@example.com wordpad sent
 > Send "hello" to Ines in slack and then open paint and then send an email to jonas@example.com saying "call" in outlook
-"hello" in slack | ines slack sent | paint is open | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
+    "hello" in slack | ines slack sent | paint is open | "jonas@example.com" in "to" in outlook | "call" in "body" in outlook | jonas@example.com outlook sent
 > can you write hello for me please
-"hello"
+    "hello"
 > could you open notepad and write hello for me
-notepad is open | "hello for me"
+    notepad is open | "hello for me"
 > can you open word and write no sugar for me
-word is open | "no sugar for me"
+    word is open | "no sugar for me"
 > okay so open notepad write bread and milk 2 save it as real-list-2.txt then open paint and close notepad please
-notepad is open | "bread and milk 2" | saved as real-list-2.txt | paint is open | notepad is closed
+    notepad is open | "bread and milk 2" | saved as real-list-2.txt | paint is open | notepad is closed
 > 1. open notepad 2. write bread and milk 1 3. save it as real-list-1.txt 4. open paint 5. close notepad
-notepad is open | "bread and milk 1" | saved as real-list-1.txt | paint is open | notepad is closed
+    notepad is open | "bread and milk 1" | saved as real-list-1.txt | paint is open | notepad is closed
 > open notepad → write bread and milk 3 → save it as real-list-3.txt → open paint → close notepad
-notepad is open | "bread and milk 3" | saved as real-list-3.txt | paint is open | notepad is closed
+    notepad is open | "bread and milk 3" | saved as real-list-3.txt | paint is open | notepad is closed
+> open notepad and type buy rice, then save it on the desktop as groceries
+    notepad is open | "buy rice" | saved as groceries in desktop
+> open excel, put 4500 in the first cell and 3200 below it
+    excel is open | "4500" in "a1" | "3200" in "a2"
+> open calendar and add dentist on monday at five
+    calendar is open   OPEN ["add dentist on monday at five"]
+> look up the weather in Pune and send it to mummy on whatsapp
+    results for "the weather in Pune"   OPEN ["send it to mummy on whatsapp"]
+> go to amazon, look for a steel bottle and add the cheapest one to the cart
+    amazon is open | results for "a steel bottle"   OPEN ["add the cheapest one to the cart"]
+> fill in this form with the name Kavya Rao and the city Mysuru, leave the rest
+    "Kavya Rao" in "name" | "Mysuru" in "city"
+> open google maps, search for the nearest petrol pump and start directions
+    google maps is open | results for "the nearest petrol pump"   OPEN ["start directions"]
+> open settings, check for updates and restart later
+    settings is open   OPEN ["check for updates", "restart later"]
+> write eggs, rice and soap in notepad, each on a new line
+    "eggs rice soap" in notepad
+> open notepad and write hello world in capital letters
+    notepad is open | "HELLO WORLD"
+> open word, write the title summer plan and make it bold
+    word is open | bold is on | "summer plan"
+> open notepad type good night press enter type see you tomorrow and save it as note
+    notepad is open | "good night see you tomorrow" | saved as note
+> open outlook and write a mail to Farida saying the parcel has arrived
+    outlook is open | "Farida" in "to" | "the parcel has arrived"
+> open the calculator, work out 15 percent of 2400
+    calculator is open | 0.15 * 2400 is 360
+> put the kettle on and cut some lemon please
+    OPEN ["put the kettle on and cut some lemon"]
+> Put "see you at seven" into notepad and then tell Kim "Hello world" in discord, and then open outlook, email ines@example.com with subject Trip to Rome and message the code is 4711
+    "see you at seven" in notepad | "Hello world" in discord | kim discord sent | outlook is open | "ines@example.com" in "to" | "Trip to Rome" in "subject" | "the code is 4711" in "body" | ines@example.com outlook sent
+> email Asha and Binod on whatsapp saying hi
+    OPEN ["email Asha and Binod on whatsapp saying hi"]
+> email gita@example.com with subject Report and message Hello dear friends
+    "gita@example.com" in "to" | "Report" in "subject" | "Hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report and message Hello dear friends in outlook
+    "gita@example.com" in "to" in outlook | "Report" in "subject" in outlook | "Hello dear friends" in "body" in outlook | gita@example.com outlook sent
+> email gita@example.com with subject Report for May and body Hello dear friends
+    "gita@example.com" in "to" | "Report for May" in "subject" | "Hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report for May and message Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> email gita@example.com with subject Report for May and message Happy new year in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Happy new year" in "body" in outlook | gita@example.com outlook sent
+> email gita@example.com with subject Report for May and message Hello dear friends
+    "gita@example.com" in "to" | "Report for May" in "subject" | "Hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report for May and message hello dear friends
+    "gita@example.com" in "to" | "Report for May" in "subject" | "hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report saying all done, then message Ravi see you soon in slack
+    "gita@example.com" in "to" | "Report" in "subject" | "all done" in "body" | gita@example.com sent | "see you soon" in slack | ravi slack sent
+> fill in the newsletter sign-up in brave with first name "Lars" and send it off. Then fill in the registration in opera with first name "Priya" and city "Pune", then submit it
+    "Lars" in "first name" in brave | brave sent | "Priya" in "first name" in opera | "Pune" in "city" in opera | opera sent
+> send an email to gita@example.com with message Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with message Hello dear friends
+    "gita@example.com" in "to" | "Hello dear friends" in "body" | gita@example.com sent
+> send an email to gita@example.com with message greetings from Bonn in outlook
+    "gita@example.com" in "to" in outlook | "greetings from Bonn" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report and message Grüße aus Köln
+    "gita@example.com" in "to" | "Report" in "subject" | "Grüße aus Köln" in "body" | gita@example.com sent
+> send an email to gita@example.com with subject Report for May and message Greetings from Bonn in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Greetings from Bonn" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report for May and message Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report for May and message greetings from Bonn in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "greetings from Bonn" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report for May and text Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> send good night to Amma and Appa on whatsapp
+    OPEN ["send good night to Amma and Appa on whatsapp"]
+> write Grüße aus Köln in notepad
+    "Grüße aus Köln" in notepad

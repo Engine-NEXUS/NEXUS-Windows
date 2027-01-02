@@ -77,7 +77,7 @@ impl Act {
             })
         };
         match self {
-            Act::Open { app } => format!("open {app}"),
+            Act::Open { app } => format!("open {}", super::files::last(app)),
             Act::Click { control } => format!("press {}", name(control)),
             Act::Type { control, text } => {
                 let short: String = text.chars().take(60).collect();

@@ -1566,6 +1566,9 @@ pub(crate) mod engine {
             // If audio is above this, the mic is working and we don't need recovery.
             if rms > 0.002 {
                 super::LAST_NONSILENT_FOR_RECOVERY.store(n, Ordering::Relaxed);
+            }
+            // A quiet room on a working path; a locked-out driver stays near 1e-5.
+            if rms > 1.0e-4 {
                 super::HEARD_REAL_AUDIO.store(true, Ordering::Relaxed);
             }
             // Digital silence: a dead or muted driver, or the noise filter of Windows while nobody speaks near the laptop.
@@ -2248,6 +2251,18 @@ fn later_clip(ring: &std::collections::VecDeque<f32>, total: u64, ring_end: u64)
     Some(ring.range(start..end).copied().collect())
 }
 
+/// For the second check: a soft call as loud as a normal one. The local engine wrote nothing at all for a soft "Nexus" the
+/// wake model was sure of, and the call was thrown away (live 2027-01-02, 0.729).
+#[cfg(not(feature = "mock-wake"))]
+fn loud_enough(mut audio: Vec<f32>) -> Vec<f32> {
+    let peak = audio.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+    if peak > 1.0e-4 && peak < 0.4 {
+        let gain = (0.5 / peak).min(20.0);
+        audio.iter_mut().for_each(|s| *s *= gain);
+    }
+    audio
+}
+
 /// Samples as the speech engines take them.
 #[cfg(not(feature = "mock-wake"))]
 fn to_pcm(audio: &[f32]) -> Vec<i16> {
@@ -2733,8 +2748,89 @@ unsafe impl Send for SendStream {}
 unsafe impl Sync for SendStream {}
 
 #[cfg(not(feature = "mock-wake"))]
-static CPAL_STREAM: once_cell::sync::Lazy<parking_lot::RwLock<Option<SendStream>>> =
+static CPAL_STREAM: once_cell::sync::Lazy<parking_lot::RwLock<Option<Microphone>>> =
     once_cell::sync::Lazy::new(|| parking_lot::RwLock::new(None));
+
+/// The open microphone: on Windows NEXUS's own stream (mic_stream.rs), elsewhere and as a fallback cpal's.
+#[cfg(not(feature = "mock-wake"))]
+enum Microphone {
+    #[cfg(target_os = "windows")]
+    Voice(crate::mic_stream::MicStream),
+    Cpal(SendStream),
+}
+
+#[cfg(not(feature = "mock-wake"))]
+impl Microphone {
+    fn pause(&self) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "windows")]
+            Microphone::Voice(s) => {
+                s.set_paused(true);
+                Ok(())
+            }
+            Microphone::Cpal(s) => cpal::traits::StreamTrait::pause(&s.0).map_err(|e| e.to_string()),
+        }
+    }
+
+    fn play(&self) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "windows")]
+            Microphone::Voice(s) => {
+                s.set_paused(false);
+                Ok(())
+            }
+            Microphone::Cpal(s) => cpal::traits::StreamTrait::play(&s.0).map_err(|e| e.to_string()),
+        }
+    }
+}
+
+/// True: listen without any filter of Windows. The other way is tried when this one does not open or gives only zeros.
+#[cfg(all(not(feature = "mock-wake"), target_os = "windows"))]
+static UNFILTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Windows: open the microphone as a voice assistant, not as a plain recording, whose noise filter can swallow the voice.
+/// `Err` = neither way opens here; cpal is tried then.
+#[cfg(all(not(feature = "mock-wake"), target_os = "windows"))]
+fn open_voice_path(engine: &std::sync::Arc<parking_lot::Mutex<engine::WakeEngine>>) -> Result<(), String> {
+    use crate::mic_stream::{open, Path};
+    use std::sync::atomic::Ordering;
+    let first = if UNFILTERED.load(Ordering::Relaxed) { Path::Unfiltered } else { Path::Speech };
+    let mut why = String::new();
+    for path in [first, first.other()] {
+        let engine = engine.clone();
+        let target = engine.lock().sample_rate as u32;
+        let opened = open(
+            path,
+            move |rate, channels| {
+                tracing::info!("audio: microphone open as {path:?} ({rate} Hz, {channels} channels), listening for 'nexus'...");
+                let state = std::sync::Arc::new(parking_lot::Mutex::new(engine::ResampleState::new(rate, target)));
+                let out_buf = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<f32>::with_capacity(2560)));
+                let wake_tx = WAKE_TX.get().cloned();
+                move |sound: &[f32]| {
+                    if let Some(tx) = &wake_tx {
+                        engine::on_audio(sound, channels, &state, &out_buf, &engine, engine::OWW_CHUNK_SIZE, |s: f32| s, tx);
+                    }
+                }
+            },
+            |e| {
+                tracing::error!("audio: the microphone stopped: {e}");
+                STREAM_ERROR.store(true, Ordering::Relaxed);
+            },
+        );
+        match opened {
+            Ok(stream) => {
+                UNFILTERED.store(path == Path::Unfiltered, Ordering::Relaxed);
+                *CPAL_STREAM.write() = Some(Microphone::Voice(stream));
+                return Ok(());
+            }
+            Err(e) => {
+                tracing::warn!("audio: the microphone does not open as {path:?}: {e}");
+                why = e;
+            }
+        }
+    }
+    Err(why)
+}
 
 /// Keep-alive render stream: inaudible output (digital silence) held open
 /// beside capture. Full-duplex traffic holds the Intel DSP awake so it never
@@ -4620,10 +4716,9 @@ pub fn pause_stream() -> Result<(), String> {
     MIC_BATON_PASSED.store(true, std::sync::atomic::Ordering::SeqCst);
     cancel_holds();
     abort_stt_capture(); // Invalidate queued transcripts before giving up the mic.
-    use cpal::traits::StreamTrait;
     let guard = CPAL_STREAM.read();
     let stream = guard.as_ref().ok_or("Wake microphone is unavailable")?;
-    stream.0.pause().map_err(|error| format!("Could not pause wake microphone: {error}"))?;
+    stream.pause().map_err(|error| format!("Could not pause wake microphone: {error}"))?;
     tracing::info!("wake: cpal stream paused (mic baton pass — frontend acquiring mic)");
     Ok(())
 }
@@ -4631,11 +4726,10 @@ pub fn pause_stream() -> Result<(), String> {
 /// Resume only after browser tracks are stopped. Report device failures to the UI.
 #[cfg(not(feature = "mock-wake"))]
 pub fn resume_stream() -> Result<(), String> {
-    use cpal::traits::StreamTrait;
     reset_grace_period();
     let guard = CPAL_STREAM.read();
     let stream = guard.as_ref().ok_or("Wake microphone is unavailable")?;
-    stream.0.play().map_err(|error| format!("Could not resume wake microphone: {error}"))?;
+    stream.play().map_err(|error| format!("Could not resume wake microphone: {error}"))?;
     MIC_BATON_PASSED.store(false, std::sync::atomic::Ordering::SeqCst);
     tracing::info!("wake: cpal stream resumed (mic baton pass — frontend released mic)");
     Ok(())
@@ -4897,6 +4991,11 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             exact_zero_secs
                         );
                     }
+                    // Sound from the start that is only zeros: the other way into the microphone is tried with the restart.
+                    #[cfg(target_os = "windows")]
+                    if early_start && zeros_since != 0 {
+                        UNFILTERED.fetch_xor(true, Ordering::Relaxed);
+                    }
                     let mut should_restart = matches!(
                         health,
                         StreamHealth::Dead
@@ -4915,9 +5014,17 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                             if ZEROS_SINCE_MS.load(Ordering::Relaxed) == 0 || STT_CAPTURING.load(Ordering::Relaxed) {
                                 continue;
                             }
-                            let (step, tell) = zeros.decide(heard, now);
+                            #[cfg(target_os = "windows")]
+                            let filtered = !UNFILTERED.load(Ordering::Relaxed);
+                            #[cfg(not(target_os = "windows"))]
+                            let filtered = false;
+                            let (step, tell) = zeros.decide(heard, filtered, now);
                             tracing::info!("silence-recovery: zeros for {exact_zero_secs}s, without the filter: {heard:?} -> {step:?}");
-                            should_restart = step == crate::mic_probe::Step::Restart;
+                            #[cfg(target_os = "windows")]
+                            if step == crate::mic_probe::Step::Unfiltered {
+                                UNFILTERED.store(true, Ordering::Relaxed);
+                            }
+                            should_restart = step != crate::mic_probe::Step::Leave;
                             if let Some(tell) = tell {
                                 crate::proactive_policy::submit(
                                     &app_for_mic,
@@ -4984,7 +5091,13 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         if let Some(engine) = engine_opt {
                             // Try the default device directly (skip probe)
                             let host = cpal::default_host();
-                            let restart_result = if let Some(device) = host.default_input_device() {
+                            #[cfg(target_os = "windows")]
+                            let voice = open_voice_path(&engine);
+                            #[cfg(not(target_os = "windows"))]
+                            let voice: Result<(), String> = Err(String::new());
+                            let restart_result = if voice.is_ok() {
+                                voice
+                            } else if let Some(device) = host.default_input_device() {
                                 let dev_name = device.name().unwrap_or_else(|_| "default".into());
                                 tracing::info!(
                                     "silence-recovery #{}: fast-restarting on '{}' (no probe)",
@@ -6459,7 +6572,7 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
     // VAD-trim: cut leading/trailing silence so Whisper hears the word, not
     // 2s of room tone to hallucinate on ("Thank you."). Falls back to the
     // full buffer if nothing speech-like is found.
-    let trimmed = vad_trim(&audio);
+    let trimmed = loud_enough(vad_trim(&audio));
     tracing::info!(
         "verify: VAD-trim {} → {} samples (stage-1 prob {:.3})",
         audio.len(),
@@ -6556,7 +6669,7 @@ fn verify_candidate<R: Runtime>(app: &AppHandle<R>, audio: Vec<f32>, prob: f32, 
                         let ring = VERIFY_RING.lock();
                         later_clip(&ring, RING_TOTAL.load(std::sync::atomic::Ordering::SeqCst), ring_end)
                     };
-                    let again = to_pcm(&vad_trim(later.as_deref().unwrap_or(&audio)));
+                    let again = to_pcm(&loud_enough(vad_trim(later.as_deref().unwrap_or(&audio))));
                     tracing::info!("verify: reading it again with the later sound ({} samples) after '{}'...", again.len(), text);
                     let on_local = local_path || crate::stt::cloud_stt_limited();
                     let second = tokio::time::timeout(
@@ -6760,6 +6873,12 @@ fn start_audio_capture(
     use cpal::Sample;
     #[allow(unused_imports)]
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[cfg(target_os = "windows")]
+    match open_voice_path(&engine) {
+        Ok(()) => return Ok(()),
+        Err(e) => tracing::warn!("audio: no speech path to the microphone ({e}), opening it as a plain recording"),
+    }
 
     let host = cpal::default_host();
 
@@ -6986,7 +7105,7 @@ fn try_device_silent(
     );
     // Store the stream in the global so pause_stream/resume_stream can
     // access it for the mic baton pass. Keep it alive forever.
-    *CPAL_STREAM.write() = Some(SendStream(stream));
+    *CPAL_STREAM.write() = Some(Microphone::Cpal(SendStream(stream)));
     Ok(())
 }
 
@@ -7212,7 +7331,7 @@ fn try_device(
     );
     // Store the stream in the global so pause_stream/resume_stream can
     // access it for the mic baton pass. Keep it alive forever.
-    *CPAL_STREAM.write() = Some(SendStream(stream));
+    *CPAL_STREAM.write() = Some(Microphone::Cpal(SendStream(stream)));
     Ok(())
 }
 
@@ -8501,6 +8620,16 @@ mod tests {
     }
 
     /// A quiet call is cut out of the room like a loud one; before 2026-12-27 nothing was cut and all 2.5 s were read.
+    #[test]
+    fn a_soft_call_is_read_as_loud_as_a_normal_one() {
+        let peak = |a: &[f32]| a.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let soft: Vec<f32> = (0..8000).map(|i| 0.04 * (i as f32 * 0.2).sin()).collect();
+        assert!((peak(&super::loud_enough(soft)) - 0.5).abs() < 0.01);
+        assert_eq!(super::loud_enough(vec![0.6, -0.2]), [0.6, -0.2], "a loud one stays");
+        assert!(peak(&super::loud_enough(vec![0.001; 100])) <= 0.0201, "the noise of a room is not blown up");
+        assert_eq!(super::loud_enough(vec![0.0; 4]), [0.0; 4]);
+    }
+
     #[test]
     fn a_quiet_call_is_trimmed_like_a_loud_one() {
         let call = |level: f32| {
