@@ -1,0 +1,108 @@
+# Larger tasks with the right answer beside them (plan 324, step 1). `src/scoreboard.rs` counts.
+# sentence => facts. A fact is kind:value@program. "other:" is something NEXUS cannot do yet: reading it as anything else is wrong.
+# The answers were written before any code read the sentences. An answer is only changed when it was a mistake in the answer itself,
+# and then note 324 says so.
+# CLOSED until step 6 of the plan: do not run it, do not write a rule for it. NEXUS_CLOSED_SET=1 opens it.
+okay so open notepad and put the wifi code is 4471 in there => open:notepad; text:the wifi code is 4471@notepad
+notepad please, and type dal, rice, sugar, each one on its own line => open:notepad; text:dal rice sugar@notepad
+in word type Dear Sir and under that I will be absent tomorrow => text:Dear Sir I will be absent tomorrow@word
+open word and type Project Report, then make that bold => open:word; text:Project Report@word; style:bold
+make a quick note, Sunita's birthday is on the fourth, and store it in documents as birthdays => text:Sunita's birthday is on the fourth; save:birthdays@documents
+get notepad up, type meeting notes, hit enter and then type attendees => open:notepad; text:meeting notes attendees@notepad
+write the flat number is B 204 in notepad and save it => text:the flat number is B 204@notepad; save
+put a line in groceries.txt that says two packets of milk => add:two packets of milk@groceries.txt
+open the calculator, what is 340 times 12, and note the answer in notepad => open:calculator; sum:4080; text:4080@notepad
+take 18 percent of 4500 and put it into cell C5 in excel => sum:810; field:c5=810@excel
+on the calculator do 15 times 15 and then save the result in a note called squares => sum:225; text:225; save:squares
+subtract 375 from 2000 and message the answer to Farhana on whatsapp => sum:1625; text:1625@whatsapp; send:farhana@whatsapp
+open excel and in B7 put 420 => open:excel; field:b7=420@excel
+change D4 in the budget to 99 and save the sheet => field:d4=99@budget; save
+set A2 to Imran and A3 to Kavya in the marks sheet => field:a2=Imran@marks; field:a3=Kavya@marks
+copy A1 to A5 in excel => other:copy a1 a5 excel
+tell Nandini on whatsapp that the keys are with the watchman => text:the keys are with the watchman@whatsapp; send:nandini@whatsapp
+message amma on whatsapp I will be late for dinner => text:I will be late for dinner@whatsapp; send:amma@whatsapp
+drop Meenakshi a message on teams that the build is green => text:the build is green@teams; send:meenakshi@teams
+open telegram and tell Yusuf happy eid => open:telegram; text:happy eid@telegram; send:yusuf@telegram
+type thank you in the chat with Dev on whatsapp but don't send it => text:thank you@whatsapp; other:chat dev
+message both Arun and Varun on whatsapp that practice is cancelled => text:practice is cancelled@whatsapp; send:arun@whatsapp; send:varun@whatsapp
+text my wife on whatsapp that I'm leaving now => text:I'm leaving now@whatsapp; send:wife@whatsapp
+say sorry to Pooja on telegram => text:sorry@telegram; send:pooja@telegram
+whatsapp Neha and ask what time the movie starts => text:what time does the movie start@whatsapp; send:neha@whatsapp
+send an email to ravi@example.com, subject Invoice, and say please find it attached => field:to=ravi@example.com; field:subject=Invoice; field:body=please find it attached; send:ravi@example.com
+write an email to dean@example.com about the exam date but leave it as a draft => field:to=dean@example.com; other:draft about exam date
+email maya@example.com with the subject Party and the text bring some music => field:to=maya@example.com; field:subject=Party; field:body=bring some music; send:maya@example.com
+reply to the last mail and say I agree => other:reply last mail
+find the mail from airtel in gmail => search:airtel@gmail
+open gmail and delete the first mail => open:gmail; other:delete first mail
+create a new folder in documents and call it Recipes => folder:Recipes@documents
+new folder on the desktop called School, then open it => folder:School@desktop; open:school
+the file draft.docx in documents should be called final.docx => rename:draft.docx=final.docx
+take invoice.pdf from downloads and put it in documents => move:invoice.pdf=documents
+make a copy of budget.xlsx on the desktop => copy:budget.xlsx=desktop
+get rid of old_cv.pdf in downloads => gone:old_cv.pdf
+move all the pictures from downloads to pictures => move:all pictures=pictures
+open my newest pdf => other:newest pdf open
+open resume.docx from documents and write Updated in it => open:resume.docx; text:Updated@resume.docx
+put photo1.png into the folder Goa in pictures and then open that folder => move:photo1.png=goa; open:goa
+which file in downloads is the biggest => other:question biggest file
+find report.pdf and open it => open:report.pdf
+search google for cheap flights to Kochi => search:cheap flights to Kochi@google
+look up how to fix a leaking tap on youtube and play the first video => search:how to fix a leaking tap@youtube; other:play first
+open flipkart, search for running shoes under 2000 => open:flipkart; search:running shoes under 2000@flipkart
+open a new tab and search for train running status => press:ctrl+t; search:train running status
+open edge and go to example.com => open:edge; open:example.com
+open maps and search for petrol pumps near me => open:maps; search:petrol pumps near me@maps
+open google and type best phones of 2026 => open:google; search:best phones of 2026@google
+search linkedin for jobs in Nagpur => search:jobs in Nagpur@linkedin
+open the second tab => tab:2
+switch to the third tab in edge and close it => tab:3@edge; other:close tab
+open chrome and edge side by side => other:side by side
+minimise chrome and open excel => other:minimise chrome; open:excel
+open paint and then close notepad => open:paint; close:notepad
+open spotify, then set the volume to 25 => open:spotify; volume:25
+set brightness to 70 and open word => brightness:70; open:word
+open settings and switch bluetooth on => open:settings; on:bluetooth
+go to settings and turn off notifications => open:settings; off:notifications
+turn airplane mode on, then off again => on:airplane mode; off:airplane mode
+turn wifi off and lock the computer => off:wifi; power:lock
+close all my windows and restart the computer => other:close all; power:restart
+put the computer to sleep after saving the document => save; power:sleep
+in todoist add pick up the laundry and call the electrician => add:pick up the laundry@todoist; add:call the electrician@todoist
+tick off buy onions in todoist => on:buy onions@todoist
+add curd and bread to the shopping list in google keep => add:curd@keep; add:bread@keep
+add a meeting with Shalini on Wednesday at four to my calendar => other:calendar meeting shalini wednesday four
+put dentist in the calendar for the 14th => other:calendar dentist 14th
+fill in the form in chrome, name Devansh, city Jaipur, and submit it => field:name=Devansh@chrome; field:city=Jaipur@chrome; send:form@chrome
+type 560001 into the pin code box on the form in edge => field:pin code=560001@edge
+set the country to India in the form and save => field:country=India; save
+write my name in the signature box => other:my name signature box
+open notepad and translate good morning into Tamil => open:notepad; other:translate
+write a polite mail to my landlord about the leaking roof => other:write mail landlord
+in word underline the title => other:underline title
+type Agenda in word in bold letters => text:Agenda@word; style:bold
+write welcome in capital letters in word => text:WELCOME@word
+save this document as a pdf on the desktop => other:save as pdf desktop
+undo that and save => other:undo; save
+select all, copy, open notepad and paste => other:select all copy; open:notepad; other:paste
+open the invoice and tell me the total => open:invoice; other:question total
+join my next meeting and mute me => other:join meeting
+open camera and take a picture => open:camera; other:take picture
+write bread in notepad, jam in word => text:bread@notepad; text:jam@word
+notepad kholo aur usme likho kal chhutti hai => open:notepad; text:kal chhutti hai@notepad
+first open word, second write Chapter One, third save it as chapter1 => open:word; text:Chapter One@word; save:chapter1
+when notepad is open write ready => text:ready@notepad
+open word, excel and powerpoint => open:word; open:excel; open:powerpoint
+open notepad, write open the door, and save it as door => open:notepad; text:open the door@notepad; save:door
+write send the money to Ramesh in my notes in notepad => text:send the money to Ramesh@notepad
+tell Shabana on whatsapp to open the gate => text:open the gate@whatsapp; send:shabana@whatsapp
+write search for a new flat in todo.txt => add:search for a new flat@todo.txt
+pay the electricity bill on paytm => other:pay electricity paytm
+order a pizza from swiggy and message Rina that it's coming => other:order pizza; other:message rina
+book a cab to the airport for six in the morning => other:book cab
+install vlc and open it => other:install vlc; open:vlc
+close the calculator without saving and open paint => close:calculator; open:paint
+open the terminal and run git status => open:terminal; other:run git status
+take a screenshot and paste it in paint => other:screenshot; other:paste paint
+read me the last whatsapp message from Papa => other:read message papa
+type Kaveri Nagar 4th cross in the address field in chrome => field:address=Kaveri Nagar 4th cross@chrome
+open word. write Dear Principal. save it as letter. => open:word; text:Dear Principal@word; save:letter

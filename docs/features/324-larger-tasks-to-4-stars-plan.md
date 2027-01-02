@@ -1,13 +1,13 @@
 # 324: Larger tasks from 3 to 4 stars (plan, 2027-01-02)
 
-Follows [note 323](../changes/323-larger-tasks-understand-more.md). Nothing of this is built yet.
+Follows [note 323](../changes/323-larger-tasks-understand-more.md). Step 1 is done ([note 325](../changes/325-larger-tasks-scoreboard.md)); the rest is not built yet.
 
 ## Where NEXUS is behind, in numbers
 
 | Gap | Today | Needed for 4 stars |
 |---|---|---|
-| New sentences read wrongly | 13 % (15 of 114) | 3 % or less |
-| New sentences called not understood | 21 % (24 of 114) | 10 % or less |
+| New sentences read wrongly | 29 % (30 of 104), counted from the sentence to the plan | 3 % or less |
+| New sentences called not understood | 32 % (33 of 104) | 10 % or less |
 | With a real AI model | 10 of 26 tasks, simulated desktop | 40 of 50 |
 | Spoken on a real laptop | never done | 45 of 50, no wrong "done" |
 
@@ -53,6 +53,8 @@ Each step ends with a number. The next one starts only when its gate is met.
   and how many of the others were handled rightly elsewhere was never counted.
 - 100 stay closed until step 6. 50 sentences of everyday talk beside them.
 - Gate: the script gives the same number twice, and the number of today is written down.
+- **Done on 2027-01-02:** 41 right, 33 not understood, 30 wrong of 104. 20 of the 30 come from other commands that take the sentence first and
+  lose a step. So the translator has to see every sentence with more than one step **before** those commands, not only what reaches the larger tasks.
 
 **2. The translator, measured alone** (needs a key)
 - `task_loop/translate.rs`: the request, and the code that refuses a bad answer. Tests with scripted bad answers: invented name, lost step, added "send".

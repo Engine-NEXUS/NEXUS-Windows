@@ -383,7 +383,7 @@ pub(crate) fn start<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, _sentence: St
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const SEND: &str = "Shall I press \"Send\" in Mail to Anna?";
@@ -392,7 +392,7 @@ mod tests {
         meant(SEND, true, offer::classify(text), text)
     }
 
-    fn taken(said: &str) -> bool {
+    pub(crate) fn taken(said: &str) -> bool {
         let unmatched = crate::intent_parser::parse_deterministic(said).is_none().then(|| crate::unmatched::classify(said));
         let nobody_else = unmatched == Some(Unmatched::NotUnderstood);
         wants(said, heard(unmatched.as_ref(), nobody_else))

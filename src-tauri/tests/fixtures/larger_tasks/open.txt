@@ -1,0 +1,108 @@
+# Larger tasks with the right answer beside them (plan 324, step 1). `src/scoreboard.rs` counts.
+# sentence => facts. A fact is kind:value@program. "other:" is something NEXUS cannot do yet: reading it as anything else is wrong.
+# The answers were written before any code read the sentences. An answer is only changed when it was a mistake in the answer itself,
+# and then note 324 says so.
+could you maybe jot down in notepad that Irfan paid me back and keep it as irfan => text:Irfan paid me back@notepad; save:irfan
+I need a note saying call the bank on Monday, save it on my desktop as bank => text:call the bank on Monday; save:bank@desktop
+start a fresh document in word and write Leave Application at the top => open:word; text:Leave Application@word
+write down the number 555 0142 in notepad and save the file as plumber => text:555 0142@notepad; save:plumber
+type happy anniversary mom and dad in word, save as anniversary and close it => text:happy anniversary mom and dad@word; save:anniversary; close:word
+can you open notepad for me and write I'm running ten minutes late => open:notepad; text:I'm running ten minutes late@notepad
+type good morning team in notepad, sorry I mean in word => text:good morning team@word
+open notepad and write hello, no wait, write good evening => open:notepad; text:good evening@notepad
+in the file todo.txt add book train tickets at the end => add:book train tickets@todo.txt
+add 1250 and 899 on the calculator and write the total in word => sum:2149; text:2149@word
+what's 7200 divided by 24, paste that into notepad please => sum:300; text:300@notepad
+multiply 2.5 by 60 in calculator and type it in D2 of the budget => sum:150; field:d2=150@budget
+write Rent in A1 and 15000 in B1 in excel => field:a1=Rent@excel; field:b1=15000@excel
+excel, cell C3, type paid => field:c3=paid@excel
+in excel put Jan, Feb and Mar in A1, B1 and C1 => field:a1=Jan@excel; field:b1=Feb@excel; field:c1=Mar@excel
+copy the total from the invoice into B9 of the budget => other:copy total invoice b9 budget
+open the marks file and put absent next to Rohan => other:row rohan absent
+whatsapp Joseph saying I reached home => text:I reached home@whatsapp; send:joseph@whatsapp
+send Tariq a whatsapp, ask him if the shop is open => text:is the shop open@whatsapp; send:tariq@whatsapp
+let Gurpreet know on slack that lunch is at one => text:lunch is at one@slack; send:gurpreet@slack
+go to whatsapp, find Rekha and write see you at the station => open:whatsapp; text:see you at the station@whatsapp; send:rekha@whatsapp
+send good luck for the exam to Aditi on whatsapp => text:good luck for the exam@whatsapp; send:aditi@whatsapp
+ping Harleen on slack, the client call moved to four => text:the client call moved to four@slack; send:harleen@slack
+send the pdf called ticket to Lokesh on whatsapp => other:send file ticket lokesh whatsapp
+open teams and message Balaji can we talk at three => open:teams; text:can we talk at three@teams; send:balaji@teams
+on discord tell Kiran the server restarts at nine => text:the server restarts at nine@discord; send:kiran@discord
+mail hr@example.com that I am sick today => field:to=hr@example.com; field:body=I am sick today; send:hr@example.com
+draft a mail to anil@example.com saying the samples are ready, don't send it yet => field:to=anil@example.com; field:body=the samples are ready
+open outlook and send bob@example.com a mail saying thanks for yesterday => open:outlook; field:to=bob@example.com; field:body=thanks for yesterday; send:bob@example.com
+forward the mail from the bank to my accountant => other:forward mail
+send a mail to zoya@example.com and cc it to omar@example.com saying hello => other:cc mail
+make a folder named Tax 2026 on my desktop => folder:Tax 2026@desktop
+I want a folder Wedding in pictures, and put cake.jpg from downloads in there => folder:Wedding@pictures; move:cake.jpg=wedding
+rename notes.txt to ideas.txt in documents => rename:notes.txt=ideas.txt
+move the latest download to my desktop => other:move newest download desktop
+copy song.mp3 from music to the desktop => copy:song.mp3=desktop
+delete junk.txt from the desktop => gone:junk.txt
+throw away the folder Temp on my desktop => gone:temp
+open downloads and delete setup.exe => open:downloads; gone:setup.exe
+show me the last file I downloaded => other:newest download open
+move a.txt and b.txt from the desktop to documents => move:a.txt=documents; move:b.txt=documents
+zip the folder Photos on the desktop => other:zip photos
+rename the newest photo in downloads to passport photo => other:rename newest photo passport photo
+open youtube and look for tabla lessons => open:youtube; search:tabla lessons@youtube
+open chrome, go to wikipedia and look up Chandrayaan => open:chrome; open:wikipedia; search:Chandrayaan@wikipedia
+go to amazon and find me a steel water bottle => open:amazon; search:steel water bottle@amazon
+google the weather in Shimla and then open my calendar => search:weather in Shimla@google; open:calendar
+search for pressure cooker on amazon and sort by price => search:pressure cooker@amazon; other:sort price
+look for Kumar Vishwas on spotify and play it => search:Kumar Vishwas@spotify; other:play
+find a recipe for poha on google, then open notepad => search:recipe for poha@google; open:notepad
+open netflix and search stranger things => open:netflix; search:stranger things@netflix
+go to github and open the first repository => open:github; other:first repository
+go to the last tab in chrome => tab:last@chrome
+close this tab and open a new one => other:close tab; press:ctrl+t
+close everything except word => other:close all except word
+close chrome, notepad and the calculator => close:chrome; close:notepad; close:calculator
+shut word and start powerpoint => close:word; open:powerpoint
+turn the volume down to 10 and open zoom => volume:10; open:zoom
+mute the sound and open teams => mute; open:teams
+turn on night light in settings => on:night light@settings
+in settings switch dark mode on and transparency effects off => on:dark mode@settings; off:transparency effects@settings
+open settings, go to display and set the scale to 125 percent => open:settings; open:display; field:scale=125
+save this and shut down the laptop => save; power:shutdown
+shut down the computer at eleven => other:shutdown at eleven
+add buy onions to todoist => add:buy onions@todoist
+put renew passport on my to do list in microsoft to do => add:renew passport@to do
+delete the task call the electrician from todoist => gone:call the electrician@todoist
+open google tasks and add pay school fees => open:google tasks; add:pay school fees@google tasks
+create an event called Yoga in google calendar => open:google calendar; text:Yoga; save
+remind me in an hour to call mom and open whatsapp => other:remind call mom; open:whatsapp
+in the form put Aisha as the first name and Khan as the last name => field:first name=Aisha; field:last name=Khan
+on the form tick I agree and press submit => on:I agree; send:form
+log in to the portal with my saved password => other:login portal
+open word and write a short poem about rain => open:word; other:write poem
+summarise this page and put it in notepad => other:summarise page
+select everything and make it italic => other:select all; style:italic
+make the font bigger in word => other:font bigger
+write THE END in word and centre it => text:THE END@word; other:centre
+print the document and close word => other:print; close:word
+save the file as minutes in documents => save:minutes@documents
+copy what I just wrote and paste it into word => other:copy last paste word
+write Anjali in notepad then copy it into word => text:Anjali@notepad; text:Anjali@word
+open paint and draw a circle => open:paint; other:draw circle
+play some music and open word => other:play music; open:word
+open the recycle bin and restore notes.txt => open:recycle bin; other:restore notes.txt
+um open uh notepad and and write test one two => open:notepad; text:test one two@notepad
+whatsapp pe Priyanka ko bolo main aa raha hoon => text:main aa raha hoon@whatsapp; send:priyanka@whatsapp
+write Chapter Two in word and save it as chapter2 but not on the desktop => text:Chapter Two@word; save:chapter2; other:not on desktop
+if chrome is open close it => close:chrome
+open calculator and notepad and type 5 plus 5 in notepad => open:calculator; open:notepad; text:5 plus 5@notepad
+type close the window before you leave in notepad => text:close the window before you leave@notepad
+in notepad write delete all old files every Friday => text:delete all old files every Friday@notepad
+message Vikas on teams, open the door please => text:open the door please@teams; send:vikas@teams
+open notepad and type the meeting is in word not in excel => open:notepad; text:the meeting is in word not in excel@notepad
+buy the first item in my amazon cart => other:buy amazon cart
+send 500 rupees to Mahesh on gpay => other:send money mahesh gpay
+uninstall zoom and open teams => other:uninstall zoom; open:teams
+format the usb drive => other:format drive
+open vs code and open the folder nexus => open:vs code; open:nexus
+start a timer for ten minutes and open spotify => other:timer ten minutes; open:spotify
+open zoom and start a new meeting => open:zoom; other:start meeting
+open notepad and type one more line, the lift is broken => open:notepad; text:the lift is broken@notepad
+change the name in the form to Ishaan and submit => field:name=Ishaan; send:form
+open photos and go to the next picture => open:photos; other:next picture

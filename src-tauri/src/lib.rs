@@ -91,6 +91,8 @@ mod owner_sentences;
 mod heard_commands;
 #[cfg(test)]
 mod wordings;
+#[cfg(test)]
+mod scoreboard;
 mod hold_audio;
 mod text_target;
 // wakeword-oww (default): openWakeWord via tract-onnx (pure Rust, no C++ deps)

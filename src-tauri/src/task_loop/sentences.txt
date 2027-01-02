@@ -2044,3 +2044,45 @@
     calculator is open | 0.15 * 2400 is 360
 > put the kettle on and cut some lemon please
     OPEN ["put the kettle on and cut some lemon"]
+> Put "see you at seven" into notepad and then tell Kim "Hello world" in discord, and then open outlook, email ines@example.com with subject Trip to Rome and message the code is 4711
+    "see you at seven" in notepad | "Hello world" in discord | kim discord sent | outlook is open | "ines@example.com" in "to" | "Trip to Rome" in "subject" | "the code is 4711" in "body" | ines@example.com outlook sent
+> email Asha and Binod on whatsapp saying hi
+    OPEN ["email Asha and Binod on whatsapp saying hi"]
+> email gita@example.com with subject Report and message Hello dear friends
+    "gita@example.com" in "to" | "Report" in "subject" | "Hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report and message Hello dear friends in outlook
+    "gita@example.com" in "to" in outlook | "Report" in "subject" in outlook | "Hello dear friends" in "body" in outlook | gita@example.com outlook sent
+> email gita@example.com with subject Report for May and body Hello dear friends
+    "gita@example.com" in "to" | "Report for May" in "subject" | "Hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report for May and message Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> email gita@example.com with subject Report for May and message Happy new year in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Happy new year" in "body" in outlook | gita@example.com outlook sent
+> email gita@example.com with subject Report for May and message Hello dear friends
+    "gita@example.com" in "to" | "Report for May" in "subject" | "Hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report for May and message hello dear friends
+    "gita@example.com" in "to" | "Report for May" in "subject" | "hello dear friends" in "body" | gita@example.com sent
+> email gita@example.com with subject Report saying all done, then message Ravi see you soon in slack
+    "gita@example.com" in "to" | "Report" in "subject" | "all done" in "body" | gita@example.com sent | "see you soon" in slack | ravi slack sent
+> fill in the newsletter sign-up in brave with first name "Lars" and send it off. Then fill in the registration in opera with first name "Priya" and city "Pune", then submit it
+    "Lars" in "first name" in brave | brave sent | "Priya" in "first name" in opera | "Pune" in "city" in opera | opera sent
+> send an email to gita@example.com with message Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with message Hello dear friends
+    "gita@example.com" in "to" | "Hello dear friends" in "body" | gita@example.com sent
+> send an email to gita@example.com with message greetings from Bonn in outlook
+    "gita@example.com" in "to" in outlook | "greetings from Bonn" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report and message Grüße aus Köln
+    "gita@example.com" in "to" | "Report" in "subject" | "Grüße aus Köln" in "body" | gita@example.com sent
+> send an email to gita@example.com with subject Report for May and message Greetings from Bonn in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Greetings from Bonn" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report for May and message Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report for May and message greetings from Bonn in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "greetings from Bonn" in "body" in outlook | gita@example.com outlook sent
+> send an email to gita@example.com with subject Report for May and text Grüße aus Köln in outlook
+    "gita@example.com" in "to" in outlook | "Report for May" in "subject" in outlook | "Grüße aus Köln" in "body" in outlook | gita@example.com outlook sent
+> send good night to Amma and Appa on whatsapp
+    OPEN ["send good night to Amma and Appa on whatsapp"]
+> write Grüße aus Köln in notepad
+    "Grüße aus Köln" in notepad

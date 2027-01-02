@@ -29,6 +29,8 @@
 //! the request format.
 
 mod doubt;
+#[cfg(test)]
+pub(crate) mod facts;
 mod files;
 mod finish;
 mod forms;
