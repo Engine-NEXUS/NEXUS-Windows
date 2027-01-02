@@ -2,9 +2,7 @@
  1231 src-tauri/src/wakeword_oww.rs::run
  1201 src-tauri/src/lib.rs::run
  1013 src-tauri/src/orchestrator.rs::process_transcript_inner
-  720 src-tauri/src/intent_parser.rs::parse_github_sentence
   647 src-tauri/src/wakeword_oww.rs::on_audio
-  594 src-tauri/src/intent_parser.rs::parse_deterministic_inner
   514 src-tauri/src/reverse_engineer.rs::run
   506 src-tauri/src/orchestrator.rs::run_worker_turn
   500 src-tauri/src/app_probe.rs::analyse_files

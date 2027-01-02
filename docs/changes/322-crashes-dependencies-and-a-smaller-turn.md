@@ -79,9 +79,11 @@ On Linux:
 - All nine windows opened in Chromium under the new page policy: no blocked script. The hand model loads under it too.
 - `wrangler deploy --dry-run` with the new Wrangler. Nothing was deployed.
 
+On GitHub's Windows machine (run 53304831555): 4,744 library tests passed, both installers were built with the release profile, and
+the silent install and uninstall passed 35 of 35 checks. The installer grew from 98.5 to 100.2 MB (MSI: 117.7 to 121.2 MB).
+
 ## Not tested live
 
 - **Nothing ran on Windows by hand or with a microphone.** A forced crash on the laptop is still to do.
 - The Worker with a real `NEXUS_TOKEN_KEY` and real accounts.
 - Signing in again, the memory file of a real user with the new database version, and "play ... on Spotify" twice.
-- The size of the program: unwinding makes it a little larger. Not measured.

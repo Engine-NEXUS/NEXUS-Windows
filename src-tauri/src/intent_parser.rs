@@ -441,6 +441,16 @@ pub struct ParseResult {
     pub source: String,
 }
 
+impl ParseResult {
+    fn scored(intent: ParsedIntent, confidence: f32) -> Self {
+        Self { intent, confidence, source: "deterministic".to_string() }
+    }
+
+    fn sure(intent: ParsedIntent) -> Self {
+        Self::scored(intent, 1.0)
+    }
+}
+
 /// Convert a `ParsedIntent` to its snake_case NLU label.
 /// This is the reverse of `nlu_client::nlu_to_parsed_intent`.
 /// Used by the brain monitor and orchestrator to store intent labels
@@ -906,9 +916,214 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     // (e.g. "goes to mode" -> "ghost mode", "open what's up" -> "open whatsapp")
     let text = normalize_phonetic_mishearings(&text);
 
-    // --- A ringing alarm: a bare "stop", "ok" or "I'm up" means the alarm, before any other meaning of "stop" ---
+    if let Some(result) = FIRST_PARSERS.iter().find_map(|parse| parse(&text)) {
+        return Some(result);
+    }
+    // A task for an agent AND a shutdown in one sentence: neither half may be dropped, so it is answered as two
+    // requests (`unmatched::Unmatched::TaskAndShutdown`).
+    if crate::agent_request::with_a_shutdown(&text).is_some() {
+        return None;
+    }
+    if let Some(result) = parse_agents_and_power(&text) {
+        return Some(result);
+    }
+    // A bare power verb ("shut down", "turn it off") is ASKED about by the orchestrator, never acted on here.
+    // It must not reach the close-app parser either: speech-to-text wrote "Shut down." with a space and
+    // NEXUS answered "I couldn't find Down running, sir." (live log 2026-11-12 04:23:07).
+    // "Shut the laptop" may mean the lid: asked about too, and no app called "the laptop" is looked for.
+    if crate::power_cmd::parse_weak(&text).is_some() || crate::power_cmd::is_lid_phrase(&text) {
+        return None;
+    }
+    LATER_PARSERS.iter().find_map(|parse| parse(&text))
+}
+
+type Parser = fn(&str) -> Option<ParseResult>;
+
+/// Asked in this order before the sentences about power.
+const FIRST_PARSERS: &[Parser] = &[
+    parse_ringing_alarm,
+    parse_window_in_front,
+    parse_nexus_pages,
+    // --- "analyse this PR" / "analyse the latest PR in zync": a PR pointed at, no number ---
+    parse_analyse_pr_pointer,
+    parse_coderabbit,
+    // Feed, issues and organisation phrases, before any parser can read them as an app to open. Lists of pull requests
+    // are read by parse_github_command below.
+    parse_github_dashboard_command,
+    parse_timed_power,
+];
+
+/// Asked in this order after them. The first parser that recognises the sentence wins, so the order is part of the meaning.
+const LATER_PARSERS: &[Parser] = &[
+    parse_file_action_or_reopen,
+    // --- Social block/unblock commands ("block Ravi Kumar for 5 days on Instagram") ---
+    parse_social_block_command,
+    // --- Foreground review and its later reference-bound recreation. These
+    // must win before generic coding and screen-analysis grammars. ---
+    parse_foreground_review_command,
+    // --- Coding agent & localhost commands ("run this on localhost", "plan and create...") ---
+    parse_coding_command,
+    // --- Spoken reminders and timers (a leave-by trip reminder is claimed by the directions parser below) ---
+    parse_reminder_unless_trip,
+    // --- Executive assistant: voice reminders, college internship emails, and chat docs ---
+    parse_executive_assistant_commands,
+    // --- Ghost cursor-control entry ---
+    // BEFORE ghostwriter: the bare mode word belongs to cursor control.
+    // A miss here must not fall through to dictation (strict exact match
+    // inside parse_ghost_control_entry returns None on trailing words).
+    parse_ghost_control_entry,
+    parse_ghost_control_exit,
+    // --- The writer by name: ahead of the control modes below, which read "start ghost writer" as Ghost Mode ---
+    parse_ghostwriter_by_name,
+    // --- Hand mode (camera pointer): strict exact phrases, like Ghost control ---
+    parse_hand_mode,
+    // --- Control modes in the user's own words ("i want to control the cursor", "take control of my
+    // laptop"): who acts + what is controlled + how decides Hand vs Ghost; unclear = ask. ---
+    crate::mode_intent::parse,
+    // --- Timetable (P4) ---
+    // BEFORE screen analysis and the typing enclave: "analyse this and add
+    // section 2 to my timetable" is a timetable command, not a screen tour.
+    parse_timetable_command,
+    // --- Inbox + calendar (P5): "any important emails", "that's not
+    // important", "what's on my calendar", "add X to my calendar …". ---
+    parse_mail_calendar_command,
+    // --- AlertCenter voice commands: open, read, dismiss, mute ---
+    parse_alert_command,
+    // --- Leave-by reminder for a trip ("remind me to leave for the airport at 5") ---
+    parse_trip_reminder_command,
+    // --- Changes to the open route ("make it walking", "avoid tolls", "next step") ---
+    parse_route_follow_up,
+    // --- Directions ("directions to X", "how do I get to X") ---
+    parse_directions_command,
+    // --- Places ("nearest pharmacy", "coffee near me") ---
+    parse_places_command,
+    // --- One named place ("where is the Charminar", "when is the Charminar", "is the museum open") ---
+    parse_place_info_command,
+    // --- WhatsApp priority people (P6): "read that message", "make Asha a
+    // VIP", "who are my priority people". Narrow phrases only. ---
+    parse_whatsapp_people_command,
+    // --- Ghostwriter (voice typing) ---
+    // Must precede greeting/media: "write this down" is dictation, not chat.
+    parse_ghostwriter_entry,
+    // --- Screen control (click Nth option, Nth tab) ---
+    // Must precede live/open: "press the 3rd button" is grounding, not a
+    // hotkey; "open 4th tab" is a tab switch, not an app.
+    parse_screen_command,
+    // --- Media Control ---
+    |text| parse_media(text).map(ParseResult::sure),
+    // --- Greetings / conversational replies (local, no Worker round-trip) ---
+    parse_greeting,
+    // --- Memory audit & forget (M0) ---
+    // "what do you remember", "forget my birthday", "forget everything".
+    // Local-only commands: precede the typing enclave so they never get
+    // dictated, and precede analyse/github so "forget ..." never routes
+    // to cloud. (Active dictation sessions still win at the orchestrator
+    // level — this chain only runs for command turns.)
+    parse_memory_command,
+    // --- Persona tone switch & honest counsel (F0/F1b) ---
+    // "talk like a friend" / "be formal" / "i want to share something" /
+    // "was i right to ...". Local routing decisions (never cloud): precede
+    // the typing enclave so commands never get dictated.
+    parse_persona_command,
+    parse_share_concern_command,
+    // --- Direct In-App Typing & Chat Dictation (Unbreakable) ---
+    // "type so it analysis for the servx right send it to as soon as possible"
+    // Must precede analyse/github commands so text payloads containing "analysis",
+    // "servx", "send", "pr" never misfire as repo or action commands.
+    parse_type_dictation_command,
+    // --- "Analyse this email" (open email on screen). Must precede parse_screen_analysis_command. ---
+    parse_analyse_this_email_command,
+    // --- Reverse engineer this website / app (Feature 152) ---
+    // "nexus reverse engineer this website", "what is this site built with".
+    // Must precede parse_screen_analysis_command so a stack question is not a screen tour.
+    parse_reverse_engineer_command,
+    // --- Screen Analysis & Visual Research ---
+    // "nexus analyse the screen", "analyse the screen", "explain what is on my screen"
+    // Must precede parse_analyse_command so "analyse the screen" is not treated as a repo.
+    // --- "Analyse this" with no name: whatever is on screen (not a repo called "this"). ---
+    parse_analyse_deictic_command,
+    parse_screen_analysis_command,
+    // --- Screen Annotation & Architecture Drawing (Feature 87) ---
+    // "annotate my screen", "draw on the screen", "create architecture diagram"
+    // Must precede parse_analyse_command so "draw architecture..." stays local.
+    parse_screen_annotation_command,
+    // --- Analyse commands ---
+    // "analyse PR 23 servx", "analyse pr 23 in servx", "analyse pull request 23 servx"
+    // "analyse servx repo", "analyse servx", "analyse owner/repo"
+    // "analyse repo servx", "analyse the repo servx"
+    // "analyse the pr in zync" (latest PR, no number)
+    // "analyse the pr by ravi in servx" (latest PR by author)
+    parse_analyse_command,
+    // --- Branch commands ---
+    // "check the latest branch of servx created by anita"
+    // "check latest branch by anita in servx"
+    // "show the latest branch of servx by anita"
+    // "what is the latest branch of servx created by anita"
+    parse_branch_command,
+    // --- Social: send WhatsApp message ---
+    // "send mom a whatsapp message saying i'll be late",
+    // "whatsapp dad saying i'm coming", "message mom on whatsapp saying hi"
+    // Must be BEFORE parse_whatsapp_command — "whatsapp mom saying X" would
+    // otherwise match the "whatsapp " prefix and swallow the whole message
+    // as the contact name.
+    parse_send_whatsapp_message,
+    // --- WhatsApp chat (must be BEFORE open command ΓÇö "open chat with X" would match open) ---
+    // "open chat with asha", "message asha on whatsapp", "chat with mom"
+    parse_whatsapp_command,
+    // --- GitHub commands ---
+    // "merge PR 23 in owner/repo", "approve PR 5 in servx",
+    // "close PR 10 in zync", "list PRs in owner/repo",
+    // "add user X as collaborator to owner/repo", etc.
+    // Must be BEFORE open/close app — "close PR 10" and "show PR 42"
+    // would match close_app / open_app respectively.
+    parse_github_command,
+    // --- Commerce: order food (Swiggy) ---
+    // "order pizza from dominos", "order food from swiggy",
+    // "order biryani", "get food from swiggy"
+    parse_order_food,
+    // --- Commerce: product search (Amazon) ---
+    // "search for sony headphones on amazon",
+    // "find wireless earbuds on amazon", "amazon search for laptop"
+    parse_search_product,
+    // --- Dictation mode commands ---
+    // "start typing", "type whatever i say", "type line by line", "stop typing"
+    parse_dictation_command,
+    // --- Browser Search / Search bar focus ---
+    // "search", "search bar", "focus address bar", "search in browser <query>"
+    parse_browser_search_command,
+    // --- Screen Email Watcher ---
+    // "update me whenever there is any update on the deadline or anything for this email"
+    // "watch this email for deadline changes", "track this email"
+    parse_watch_screen_email_command,
+    // --- Live mode commands ---
+    // "type hello world", "press enter", "press ctrl a"
+    // "send", "new tab", "open new tab"
+    // Must be BEFORE open/close — "open new tab" would match parse_open_command.
+    // "cancel" and "never mind" are already handled by the greeting parser
+    // above (they return a Greeting with "Very well, sir." which is appropriate).
+    parse_live_command,
+    // --- App vs Browser preference commands ---
+    // "always open youtube in the browser", "always open the youtube app",
+    // "from now on open youtube in the browser", "clear preference for youtube"
+    parse_app_web_pref_command,
+    // --- Open app / URL ---
+    // "open whatsapp", "launch gemini", "start calculator", etc.
+    parse_open_command,
+    // --- Close app ---
+    // "close whatsapp", "quit chrome", "exit notepad"
+    parse_close_command,
+    // --- YouTube & Video Journal ---
+    // "search youtube for...", "summarize this video", "add this video to my journal"
+    parse_youtube_command,
+    // --- Search ---
+    // "search for cats", "google cats", "look up cats"
+    parse_search_command,
+];
+
+/// A ringing alarm: a bare "stop", "ok" or "I'm up" means the alarm, before any other meaning of "stop".
+fn parse_ringing_alarm(text: &str) -> Option<ParseResult> {
     if crate::alarm_ring::ringing() {
-        if let Some(cmd) = crate::voice_reminders::parse_alarm_off(&text, true) {
+        if let Some(cmd) = crate::voice_reminders::parse_alarm_off(text, true) {
             return Some(ParseResult {
                 intent: ParsedIntent::VoiceReminders { cmd },
                 confidence: 1.0,
@@ -916,61 +1131,60 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
             });
         }
     }
+    None
+}
 
-    // --- The window in front, and what NEXUS did last ("close it", "close everything", "undo that", "show numbers") ---
+/// The window in front, and what NEXUS did last ("close it", "close everything", "undo that", "show numbers").
+fn parse_window_in_front(text: &str) -> Option<ParseResult> {
     // Before the power and close-app parsers: "close all windows" was asked about as a shutdown, "close it" looked for an
     // app called "it".
-    if let Some(cmd) = crate::window_actions::parse(&text) {
+    if let Some(cmd) = crate::window_actions::parse(text) {
         if cmd == (crate::window_actions::Cmd::Place { app: None, place: "full".into() }) {
             return Some(local_label("system_maximize_window", serde_json::json!({})));
         }
         return Some(local_label(crate::window_actions::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
-    if let Some(cmd) = crate::screen_numbers::parse(&text) {
+    if let Some(cmd) = crate::screen_numbers::parse(text) {
         return Some(local_label(crate::screen_numbers::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
     // "Where is the save button", "circle the total": a mark on the screen, never a click. Before the places ("where is save").
-    if let Some(cmd) = crate::screen_point::parse(&text) {
+    if let Some(cmd) = crate::screen_point::parse(text) {
         return Some(local_label(crate::screen_point::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
     // "Click save in Notepad and seven in Calculator": several at once, only with the setting for it.
-    if let Some(parts) = crate::hands_run::parse(&text) {
+    if let Some(parts) = crate::hands_run::parse(text) {
         return Some(local_label(crate::hands_run::LABEL, serde_json::json!({ "parts": parts })));
     }
     // "Click the blue button next to search", "tick the second box": a control in the window in front.
     // "Open sign in options" is a page of the Windows settings.
     let page = text.strip_prefix("open ").is_some_and(|t| crate::windows_settings::page_for(t).is_some());
-    if let Some(cmd) = (!page).then(|| crate::click_target::parse(&crate::click_target::without_fillers(&text, crate::rephrase::bare))).flatten() {
+    if let Some(cmd) = (!page).then(|| crate::click_target::parse(&crate::click_target::without_fillers(text, crate::rephrase::bare))).flatten() {
         return Some(local_label(crate::click_target::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
-    if let Some(cmd) = crate::remembered_steps::parse(&text) {
+    if let Some(cmd) = crate::remembered_steps::parse(text) {
         return Some(local_label(crate::remembered_steps::LABEL, serde_json::to_value(cmd).unwrap_or_default()));
     }
+    None
+}
 
+/// The battery guard, and the pages of NEXUS and of Windows.
+fn parse_nexus_pages(text: &str) -> Option<ParseResult> {
     // --- Battery guard ("when the battery is under 5 percent stop claude and shut down the laptop") ---
     // Claimed first: the sentence contains "stop", "shut down" and an agent name, which other parsers would take.
-    if let Some(cmd) = crate::battery_guard::parse_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::BatteryGuardCommand { command: cmd.as_str() },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if let Some(cmd) = crate::battery_guard::parse_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::BatteryGuardCommand { command: cmd.as_str() }));
     }
 
     // --- Open Architecture Mapper ---
-    if is_architect_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::OpenArchitect,
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if is_architect_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::OpenArchitect));
     }
 
     // --- Fuzzy match for architecture mapper (STT mishearings) ---
     // faster-whisper tiny.en often mishears "architecture mapper" as:
     //   "octach at mapper", "architecture mapper", "arcade mapper", etc.
     // Check for the pattern: (open|launch|start|show) + <garbled> + "mapper"
-    if is_architect_fuzzy(&text) {
+    if is_architect_fuzzy(text) {
         return Some(ParseResult {
             intent: ParsedIntent::OpenArchitect,
             confidence: 0.85,
@@ -981,33 +1195,23 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     // --- Open Settings / Command Center ---
     // "open settings" / "show settings" / "open command center" / "open preferences"
     // "configure NEXUS" / "NEXUS settings" / "open config" / "show preferences"
-    if is_settings_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::OpenSettings,
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if is_settings_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::OpenSettings));
     }
 
     // --- Windows Settings pages ("show me bluetooth settings", "bluetooth settings", "check for windows
     // updates") -> the same open request "open bluetooth settings" makes; resolve_and_open_app opens the
     // ms-settings: page. Runs AFTER the Command Hub check, so bare "settings" stays NEXUS's own (plan 251).
     if cfg!(windows) {
-        if let Some(target) = crate::windows_settings::spoken_request(&text) {
-            return Some(ParseResult {
-                intent: ParsedIntent::OpenApp { target },
-                confidence: 1.0,
-                source: "deterministic".to_string(),
-            });
+        if let Some(target) = crate::windows_settings::spoken_request(text) {
+            return Some(ParseResult::sure(ParsedIntent::OpenApp { target }));
         }
     }
+    None
+}
 
-    // --- "analyse this PR" / "analyse the latest PR in zync": a PR pointed at, no number ---
-    if let Some(result) = parse_analyse_pr_pointer(&text) {
-        return Some(result);
-    }
-
-    // --- CodeRabbit Review shortcut commands ---
+/// "Coderabbit review this", "show coderabbit for pr 24".
+fn parse_coderabbit(text: &str) -> Option<ParseResult> {
     let cr_norm = text
         .replace("code rabbit", "coderabbit")
         .replace("coderrabbit", "coderabbit")
@@ -1015,12 +1219,12 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     let cr_clean = cr_norm.trim();
 
     if crate::coderabbit_phrases::is_ai_review_request(cr_clean) {
-        return Some(ParseResult { intent: ParsedIntent::AiReviewThis, confidence: 1.0, source: "deterministic".to_string() });
+        return Some(ParseResult::sure(ParsedIntent::AiReviewThis));
     }
 
     if cr_clean.contains("coderabbit") {
         if crate::coderabbit_phrases::is_coderabbit_review_request(cr_clean) {
-            return Some(ParseResult { intent: ParsedIntent::CodeRabbitReviewThis, confidence: 1.0, source: "deterministic".to_string() });
+            return Some(ParseResult::sure(ParsedIntent::CodeRabbitReviewThis));
         }
         // Check for specific PR number: e.g. "show coderabbit review for pr 24", "coderabbit pr 24", "check coderabbit 24"
         let pr_num = cr_clean
@@ -1040,144 +1244,82 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
         }
 
         // If no PR number was specified ("open coderabbit", "show coderabbit", "coderabbit", "coderabbit review", etc.):
-        return Some(ParseResult {
-            intent: ParsedIntent::OpenCodeRabbitHub,
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+        return Some(ParseResult::sure(ParsedIntent::OpenCodeRabbitHub));
     }
+    None
+}
 
-    // --- GitHub Dashboard & Feed commands ---
-    // High-priority interceptor: intercepts feed, issues, and org dashboard phrases
-    // BEFORE open_app, power_cmd, or app_registry can ever treat them as desktop app targets.
-    // PR list phrases are handled by parse_github_command above.
-    if let Some(result) = parse_github_dashboard_command(&text) {
-        return Some(result);
-    }
-
-    // --- "Shut down my laptop at 10 pm" / "in half an hour" ---
+/// "Shut down my laptop at 10 pm", "in half an hour".
+fn parse_timed_power(text: &str) -> Option<ParseResult> {
     // Strict: the whole sentence is a power command and a time. Before the parsers that know no time, so that it is never
     // done at once, and before the reminders ("set a timer for 10 minutes and shut down the laptop").
-    if let Some(cmd) = crate::power_timer::parse(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::TimedPower { cmd },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if let Some(cmd) = crate::power_timer::parse(text) {
+        return Some(ParseResult::sure(ParsedIntent::TimedPower { cmd }));
     }
+    None
+}
 
+/// Watching agents, their hooks, the held plan, and power now.
+fn parse_agents_and_power(text: &str) -> Option<ParseResult> {
     // --- "Watch this session, and if it is perfect shut down my laptop" ---
     // Claimed before the power and watch parsers (the sentence contains both) and before the compound
     // split, which would cut it at "then".
-    // A task for an agent AND a shutdown in one sentence: neither half may be dropped, so it is answered as two
-    // requests (`unmatched::Unmatched::TaskAndShutdown`).
-    if crate::agent_request::with_a_shutdown(&text).is_some() {
-        return None;
-    }
-    if let Some(plan) = crate::watch_power::parse(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::WatchThenPower {
-                agent: plan.agent,
-                kind: plan.kind.as_str().to_string(),
-                require_clean: plan.require_clean,
-                deadline_mins: plan.deadline_mins,
-                agents: plan.agents,
-                all: plan.all,
-                track_only: plan.track_only,
-                followup: plan.followup,
-            },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
-    }
-
-    // --- GitHub Dashboard & Feed commands ---
-    // High-priority interceptor: intercepts all feed, PR list, issues, and org dashboard phrases
-    // BEFORE open_app, power_cmd, or app_registry can ever treat them as desktop app targets.
-    if let Some(result) = parse_github_dashboard_command(&text) {
-        return Some(result);
+    if let Some(plan) = crate::watch_power::parse(text) {
+        return Some(ParseResult::sure(ParsedIntent::WatchThenPower {
+            agent: plan.agent,
+            kind: plan.kind.as_str().to_string(),
+            require_clean: plan.require_clean,
+            deadline_mins: plan.deadline_mins,
+            agents: plan.agents,
+            all: plan.all,
+            track_only: plan.track_only,
+            followup: plan.followup,
+        }));
     }
 
     // --- "hook up all agents" / "which agents are hooked up" ---
-    if let Some(action) = crate::agent_hooks::parse_all_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::AgentHookCommand { hook_action: action.as_str().to_string(), agent: "all".to_string() },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if let Some(action) = crate::agent_hooks::parse_all_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::AgentHookCommand { hook_action: action.as_str().to_string(), agent: "all".to_string() }));
     }
 
     // --- Agent Stop hooks ("hook up claude", "remove the codex hook", "is the claude hook installed") ---
-    if let Some((action, agent)) = crate::agent_hooks::parse_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::AgentHookCommand { hook_action: action.as_str().to_string(), agent: agent.name().to_string() },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if let Some((action, agent)) = crate::agent_hooks::parse_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::AgentHookCommand { hook_action: action.as_str().to_string(), agent: agent.name().to_string() }));
     }
 
     // --- Commands about the held plan ("cancel the shutdown plan", "what are you watching") ---
-    if let Some(cmd) = crate::power_plan::parse_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::WatchPlanCommand { command: cmd.as_str() },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if let Some(cmd) = crate::power_plan::parse_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::WatchPlanCommand { command: cmd.as_str() }));
     }
 
     // --- Power commands ("shut down my laptop") ---
     // BEFORE every close/open parser: "shut down" is also a close-app verb, and
     // "shut down my laptop" must never become close_app("my laptop").
-    if let Some(kind) = crate::power_cmd::parse(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::PowerAction { kind: kind.as_str().to_string() },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if let Some(kind) = crate::power_cmd::parse(text) {
+        return Some(ParseResult::sure(ParsedIntent::PowerAction { kind: kind.as_str().to_string() }));
     }
+    None
+}
 
-    // A bare power verb ("shut down", "turn it off") is ASKED about by the orchestrator, never acted on here.
-    // It must not reach the close-app parser either: speech-to-text wrote "Shut down." with a space and
-    // NEXUS answered "I couldn't find Down running, sir." (live log 2026-11-12 04:23:07).
-    // "Shut the laptop" may mean the lid: asked about too, and no app called "the laptop" is looked for.
-    if crate::power_cmd::parse_weak(&text).is_some() || crate::power_cmd::is_lid_phrase(&text) {
-        return None;
-    }
-
+/// Files (Action Kernel), and "open the last session again".
+fn parse_file_action_or_reopen(text: &str) -> Option<ParseResult> {
     // --- File actions (Action Kernel): delete/move/copy/rename/create/list/undo ---
     // Claimed before the open/close parsers; broad wipe phrases are claimed too so they are refused
     // locally instead of reaching a chat model.
-    if let Some(intent) = crate::action_kernel::voice::parse(&text) {
-        return Some(ParseResult { intent, confidence: 1.0, source: "deterministic".to_string() });
+    if let Some(intent) = crate::action_kernel::voice::parse(text) {
+        return Some(ParseResult::sure(intent));
     }
 
-    if is_reopen_session_command(&text) {
-        return Some(ParseResult {
-            intent: ParsedIntent::ReopenSession,
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+    if is_reopen_session_command(text) {
+        return Some(ParseResult::sure(ParsedIntent::ReopenSession));
     }
+    None
+}
 
-    // --- Social block/unblock commands ("block Ravi Kumar for 5 days on Instagram") ---
-    if let Some(result) = parse_social_block_command(&text) {
-        return Some(result);
-    }
-
-    // --- Foreground review and its later reference-bound recreation. These
-    // must win before generic coding and screen-analysis grammars. ---
-    if let Some(result) = parse_foreground_review_command(&text) {
-        return Some(result);
-    }
-
-    // --- Coding agent & localhost commands ("run this on localhost", "plan and create...") ---
-    if let Some(result) = parse_coding_command(&text) {
-        return Some(result);
-    }
-
-    // --- Spoken reminders and timers (a leave-by trip reminder is claimed by the directions parser below) ---
-    if parse_trip_reminder_command(&text).is_none() {
-        if let Some(cmd) = crate::voice_reminders::parse(&text) {
+/// Reminders and timers, except "remind me to leave for the airport at 5".
+fn parse_reminder_unless_trip(text: &str) -> Option<ParseResult> {
+    if parse_trip_reminder_command(text).is_none() {
+        if let Some(cmd) = crate::voice_reminders::parse(text) {
             return Some(ParseResult {
                 intent: ParsedIntent::VoiceReminders { cmd },
                 confidence: 1.0,
@@ -1185,284 +1327,16 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
             });
         }
     }
+    None
+}
 
-    // --- Executive assistant: voice reminders, college internship emails, and chat docs ---
-    if let Some(result) = parse_executive_assistant_commands(&text) {
-        return Some(result);
-    }
-
-    // --- Ghost cursor-control entry ---
-    // BEFORE ghostwriter: the bare mode word belongs to cursor control.
-    // A miss here must not fall through to dictation (strict exact match
-    // inside parse_ghost_control_entry returns None on trailing words).
-    if let Some(result) = parse_ghost_control_entry(&text) {
-        return Some(result);
-    }
-    if let Some(result) = parse_ghost_control_exit(&text) {
-        return Some(result);
-    }
-    // --- The writer by name: ahead of the control modes below, which read "start ghost writer" as Ghost Mode ---
+/// "Ghost writer" by name.
+fn parse_ghostwriter_by_name(text: &str) -> Option<ParseResult> {
     if text.contains("ghost writer") || text.contains("ghostwriter") {
-        if let Some(result) = parse_ghostwriter_entry(&text) {
+        if let Some(result) = parse_ghostwriter_entry(text) {
             return Some(result);
         }
     }
-    // --- Hand mode (camera pointer): strict exact phrases, like Ghost control ---
-    if let Some(result) = parse_hand_mode(&text) {
-        return Some(result);
-    }
-    // --- Control modes in the user's own words ("i want to control the cursor", "take control of my
-    // laptop"): who acts + what is controlled + how decides Hand vs Ghost; unclear = ask. ---
-    if let Some(result) = crate::mode_intent::parse(&text) {
-        return Some(result);
-    }
-
-    // --- Timetable (P4) ---
-    // BEFORE screen analysis and the typing enclave: "analyse this and add
-    // section 2 to my timetable" is a timetable command, not a screen tour.
-    if let Some(result) = parse_timetable_command(&text) {
-        return Some(result);
-    }
-    // --- Inbox + calendar (P5): "any important emails", "that's not
-    // important", "what's on my calendar", "add X to my calendar …". ---
-    if let Some(result) = parse_mail_calendar_command(&text) {
-        return Some(result);
-    }
-    // --- AlertCenter voice commands: open, read, dismiss, mute ---
-    if let Some(result) = parse_alert_command(&text) {
-        return Some(result);
-    }
-    // --- Leave-by reminder for a trip ("remind me to leave for the airport at 5") ---
-    if let Some(result) = parse_trip_reminder_command(&text) {
-        return Some(result);
-    }
-    // --- Changes to the open route ("make it walking", "avoid tolls", "next step") ---
-    if let Some(result) = parse_route_follow_up(&text) {
-        return Some(result);
-    }
-    // --- Directions ("directions to X", "how do I get to X") ---
-    if let Some(result) = parse_directions_command(&text) {
-        return Some(result);
-    }
-    // --- Places ("nearest pharmacy", "coffee near me") ---
-    if let Some(result) = parse_places_command(&text) {
-        return Some(result);
-    }
-    // --- One named place ("where is the Charminar", "when is the Charminar", "is the museum open") ---
-    if let Some(result) = parse_place_info_command(&text) {
-        return Some(result);
-    }
-    // --- WhatsApp priority people (P6): "read that message", "make Asha a
-    // VIP", "who are my priority people". Narrow phrases only. ---
-    if let Some(result) = parse_whatsapp_people_command(&text) {
-        return Some(result);
-    }
-
-    // --- Ghostwriter (voice typing) ---
-    // Must precede greeting/media: "write this down" is dictation, not chat.
-    if let Some(result) = parse_ghostwriter_entry(&text) {
-        return Some(result);
-    }
-
-    // --- Screen control (click Nth option, Nth tab) ---
-    // Must precede live/open: "press the 3rd button" is grounding, not a
-    // hotkey; "open 4th tab" is a tab switch, not an app.
-    if let Some(result) = parse_screen_command(&text) {
-        return Some(result);
-    }
-
-    // --- Media Control ---
-    if let Some(media) = parse_media(&text) {
-        return Some(ParseResult {
-            intent: media,
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
-    }
-
-    // --- Greetings / conversational replies (local, no Worker round-trip) ---
-    if let Some(result) = parse_greeting(&text) {
-        return Some(result);
-    }
-
-    // --- Memory audit & forget (M0) ---
-    // "what do you remember", "forget my birthday", "forget everything".
-    // Local-only commands: precede the typing enclave so they never get
-    // dictated, and precede analyse/github so "forget ..." never routes
-    // to cloud. (Active dictation sessions still win at the orchestrator
-    // level — this chain only runs for command turns.)
-    if let Some(result) = parse_memory_command(&text) {
-        return Some(result);
-    }
-
-    // --- Persona tone switch & honest counsel (F0/F1b) ---
-    // "talk like a friend" / "be formal" / "i want to share something" /
-    // "was i right to ...". Local routing decisions (never cloud): precede
-    // the typing enclave so commands never get dictated.
-    if let Some(result) = parse_persona_command(&text) {
-        return Some(result);
-    }
-    if let Some(result) = parse_share_concern_command(&text) {
-        return Some(result);
-    }
-
-    // --- Direct In-App Typing & Chat Dictation (Unbreakable) ---
-    // "type so it analysis for the servx right send it to as soon as possible"
-    // Must precede analyse/github commands so text payloads containing "analysis",
-    // "servx", "send", "pr" never misfire as repo or action commands.
-    if let Some(result) = parse_type_dictation_command(&text) {
-        return Some(result);
-    }
-
-    // --- "Analyse this email" (open email on screen). Must precede parse_screen_analysis_command. ---
-    if let Some(result) = parse_analyse_this_email_command(&text) {
-        return Some(result);
-    }
-
-    // --- Reverse engineer this website / app (Feature 152) ---
-    // "nexus reverse engineer this website", "what is this site built with".
-    // Must precede parse_screen_analysis_command so a stack question is not a screen tour.
-    if let Some(result) = parse_reverse_engineer_command(&text) {
-        return Some(result);
-    }
-
-    // --- Screen Analysis & Visual Research ---
-    // "nexus analyse the screen", "analyse the screen", "explain what is on my screen"
-    // Must precede parse_analyse_command so "analyse the screen" is not treated as a repo.
-    // --- "Analyse this" with no name: whatever is on screen (not a repo called "this"). ---
-    if let Some(result) = parse_analyse_deictic_command(&text) {
-        return Some(result);
-    }
-    if let Some(result) = parse_screen_analysis_command(&text) {
-        return Some(result);
-    }
-
-    // --- Screen Annotation & Architecture Drawing (Feature 87) ---
-    // "annotate my screen", "draw on the screen", "create architecture diagram"
-    // Must precede parse_analyse_command so "draw architecture..." stays local.
-    if let Some(result) = parse_screen_annotation_command(&text) {
-        return Some(result);
-    }
-
-    // --- Analyse commands ---
-    // "analyse PR 23 servx", "analyse pr 23 in servx", "analyse pull request 23 servx"
-    // "analyse servx repo", "analyse servx", "analyse owner/repo"
-    // "analyse repo servx", "analyse the repo servx"
-    // "analyse the pr in zync" (latest PR, no number)
-    // "analyse the pr by ravi in servx" (latest PR by author)
-    if let Some(result) = parse_analyse_command(&text) {
-        return Some(result);
-    }
-
-    // --- Branch commands ---
-    // "check the latest branch of servx created by anita"
-    // "check latest branch by anita in servx"
-    // "show the latest branch of servx by anita"
-    // "what is the latest branch of servx created by anita"
-    if let Some(result) = parse_branch_command(&text) {
-        return Some(result);
-    }
-
-    // --- Social: send WhatsApp message ---
-    // "send mom a whatsapp message saying i'll be late",
-    // "whatsapp dad saying i'm coming", "message mom on whatsapp saying hi"
-    // Must be BEFORE parse_whatsapp_command — "whatsapp mom saying X" would
-    // otherwise match the "whatsapp " prefix and swallow the whole message
-    // as the contact name.
-    if let Some(result) = parse_send_whatsapp_message(&text) {
-        return Some(result);
-    }
-
-    // --- WhatsApp chat (must be BEFORE open command ΓÇö "open chat with X" would match open) ---
-    // "open chat with asha", "message asha on whatsapp", "chat with mom"
-    if let Some(result) = parse_whatsapp_command(&text) {
-        return Some(result);
-    }
-
-    // --- GitHub commands ---
-    // "merge PR 23 in owner/repo", "approve PR 5 in servx",
-    // "close PR 10 in zync", "list PRs in owner/repo",
-    // "add user X as collaborator to owner/repo", etc.
-    // Must be BEFORE open/close app — "close PR 10" and "show PR 42"
-    // would match close_app / open_app respectively.
-    if let Some(result) = parse_github_command(&text) {
-        return Some(result);
-    }
-
-    // --- Commerce: order food (Swiggy) ---
-    // "order pizza from dominos", "order food from swiggy",
-    // "order biryani", "get food from swiggy"
-    if let Some(result) = parse_order_food(&text) {
-        return Some(result);
-    }
-
-    // --- Commerce: product search (Amazon) ---
-    // "search for sony headphones on amazon",
-    // "find wireless earbuds on amazon", "amazon search for laptop"
-    if let Some(result) = parse_search_product(&text) {
-        return Some(result);
-    }
-
-    // --- Dictation mode commands ---
-    // "start typing", "type whatever i say", "type line by line", "stop typing"
-    if let Some(result) = parse_dictation_command(&text) {
-        return Some(result);
-    }
-
-    // --- Browser Search / Search bar focus ---
-    // "search", "search bar", "focus address bar", "search in browser <query>"
-    if let Some(result) = parse_browser_search_command(&text) {
-        return Some(result);
-    }
-
-    // --- Screen Email Watcher ---
-    // "update me whenever there is any update on the deadline or anything for this email"
-    // "watch this email for deadline changes", "track this email"
-    if let Some(result) = parse_watch_screen_email_command(&text) {
-        return Some(result);
-    }
-
-    // --- Live mode commands ---
-    // "type hello world", "press enter", "press ctrl a"
-    // "send", "new tab", "open new tab"
-    // Must be BEFORE open/close — "open new tab" would match parse_open_command.
-    // "cancel" and "never mind" are already handled by the greeting parser
-    // above (they return a Greeting with "Very well, sir." which is appropriate).
-    if let Some(result) = parse_live_command(&text) {
-        return Some(result);
-    }
-
-    // --- App vs Browser preference commands ---
-    // "always open youtube in the browser", "always open the youtube app",
-    // "from now on open youtube in the browser", "clear preference for youtube"
-    if let Some(result) = parse_app_web_pref_command(&text) {
-        return Some(result);
-    }
-
-    // --- Open app / URL ---
-    // "open whatsapp", "launch gemini", "start calculator", etc.
-    if let Some(result) = parse_open_command(&text) {
-        return Some(result);
-    }
-
-    // --- Close app ---
-    // "close whatsapp", "quit chrome", "exit notepad"
-    if let Some(result) = parse_close_command(&text) {
-        return Some(result);
-    }
-
-    // --- YouTube & Video Journal ---
-    // "search youtube for...", "summarize this video", "add this video to my journal"
-    if let Some(result) = parse_youtube_command(&text) {
-        return Some(result);
-    }
-
-    // --- Search ---
-    // "search for cats", "google cats", "look up cats"
-    if let Some(result) = parse_search_command(&text) {
-        return Some(result);
-    }
-
     None
 }
 
@@ -5355,724 +5229,197 @@ fn join_project_name(text: &str, known: impl FnOnce() -> Vec<String>) -> Option<
 }
 
 fn parse_github_sentence(text: &str) -> Option<ParseResult> {
-    use crate::github_cmd::{CollaboratorPermission, GitHubCommand, MergeMethod, OrgRole};
+    parse_pr_sentence(text)
+        .or_else(|| parse_pr_list_sentence(text))
+        .or_else(|| parse_pr_change_sentence(text))
+        .or_else(|| parse_github_people_sentence(text))
+        .or_else(|| parse_github_repo_sentence(text))
+}
 
-    // Helper: extract "in <owner/repo>" or "in <repo>" from the end of text.
-    // Returns (repo, remaining_text_before_in).
-    let extract_repo = |t: &str| -> Option<(String, String)> {
-        // Try "in <owner/repo>" pattern
-        if let Some(pos) = t.rfind(" in ") {
-            let repo_part = t[pos + 4..].trim();
-            let repo = clean_repo_name(repo_part);
-            if !repo.is_empty() {
-                return Some((repo, t[..pos].trim().to_string()));
-            }
-        }
-        // Try "for <owner/repo>"
-        if let Some(pos) = t.rfind(" for ") {
-            let repo_part = t[pos + 5..].trim();
-            let repo = clean_repo_name(repo_part);
-            if !repo.is_empty() {
-                return Some((repo, t[..pos].trim().to_string()));
-            }
-        }
-        None
-    };
+fn github(command: crate::github_cmd::GitHubCommand, confidence: f32) -> Option<ParseResult> {
+    Some(ParseResult::scored(ParsedIntent::GitHubCommand { command }, confidence))
+}
 
+/// The repository after the last "in" or "for".
+fn trailing_repo(text: &str) -> Option<String> {
+    [" in ", " for "]
+        .iter()
+        .filter_map(|word| Some(clean_repo_name(text[text.rfind(word)? + word.len()..].trim())))
+        .find(|repo| !repo.is_empty())
+}
+
+/// One pull request by its number. Without a repository only "find pr 7" is a command here.
+fn parse_pr_sentence(text: &str) -> Option<ParseResult> {
+    use crate::github_cmd::{GitHubCommand as Cmd, MergeMethod};
     // "find pr 7", "which repo has pull request 7": looked up in the owner's projects, never on the web
     if let Some(caps) = regex_captures(text, r"^(?:find|search|search for|look for|where is|(?:in )?which (?:repo|repository|project) (?:has|is))\s+(?:the\s+)?(?:pr|pull\s+request)\s*(?:number\s*)?#?\s*(\d+)(?:\s+in)?$") {
-        return Some(ParseResult {
-            intent: ParsedIntent::GitHubCommand { command: GitHubCommand::FindPr { pr_number: caps[1].parse().ok()? } },
-            confidence: 1.0,
-            source: "deterministic".to_string(),
-        });
+        return github(Cmd::FindPr { pr_number: caps[1].parse().ok()? }, 1.0);
     }
+    // "squash merge PR 23 in owner/repo", "list pr files for 23 in zync"
+    let caps = regex_captures(
+        text,
+        r"^(?:(squash|rebase)\s+(merge)|(merge|approve|close|get|show|tell\s+me\s+about|revert))\s+(?:pr|pull\s+request)\s*#?\s*(\d+)\s+in\s+(\S+)$",
+    )
+    .or_else(|| regex_captures(text, r"^()()(list\s+pr\s+files)\s+(?:for\s+)?(?:pr\s+)?#?\s*(\d+)\s+in\s+(\S+)$"))?;
+    let pr_number: u64 = caps[4].parse().ok()?;
+    let repo = Some(clean_repo_name(&caps[5])).filter(|r| !r.is_empty())?;
+    let method = match caps.get(1).map(|m| m.as_str()) {
+        Some("squash") => MergeMethod::Squash,
+        Some("rebase") => MergeMethod::Rebase,
+        _ => MergeMethod::Merge,
+    };
+    let command = match caps.get(3).map_or("merge", |m| m.as_str()) {
+        "merge" => Cmd::MergePr { repo, pr_number, method },
+        "approve" => Cmd::ApprovePr { repo, pr_number },
+        "close" => Cmd::ClosePr { repo, pr_number },
+        "revert" => Cmd::RevertPr { repo, pr_number, title: None },
+        files if files.starts_with("list") => Cmd::ListPrFiles { repo, pr_number },
+        _ => Cmd::GetPr { repo, pr_number },
+    };
+    github(command, 0.95)
+}
 
-    // --- Merge PR ---
-    // "merge PR 23 in owner/repo"
-    // "squash merge PR 23 in owner/repo"
-    // "rebase merge PR 23 in owner/repo"
-    if let Some(caps) = regex_captures(text, r"^(?:(squash|rebase)\s+)?merge\s+(?:pr|pull\s+request)\s*#?\s*(\d+)(?:\s+in\s+(\S+))?$") {
-        let method = match caps.get(1).map(|m| m.as_str()) {
-            Some("squash") => MergeMethod::Squash,
-            Some("rebase") => MergeMethod::Rebase,
-            _ => MergeMethod::Merge,
-        };
-        let pr_number: u64 = caps[2].parse().ok()?;
-        let repo = if let Some(r) = caps.get(3) {
-            clean_repo_name(r.as_str())
-        } else {
-            // Try "in <repo>" from full text
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::MergePr { repo, pr_number, method },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::MergePr { repo, pr_number, method },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Approve PR ---
-    if let Some(caps) = regex_captures(text, r"^approve\s+(?:pr|pull\s+request)\s*#?\s*(\d+)(?:\s+in\s+(\S+))?$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ApprovePr { repo, pr_number },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ApprovePr { repo, pr_number },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Close PR ---
-    if let Some(caps) = regex_captures(text, r"^close\s+(?:pr|pull\s+request)\s*#?\s*(\d+)(?:\s+in\s+(\S+))?$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ClosePr { repo, pr_number },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ClosePr { repo, pr_number },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Get PR ---
-    if let Some(caps) = regex_captures(text, r"^(?:get|show|tell\s+me\s+about)\s+(?:pr|pull\s+request)\s*#?\s*(\d+)(?:\s+in\s+(\S+))?$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::GetPr { repo, pr_number },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::GetPr { repo, pr_number },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // GitHub feed/dashboard/overview phrases are handled by parse_github_dashboard_command
-    // which runs later. Do not intercept them here.
-
-    // --- List PRs ---
-    // Natural language patterns: "give me the pr list", "show live prs",
-    // "show open prs", "latest prs", "what prs are open", "open pr list", etc.
-    // These all map to ListPrs with a state filter.
-    // "open pr list" is included because STT often transcribes "show" as "open"
-    // and the user means "open the PR list sidebar", not "open an app called pr list".
-    // "pull request(s)" is a full alternative to "prs" ("show me the pull
-    // requests"), and trailing "and all / all of them / everything" is
-    // tolerated ("show me the pull requests and all").
-    if let Some(caps) = regex_captures(text, r"^(?:give\s+me\s+(?:the\s+)?|show\s+(?:me\s+)?(?:the\s+)?|get\s+(?:me\s+)?(?:the\s+)?|tell\s+me\s+(?:the\s+)?|what\s+(?:are\s+|is\s+)?(?:the\s+)?|open\s+(?:the\s+)?|view\s+(?:the\s+)?|fetch\s+(?:me\s+)?(?:the\s+)?|display\s+(?:the\s+)?|bring\s+(?:me\s+)?(?:the\s+)?|pull\s+up\s+(?:the\s+)?)?(?:(open|closed|all|live|latest|active|merged)\s+)?(?:the\s+)?(?:prs?(?:\s+list)?|pull\s+requests?(?:\s+list)?)(?:\s+(?:and\s+)?all(?:\s+of\s+them)?|\s+everything)?(?:\s+in\s+(\S+))?(?:\s+(?:and\s+)?all(?:\s+of\s+them)?|\s+everything)?$") {
-        let raw_state = caps.get(1).map(|m| m.as_str().trim()).unwrap_or("open");
-        let state = match raw_state {
-            "live" | "active" | "open" => "open",
-            "closed" => "closed",
-            "all" => "all",
-            "latest" => "open", // latest implies most recent open PRs
-            "merged" => "closed", // merged PRs are closed
-            _ => "open",
-        }.to_string();
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            // Try "in <repo>" / "for <repo>" from text
-            if let Some((repo, _)) = extract_repo(text) {
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                    },
-                    confidence: 0.9,
-                    source: "deterministic".to_string(),
-                });
-            }
-            // No repo in text — try auto-detection (browser URL, etc.)
-            if let Some(repo_id) = crate::architect::get_active_repo_url() {
-                let repo = format!("{}/{}", repo_id.owner, repo_id.repo);
-                tracing::info!(
-                    "[intent_parser] ListPrs: auto-detected repo '{}'",
-                    repo
-                );
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                    },
-                    confidence: 0.85,
-                    source: "deterministic".to_string(),
-                });
-            }
-            // No repo found at all — return with empty repo, let the GitHub
-            // subsystem handle the error or use a default repo
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListPrs { repo: String::new(), state },
-                },
-                confidence: 0.7,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- "what prs are open" / "which prs are open" / "are there any open prs" ---
-    // Different word order: state comes AFTER "prs"
-    if let Some(caps) = regex_captures(text, r"^(?:what|which|any)\s+prs?\s+(?:are\s+)?(?:(open|closed|all|live|active))?(?:\s+in\s+(\S+))?$") {
-        let raw_state = caps.get(1).map(|m| m.as_str().trim()).unwrap_or("open");
-        let state = match raw_state {
-            "live" | "active" | "open" => "open",
-            "closed" => "closed",
+/// The list of pull requests. GitHub feed, dashboard and overview phrases belong to `parse_github_dashboard_command`.
+fn parse_pr_list_sentence(text: &str) -> Option<ParseResult> {
+    use crate::github_cmd::GitHubCommand::ListPrs;
+    // The repository open in the browser, or none: then the list covers the whole account.
+    let open_repo = || crate::architect::get_active_repo_url().map(|r| format!("{}/{}", r.owner, r.repo));
+    let patterns = [
+        // "give me the pr list", "show live prs", "latest prs", "show me the pull requests and all". "open pr list" too:
+        // speech-to-text often writes "open" for "show".
+        r"^(?:give\s+me\s+(?:the\s+)?|show\s+(?:me\s+)?(?:the\s+)?|get\s+(?:me\s+)?(?:the\s+)?|tell\s+me\s+(?:the\s+)?|what\s+(?:are\s+|is\s+)?(?:the\s+)?|open\s+(?:the\s+)?|view\s+(?:the\s+)?|fetch\s+(?:me\s+)?(?:the\s+)?|display\s+(?:the\s+)?|bring\s+(?:me\s+)?(?:the\s+)?|pull\s+up\s+(?:the\s+)?)?(?:(open|closed|all|live|latest|active|merged)\s+)?(?:the\s+)?(?:prs?(?:\s+list)?|pull\s+requests?(?:\s+list)?)(?:\s+(?:and\s+)?all(?:\s+of\s+them)?|\s+everything)?(?:\s+in\s+(\S+))?(?:\s+(?:and\s+)?all(?:\s+of\s+them)?|\s+everything)?$",
+        // "what prs are open": the state comes after "prs"
+        r"^(?:what|which|any)\s+prs?\s+(?:are\s+)?(?:(open|closed|all|live|active))?(?:\s+in\s+(\S+))?$",
+        // "list closed prs in zync"
+        r"^list\s+(open\s+|closed\s+|all\s+)?prs?(?:\s+in\s+(\S+))?$",
+    ];
+    for caps in patterns.iter().filter_map(|pattern| regex_captures(text, pattern)) {
+        let state = match caps.get(1).map_or("open", |m| m.as_str().trim()) {
+            "closed" | "merged" => "closed",
             "all" => "all",
             _ => "open",
-        }.to_string();
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            if let Some((repo, _)) = extract_repo(text) {
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                    },
-                    confidence: 0.9,
-                    source: "deterministic".to_string(),
-                });
-            }
-            if let Some(repo_id) = crate::architect::get_active_repo_url() {
-                let repo = format!("{}/{}", repo_id.owner, repo_id.repo);
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                    },
-                    confidence: 0.85,
-                    source: "deterministic".to_string(),
-                });
-            }
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListPrs { repo: String::new(), state },
-                },
-                confidence: 0.7,
-                source: "deterministic".to_string(),
-            });
+        }
+        .to_string();
+        let (repo, confidence) = match caps.get(2) {
+            Some(named) => (clean_repo_name(named.as_str()), 0.95),
+            None => open_repo().map_or((String::new(), 0.7), |repo| (repo, 0.85)),
         };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
+        if caps.get(2).is_none() || !repo.is_empty() {
+            return github(ListPrs { repo, state }, confidence);
         }
     }
 
-    // Original pattern: "list (open|closed|all) prs in <repo>"
-    if let Some(caps) = regex_captures(text, r"^list\s+(open\s+|closed\s+|all\s+)?prs?(?:\s+in\s+(\S+))?$") {
-        let state = caps.get(1).map(|m| m.as_str().trim()).unwrap_or("open").to_string();
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            // Try "in <repo>" / "for <repo>" from text
-            if let Some((repo, _)) = extract_repo(text) {
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                    },
-                    confidence: 0.9,
-                    source: "deterministic".to_string(),
-                });
-            }
-            // No repo in text — try auto-detection
-            if let Some(repo_id) = crate::architect::get_active_repo_url() {
-                let repo = format!("{}/{}", repo_id.owner, repo_id.repo);
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                    },
-                    confidence: 0.85,
-                    source: "deterministic".to_string(),
-                });
-            }
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListPrs { repo: String::new(), state },
-                },
-                confidence: 0.7,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: crate::github_cmd::GitHubCommand::ListPrs { repo, state },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Fuzzy "list" fallback ---
-    // Catches STT mishearings where the user said "show me the pr list" or
-    // "list prs" but STT heard something like "so you have to list" or
-    // "show me the list". If the transcript contains "list" and doesn't
-    // match any other pattern, try ListPrs with auto-detected repo.
-    // This is a low-confidence fallback (0.6) — the brain/NLU can override.
-    // IMPORTANT: This must NOT catch "list branches", "list releases", etc.
-    // Those have their own patterns below. We exclude them here.
+    // A misheard "list prs" ("so you have to list"). Low confidence, so the model can still decide otherwise.
     // Only the WORD "list", and only in a sentence about pull requests or about nothing else: until 2026-12-26 "play my
     // playlist" and "she is a journalist" opened the pull requests too.
-    if is_vague_pr_list(text) {
-        let lower = text.to_lowercase();
-        // Skip if it looks like a different list command or non-PR list
-        if lower.contains("to do") || lower.contains("todo") || lower.contains("shopping")
-            || lower.contains("bucket") || lower.contains("wait") || lower.contains("listen")
-            || lower.contains("branch") || lower.contains("release")
-            || lower.contains("workflow") || lower.contains("collaborator")
-            || lower.contains("file") || lower.contains("member")
-            || lower.contains("run") || lower.contains("pr files") {
-            // Not a PR list command — let the specific patterns handle it
-        } else {
-            // Try "in <repo>" / "for <repo>" first
-            if let Some((repo, _)) = extract_repo(text) {
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: GitHubCommand::ListPrs {
-                            repo,
-                            state: "open".to_string(),
-                        },
-                    },
-                    confidence: 0.6,
-                    source: "deterministic-fuzzy".to_string(),
-                });
-            }
-            // No repo in text — try auto-detection (browser URL, clipboard, etc.)
-            // This is a blocking call, so we do it last.
-            if let Some(repo_id) = crate::architect::get_active_repo_url() {
-                let repo = format!("{}/{}", repo_id.owner, repo_id.repo);
-                tracing::info!(
-                    "[intent_parser] fuzzy 'list' fallback: auto-detected repo '{}'",
-                    repo
-                );
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: GitHubCommand::ListPrs {
-                            repo,
-                            state: "open".to_string(),
-                        },
-                    },
-                    confidence: 0.6,
-                    source: "deterministic-fuzzy".to_string(),
-                });
-            }
-            // No repo found at all — return with empty repo for account-wide
-            // PR search. Without this, "show me the pr list" (no repo) falls
-            // through to Unknown even though it contains "list".
-            tracing::info!(
-                "[intent_parser] fuzzy 'list' fallback: no repo detected, returning account-wide ListPrs"
-            );
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListPrs {
-                        repo: String::new(),
-                        state: "open".to_string(),
-                    },
-                },
-                confidence: 0.6,
-                source: "deterministic-fuzzy".to_string(),
-            });
-        }
+    const OTHER_LISTS: [&str; 12] = [
+        "to do", "todo", "shopping", "bucket", "wait", "listen", "branch", "release", "workflow", "collaborator", "file",
+        "member",
+    ];
+    let lower = text.to_lowercase();
+    if !is_vague_pr_list(text) || lower.contains("run") || OTHER_LISTS.iter().any(|w| lower.contains(w)) {
+        return None;
     }
+    let repo = trailing_repo(text).or_else(open_repo).unwrap_or_default();
+    github(ListPrs { repo, state: "open".into() }, 0.6)
+        .map(|r| ParseResult { source: "deterministic-fuzzy".to_string(), ..r })
+}
 
-    // --- List PR files ---
-    // "list pr files for PR <num> in <repo>" or "list pr files <num> in <repo>"
-    if let Some(caps) = regex_captures(text, r"^list\s+pr\s+files\s+(?:for\s+)?(?:pr\s+)?#?\s*(\d+)(?:\s+in\s+(\S+))?$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListPrFiles { repo, pr_number },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListPrFiles { repo, pr_number },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Update branch ---
+/// Bring a pull request up to date, or comment on it.
+fn parse_pr_change_sentence(text: &str) -> Option<ParseResult> {
+    use crate::github_cmd::GitHubCommand::{CommentPr, UpdateBranch};
     if let Some(rest) = text.strip_prefix("update branch ") {
-        let rest = rest.trim_start_matches("for ").trim();
-        let rest = rest.trim_start_matches("pr ").trim();
-        if let Some(pr_number) = rest.split_whitespace().next().and_then(|n| n.parse::<u64>().ok()) {
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::UpdateBranch { repo, pr_number },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
+        let rest = rest.trim_start_matches("for ").trim().trim_start_matches("pr ").trim();
+        let pr_number = rest.split_whitespace().next()?.parse().ok()?;
+        return github(UpdateBranch { repo: trailing_repo(text)?, pr_number }, 0.9);
+    }
+    let comment = |repo: &str, pr_number, body: &str, confidence| {
+        let (repo, body) = (clean_repo_name(repo), body.trim().to_string());
+        if repo.is_empty() || body.is_empty() { None } else { github(CommentPr { repo, pr_number, body }, confidence) }
+    };
+    let caps = regex_captures(text, r"^comment\s+on\s+(?:pr|pull\s+request)\s*#?\s*(\d+)\s+(.+)$")?;
+    let (pr_number, rest) = (caps[1].parse().ok()?, caps[2].trim());
+    // "comment on pr 7 in zync looks good"
+    if let Some(named) = regex_captures(rest, r"^in\s+(\S+)\s+(.+)$") {
+        if let Some(found) = comment(&named[1], pr_number, &named[2], 0.95) {
+            return Some(found);
         }
     }
+    // "comment on pr 7 zync in looks good"
+    if let Some(found) = rest.split_once(" in ").and_then(|(repo, body)| comment(repo.trim(), pr_number, body, 0.9)) {
+        return Some(found);
+    }
+    github(CommentPr { repo: trailing_repo(text)?, pr_number, body: rest.to_string() }, 0.85)
+}
 
-    // --- Revert PR ---
-    if let Some(caps) = regex_captures(text, r"^revert\s+(?:pr|pull\s+request)\s*#?\s*(\d+)(?:\s+in\s+(\S+))?$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let repo = if let Some(r) = caps.get(2) {
-            clean_repo_name(r.as_str())
-        } else {
-            return extract_repo(text).map(|(repo, _)| ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::RevertPr { repo, pr_number, title: None },
-                },
-                confidence: 0.9,
-                source: "deterministic".to_string(),
-            });
-        };
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::RevertPr { repo, pr_number, title: None },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Comment on PR ---
-    // "comment on PR <num> in <repo> <body>" or "comment on PR <num> <body>"
-    if let Some(caps) = regex_captures(text, r"^comment\s+on\s+(?:pr|pull\s+request)\s*#?\s*(\d+)\s+in\s+(\S+)\s+(.+)$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let repo = clean_repo_name(&caps[2]);
-        let body = caps[3].trim().to_string();
-        if !repo.is_empty() && !body.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::CommentPr { repo, pr_number, body },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-    // "comment on PR <num> <body>" (repo extracted from context)
-    if let Some(caps) = regex_captures(text, r"^comment\s+on\s+(?:pr|pull\s+request)\s*#?\s*(\d+)\s+(.+)$") {
-        let pr_number: u64 = caps[1].parse().ok()?;
-        let rest = caps[2].trim();
-        // Try to split "in <repo> <body>" from "<body>"
-        if let Some(pos) = rest.find(" in ") {
-            let repo = clean_repo_name(&rest[..pos].trim());
-            let body = rest[pos + 4..].trim().to_string();
-            if !repo.is_empty() && !body.is_empty() {
-                return Some(ParseResult {
-                    intent: ParsedIntent::GitHubCommand {
-                        command: GitHubCommand::CommentPr { repo, pr_number, body },
-                    },
-                    confidence: 0.9,
-                    source: "deterministic".to_string(),
-                });
-            }
-        }
-        // No "in <repo>" — try extracting repo from full text
-        return extract_repo(text).map(|(repo, _)| ParseResult {
-            intent: ParsedIntent::GitHubCommand {
-                command: GitHubCommand::CommentPr { repo, pr_number, body: rest.to_string() },
-            },
-            confidence: 0.85,
-            source: "deterministic".to_string(),
-        });
-    }
-
-    // --- Add collaborator ---
-    // "add <user> as collaborator to <repo>" or "add <user> as admin to <repo>"
-    // Also: "add <user> as admin to <repo>" (without "collaborator" keyword)
+/// Who may work on a repository, and who is in an organisation.
+fn parse_github_people_sentence(text: &str) -> Option<ParseResult> {
+    use crate::github_cmd::{CollaboratorPermission as May, GitHubCommand as Cmd, OrgRole};
+    let named = |repo: &str| Some(clean_repo_name(repo)).filter(|r| !r.is_empty());
+    // "add anita as admin to zync", "add anita as collaborator to zync"
     if let Some(caps) = regex_captures(text, r"^add\s+(\S+)\s+as\s+(admin|push|pull|triage|maintain)?\s*(?:collaborator\s+)?to\s+(\S+)$") {
-        let username = caps[1].to_string();
-        let permission = match caps.get(2).map(|m| m.as_str().trim()) {
-            Some("admin") => CollaboratorPermission::Admin,
-            Some("push") => CollaboratorPermission::Push,
-            Some("pull") => CollaboratorPermission::Pull,
-            Some("triage") => CollaboratorPermission::Triage,
-            Some("maintain") => CollaboratorPermission::Maintain,
-            _ => CollaboratorPermission::Push,
+        let permission = match caps.get(2).map(|m| m.as_str()) {
+            Some("admin") => May::Admin,
+            Some("pull") => May::Pull,
+            Some("triage") => May::Triage,
+            Some("maintain") => May::Maintain,
+            _ => May::Push,
         };
-        let repo = clean_repo_name(&caps[3]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::AddCollaborator { repo, username, permission },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
+        return github(Cmd::AddCollaborator { repo: named(&caps[3])?, username: caps[1].to_string(), permission }, 0.95);
     }
-
-    // --- Remove collaborator ---
-    // "remove <user> from <repo>" or "remove <user> as collaborator from <repo>"
     if let Some(caps) = regex_captures(text, r"^remove\s+(\S+)\s+(?:as\s+)?(?:collaborator\s+)?from\s+(\S+)$") {
-        let username = caps[1].to_string();
-        let repo = clean_repo_name(&caps[2]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::RemoveCollaborator { repo, username },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
+        return github(Cmd::RemoveCollaborator { repo: named(&caps[2])?, username: caps[1].to_string() }, 0.95);
     }
-
-    // --- List collaborators ---
-    if let Some(caps) = regex_captures(text, r"^list\s+collaborators\s+in\s+(\S+)$") {
-        let repo = clean_repo_name(&caps[1]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListCollaborators { repo },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Add org member ---
-    // "add <user> to org <org>" or "add <user> as admin to org <org>"
+    // "add anita as admin to org nexus"
     if let Some(caps) = regex_captures(text, r"^add\s+(\S+)\s+(?:as\s+(admin|member)\s+)?to\s+org\s+(\S+)$") {
-        let username = caps[1].to_string();
-        let role = match caps.get(2).map(|m| m.as_str()) {
-            Some("admin") => OrgRole::Admin,
-            _ => OrgRole::Member,
-        };
-        let org = caps[3].to_string();
-        return Some(ParseResult {
-            intent: ParsedIntent::GitHubCommand {
-                command: GitHubCommand::AddOrgMember { org, username, role },
-            },
-            confidence: 0.95,
-            source: "deterministic".to_string(),
-        });
+        let role = if caps.get(2).is_some_and(|m| m.as_str() == "admin") { OrgRole::Admin } else { OrgRole::Member };
+        return github(Cmd::AddOrgMember { org: caps[3].to_string(), username: caps[1].to_string(), role }, 0.95);
     }
-
-    // --- Remove org member ---
     if let Some(caps) = regex_captures(text, r"^remove\s+(\S+)\s+from\s+org\s+(\S+)$") {
-        let username = caps[1].to_string();
-        let org = caps[2].to_string();
-        return Some(ParseResult {
-            intent: ParsedIntent::GitHubCommand {
-                command: GitHubCommand::RemoveOrgMember { org, username },
+        return github(Cmd::RemoveOrgMember { org: caps[2].to_string(), username: caps[1].to_string() }, 0.95);
+    }
+    let caps = regex_captures(text, r"^list\s+members\s+of\s+org\s+(\S+)$")?;
+    github(Cmd::ListOrgMembers { org: caps[1].to_string() }, 0.95)
+}
+
+/// Branches, releases and workflow runs of a named repository.
+fn parse_github_repo_sentence(text: &str) -> Option<ParseResult> {
+    use crate::github_cmd::GitHubCommand as Cmd;
+    let named = |repo: &str| Some(clean_repo_name(repo)).filter(|r| !r.is_empty());
+    if let Some(caps) = regex_captures(text, r"^list\s+(collaborators|branches|releases|workflows|workflow\s+runs)\s+in\s+(\S+)$") {
+        let repo = named(&caps[2])?;
+        return github(
+            match &caps[1] {
+                "collaborators" => Cmd::ListCollaborators { repo },
+                "branches" => Cmd::ListBranches { repo },
+                "releases" => Cmd::ListReleases { repo },
+                "workflows" => Cmd::ListWorkflows { repo },
+                _ => Cmd::ListWorkflowRuns { repo, workflow_file: None },
             },
-            confidence: 0.95,
-            source: "deterministic".to_string(),
-        });
+            0.95,
+        );
     }
-
-    // --- List org members ---
-    if let Some(caps) = regex_captures(text, r"^list\s+members\s+of\s+org\s+(\S+)$") {
-        let org = caps[1].to_string();
-        return Some(ParseResult {
-            intent: ParsedIntent::GitHubCommand {
-                command: GitHubCommand::ListOrgMembers { org },
-            },
-            confidence: 0.95,
-            source: "deterministic".to_string(),
-        });
+    if let Some(caps) = regex_captures(text, r"^(rerun|cancel)\s+workflow\s+(\d+)\s+in\s+(\S+)$") {
+        let (run_id, repo) = (caps[2].parse().ok()?, named(&caps[3])?);
+        return github(if &caps[1] == "rerun" { Cmd::RerunWorkflow { repo, run_id } } else { Cmd::CancelWorkflow { repo, run_id } }, 0.95);
     }
-
-    // --- List branches ---
-    if let Some(caps) = regex_captures(text, r"^list\s+branches\s+in\s+(\S+)$") {
-        let repo = clean_repo_name(&caps[1]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListBranches { repo },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Delete branch ---
     if let Some(caps) = regex_captures(text, r"^delete\s+branch\s+(\S+)\s+in\s+(\S+)$") {
-        let branch = caps[1].to_string();
-        let repo = clean_repo_name(&caps[2]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::DeleteBranch { repo, branch },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
+        return github(Cmd::DeleteBranch { repo: named(&caps[2])?, branch: caps[1].to_string() }, 0.95);
     }
-
-    // --- List releases ---
-    if let Some(caps) = regex_captures(text, r"^list\s+releases\s+in\s+(\S+)$") {
-        let repo = clean_repo_name(&caps[1]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListReleases { repo },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Create release ---
-    // "create release v1.0 in owner/repo" or "create release v1.0 in owner/repo with notes <body>"
-    if let Some(caps) = regex_captures(text, r"^create\s+release\s+(\S+)\s+in\s+(\S+)(?:\s+with\s+notes\s+(.+))?$") {
-        let tag = caps[1].to_string();
-        let repo = clean_repo_name(&caps[2]);
-        let body = caps.get(3).map(|m| m.as_str().trim().to_string());
-        let name = tag.clone();
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::CreateRelease {
-                        repo,
-                        tag,
-                        name,
-                        body,
-                        draft: false,
-                        prerelease: false,
-                        target_commitish: None,
-                    },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- List workflows ---
-    if let Some(caps) = regex_captures(text, r"^list\s+workflows\s+in\s+(\S+)$") {
-        let repo = clean_repo_name(&caps[1]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListWorkflows { repo },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- List workflow runs ---
-    if let Some(caps) = regex_captures(text, r"^list\s+workflow\s+runs\s+in\s+(\S+)$") {
-        let repo = clean_repo_name(&caps[1]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::ListWorkflowRuns { repo, workflow_file: None },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Rerun workflow ---
-    if let Some(caps) = regex_captures(text, r"^rerun\s+workflow\s+(\d+)\s+in\s+(\S+)$") {
-        let run_id: u64 = caps[1].parse().ok()?;
-        let repo = clean_repo_name(&caps[2]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::RerunWorkflow { repo, run_id },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    // --- Cancel workflow ---
-    if let Some(caps) = regex_captures(text, r"^cancel\s+workflow\s+(\d+)\s+in\s+(\S+)$") {
-        let run_id: u64 = caps[1].parse().ok()?;
-        let repo = clean_repo_name(&caps[2]);
-        if !repo.is_empty() {
-            return Some(ParseResult {
-                intent: ParsedIntent::GitHubCommand {
-                    command: GitHubCommand::CancelWorkflow { repo, run_id },
-                },
-                confidence: 0.95,
-                source: "deterministic".to_string(),
-            });
-        }
-    }
-
-    None
+    // "create release v1.0 in owner/repo with notes first version"
+    let caps = regex_captures(text, r"^create\s+release\s+(\S+)\s+in\s+(\S+)(?:\s+with\s+notes\s+(.+))?$")?;
+    github(
+        Cmd::CreateRelease {
+            repo: named(&caps[2])?,
+            tag: caps[1].to_string(),
+            name: caps[1].to_string(),
+            body: caps.get(3).map(|m| m.as_str().trim().to_string()),
+            draft: false,
+            prerelease: false,
+            target_commitish: None,
+        },
+        0.95,
+    )
 }
 
 // ─── Commerce: order food (Swiggy) ─────────────────────────────────────
@@ -8906,6 +8253,16 @@ mod tests {
     use super::*;
 
     /// Found by the larger tasks of change 308: a letter of two bytes before a possible word boundary ended the parser.
+    /// Until change 324 the number itself was read as the repository ("pr 23") and looked up on GitHub.
+    #[test]
+    fn a_pull_request_number_is_never_the_repository() {
+        for said in ["list pr files for pr 23", "list pr files for 23", "merge pr 23"] {
+            assert!(parse_github_sentence(said).is_none(), "{said}");
+        }
+        let found = parse_github_sentence("list pr files for pr 23 in owner/zync").unwrap();
+        assert!(serde_json::to_string(&found.intent).unwrap().contains(r#""repo":"owner/zync","pr_number":23"#));
+    }
+
     #[test]
     fn a_name_with_an_umlaut_is_no_crash() {
         for said in ["open müller", "launch grüße aus köln", "go to señor résumé", "open 東京 app"] {

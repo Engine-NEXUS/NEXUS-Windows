@@ -8,7 +8,7 @@ the last column says what has to be true before one goes up.
 |---|---:|---|
 | Testing and CI | 8.5 | reached |
 | Documentation | 8.5 | reached |
-| Code quality | 6.5 | no function over 300 lines (16 left), the three copies of common code merged |
+| Code quality | 6.5 | no function over 300 lines (14 left), the three copies of common code merged |
 | Security | 6.5 | no known problem in a shipped package, tokens encrypted in the live database, history cleaned or keys replaced, installer signed |
 | Efficiency | 6 | memory and start time measured on the laptop, a limit written down and checked in each release |
 | Stability | 5.5 | a forced crash on the laptop ends one turn only; one week of daily use without a restart |
@@ -35,7 +35,7 @@ Looked for what a released app has and NEXUS does not:
 |---|---|---|
 | 1 | Crashes, dependencies, checked Worker deploys, old microphone code removed, tokens encrypted (322) | done |
 | 2 | Set `NEXUS_TOKEN_KEY` on the Worker; turn on secret scanning and branch protection; choose a licence | owner |
-| 3 | Split the remaining long functions, one file at a time, without a change in behaviour: `intent_parser.rs`, then the rest of `orchestrator.rs`, `lib.rs::run`, and `wakeword_oww.rs` last, because only a microphone proves it | code |
+| 3 | Split the remaining long functions, one file at a time, without a change in behaviour: `intent_parser.rs` (done, 324), then the rest of `orchestrator.rs`, `lib.rs::run`, and `wakeword_oww.rs` last, because only a microphone proves it | code |
 | 4 | After a crash: say so at the next start and offer the log. Nothing is sent without a yes | code |
 | 5 | Updater: check, show what is new, install after a yes. The release workflow already has places for the signing keys | code, owner for the keys |
 | 6 | Memory and start time on the laptop: idle, listening, one hour of use. Write the limit down | owner's laptop |
