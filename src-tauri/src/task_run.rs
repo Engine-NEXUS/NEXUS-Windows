@@ -284,6 +284,19 @@ mod on_windows {
                 crate::app_registry::focus_window(w.id as isize);
                 return Ok(());
             }
+            // "open downloads": the folder everybody has, and no program of that name.
+            let known = match name.trim().to_lowercase().trim_end_matches(" folder") {
+                "downloads" => dirs_next::download_dir(),
+                "documents" => dirs_next::document_dir(),
+                "desktop" => dirs_next::desktop_dir(),
+                "pictures" => dirs_next::picture_dir(),
+                "music" => dirs_next::audio_dir(),
+                "videos" => dirs_next::video_dir(),
+                _ => None,
+            };
+            if let Some(folder) = known.filter(|f| f.is_dir()) {
+                return open::that(folder).map_err(|e| e.to_string());
+            }
             let folders: Vec<_> = [dirs_next::document_dir(), dirs_next::desktop_dir(), dirs_next::download_dir()].into_iter().flatten().collect();
             let files: Vec<_> = crate::doc_reader::scan_folders(&folders).into_iter().map(|c| c.path).collect();
             if let Some(file) = document(name, &files)? {

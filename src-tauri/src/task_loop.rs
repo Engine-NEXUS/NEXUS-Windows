@@ -28,6 +28,7 @@
 //! NEXUS's own: named controls instead of points in a picture, the finish line read from the owner's sentence, and
 //! the request format.
 
+mod doubt;
 mod files;
 mod finish;
 mod forms;

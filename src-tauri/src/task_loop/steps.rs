@@ -40,10 +40,43 @@ const DIGITAL: &[&str] = &[
 /// Verbs nobody uses for anything but a screen.
 const DIGITAL_VERBS: &[&str] = &["type", "paste", "download", "upload", "email", "mail", "text", "message", "whatsapp", "rename", "click", "untick", "uncheck", "scroll", "google", "calculate", "archive", "save", "write", "press", "reboot", "merge"];
 
+/// Words for things that are on a screen and on paper too.
+const BOTH: &[&str] = &["document", "photo", "photos", "page", "pages", "text", "word", "words", "list", "task", "note", "notes", "name", "address", "message", "messages", "report", "title", "heading", "account", "form", "mail", "link", "total", "result", "file", "folder", "image", "option", "event", "meeting", "video", "screen", "button", "row", "rows", "machine", "alarm"];
+/// People at home and the places and things around them. They are no proof of talk by themselves: "email my teacher".
+const AROUND: &[&str] = &[
+    "teacher", "doctor", "baby", "mother", "father", "mum", "mom", "mummy", "dad", "papa", "dadi", "nani", "uncle", "aunt", "aunty", "grandma", "grandpa", "brother", "sister", "neighbour", "neighbor", "driver", "maid", "cook", "plumber", "landlord",
+    "children", "kids", "school", "office", "temple", "market", "shop", "kitchen", "garden", "house", "room", "door", "gate", "roof", "shelf", "wall", "cupboard", "bag", "pocket", "drawer", "envelope", "pen", "pencil", "notebook", "rupees", "stamp",
+    "wedding", "family", "party", "counter", "clerk", "guest", "guests", "nurse", "hospital", "clinic", "friend", "friends", "wife", "husband", "son", "daughter", "glue", "album", "glass", "bottle", "basket", "floor", "window",
+    "table", "chair", "car", "bus", "train", "road", "bank", "court", "village", "shirt", "shoes", "tea", "food", "water", "ink", "paper", "dictionary", "onions", "tomatoes", "vegetables", "milk", "rice",
+];
+
+/// "Take a photo of the baby and show it to Dadi", "delete is a strong word": every word that could stand on a screen stands on
+/// paper too, and the rest is from the house.
+fn at_home(request: &str, words: &[Token]) -> bool {
+    let request = request.to_lowercase();
+    let to_do = ["to do list", "to-do", "todo", "microsoft to do", "shopping list"].iter().any(|l| request.contains(l));
+    let file = |t: &Token| super::sentence::extension(&t.text);
+    let firm = words.iter().enumerate().any(|(i, t)| {
+        let begins = i == 0 || words[i - 1].pause || words[i - 1].is(LINKS) || words[i - 1].is(POLITE);
+        // "… in Word", "… in my todo list"
+        let program = t.is(&["word"]) && i > 0 && words[i - 1].is(&["in", "into", "to", "open", "and", "microsoft"]);
+        program || t.low.contains('@') || t.quoted || file(t) || super::sentence::cell(&t.low)
+            || (t.is(ON_SCREEN) || t.is(PROGRAMS) || t.is(DIGITAL)) && !t.is(BOTH)
+            || begins && t.is(DIGITAL_VERBS) && !t.is(&["write", "save", "press", "mail", "message", "text"])
+    });
+    let tells = words.len() > 1 && words[1].is(&["is", "was", "are", "were", "has"]) && !words[0].is(&["write", "type", "add", "note", "send", "message", "text"]);
+    // "start with the onions": no program is called that
+    let tells = tells || words.len() > 2 && words[0].is(&["start"]) && words[1].is(&["with", "by", "from"]);
+    tells || !firm && !to_do && words.iter().any(|t| t.is(AROUND))
+}
+
 /// Whether a sentence is about something on a screen at all. "Add salt to the soup", "start the car" and "send your mother
 /// my love" have the form of a task, and nothing of them stands in a window.
 pub(crate) fn on_a_screen(request: &str) -> bool {
     let words = tokens(request);
+    if at_home(request, &words) && !split(request).iter().any(|s| opens_a_program(s)) {
+        return false;
+    }
     let cell = |t: &Token| {
         let digits = t.low.trim_start_matches(|c: char| c.is_ascii_lowercase());
         (1..=2).contains(&(t.low.len() - digits.len())) && !digits.is_empty() && digits.len() <= 4 && digits.chars().all(|c| c.is_ascii_digit())
@@ -100,7 +133,7 @@ pub(crate) fn split(request: &str) -> Vec<String> {
 /// "Open Paint, …": a program by its name. "Open your heart" and "open the shop" name none NEXUS could know.
 fn opens_a_program(step: &str) -> bool {
     let words = tokens(step);
-    words.len() > 1 && words[0].is(&["open", "launch", "start"]) && !words[1].is(&["your", "his", "her", "our", "their", "a", "an", "the"])
+    words.len() > 1 && words[0].is(&["open", "launch", "start"]) && !words[1].is(&["your", "his", "her", "our", "their", "a", "an", "the", "with", "from", "by", "at", "up", "it", "them"])
 }
 
 /// A command took the whole sentence for the name of one thing: "open chrome, go to youtube and search for songs" opens no
@@ -135,6 +168,9 @@ pub(crate) fn several(request: &str, took: bool, known: &dyn Fn(&str) -> bool) -
     }
     // "Take the timetable file and put it in documents" moves a file, and NEXUS does that without the screen.
     let words = tokens(request);
+    if at_home(request, &words) && !steps.iter().any(|s| opens_a_program(s)) {
+        return false;
+    }
     let moves_a_file = steps.len() == 2
         && words.iter().any(|t| t.is(&["file", "folder"]))
         && steps[0].to_lowercase().starts_with("take ")
@@ -172,10 +208,18 @@ mod tests {
             "turn left at the temple and then go straight for two minutes",
             "go to the market, buy onions and come back soon",
             "check the oven and take the cake out",
+            "delete is a strong word",
+            "start with the onions and then add the tomatoes",
+            "delete the word impossible from your dictionary",
+            "fill the form in blue ink and sign at the bottom",
+            "take a photo of the baby and show it to dadi",
+            "write your name on the notebook and give it to the teacher",
+            "bring the document to the office and sign it there",
+            "open an account at the post office and put in a thousand rupees",
         ] {
             assert!(!on_a_screen(talk), "{talk}");
         }
-        for task in ["open inkscape and write hello", "put 12 into B4", "type hello", "open report.pdf", "turn on bluetooth", "set the first name to Mia", "text Ann that I am late"] {
+        for task in ["open inkscape and write hello", "put 12 into B4", "type hello", "open report.pdf", "turn on bluetooth", "set the first name to Mia", "text Ann that I am late", "write call the plumber in notepad", "email the document to my teacher", "add milk and rice to my shopping list", "write buy onions in notepad", "move bank.pdf to documents"] {
             assert!(on_a_screen(task), "{task}");
         }
     }

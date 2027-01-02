@@ -3,7 +3,9 @@
 //!
 //! Only words the owner said count here. How the checks are held against the screen is in `finish`.
 
+use super::doubt;
 use super::files;
+use super::forms::CHATS;
 use super::finish::{norm, words, Check};
 use super::risk::Risk;
 use super::sums;
@@ -100,7 +102,7 @@ pub(crate) const OTHER_VERBS: &[&str] = &["log", "sign", "sort", "run", "work", 
     "stop", "cut", "arrange", "split", "let", "say", "use", "try", "wait", "sit", "drive", "wash", "clean", "come", "stir",
 ];
 /// "The first result", "the newest pdf", "next week": which one that is, only somebody who sees it can say.
-const WHICH: &[&str] = &[
+pub(crate) const WHICH: &[&str] = &[
     "first", "second", "third", "last", "next", "previous", "latest", "newest", "oldest", "cheapest", "biggest", "largest", "smallest", "highest", "lowest", "nearest", "later",
 ];
 /// What the words behind may be a text or a search.
@@ -327,7 +329,8 @@ fn tab(body: &[Token]) -> Option<(usize, Vec<String>)> {
         [link, rest @ ..] if link.is(&["in", "of", "on"]) => strip(rest),
         _ => return None,
     };
-    (t.len() == 2 || !place.is_empty()).then_some((nth, place))
+    let known = !place.iter().any(|w: &String| w == "then" || WHICH.contains(&w.as_str()));
+    (known && (t.len() == 2 || !place.is_empty())).then_some((nth, place))
 }
 
 /// Searched for is whatever is said: "a new car", "the total of B2".
@@ -755,6 +758,9 @@ pub(crate) fn read(request: &str) -> Reading {
     let mut copying: Option<Source> = None;
     // "write "hello" to Jonas and send it"
     let mut addressed: Vec<String> = Vec::new();
+    let chat = request.split(|c: char| !c.is_alphanumeric()).any(|w| CHATS.contains(&w.to_lowercase().as_str()) && !["outlook", "gmail", "thunderbird"].contains(&w.to_lowercase().as_str()));
+    // The errand nobody understood last.
+    let mut missed: Option<usize> = None;
     let mut held: Option<String> = None;
     // "make it bold", and how many checks there were then.
     let mut styled: Option<String> = None;
@@ -870,8 +876,13 @@ pub(crate) fn read(request: &str) -> Reading {
                     held = Some(text);
                     continue;
                 }
-                if (verb == "copy" || held.is_some() || names == 2) && (rest.is_empty() || !to.is_empty()) {
-                    out.push((n, if matches!(to.as_slice(), [one] if cell(one)) { Check::text(to, vec![], text) } else { Check::text(vec![], to, text) }));
+                if (verb == "copy" || held.is_some() || names == 2 || matches!(out.last(), Some((_, Check::Worked { .. })))) && (rest.is_empty() || !to.is_empty()) {
+                    // "into cell C2 in Excel", "in B3 of the budget in Excel"
+                    let to: Vec<String> = to.into_iter().filter(|w| w != "cell").collect();
+                    out.push((n, match to.split_first() {
+                        Some((one, rest)) if cell(one) => Check::text(vec![one.clone()], rest.to_vec(), text),
+                        _ => Check::text(vec![], to, text),
+                    }));
                     continue;
                 }
             }
@@ -886,6 +897,7 @@ pub(crate) fn read(request: &str) -> Reading {
         }
         let after_a_file = matches!(out.last(), Some((_, Check::Filed { .. })));
         let after_a_tab = matches!(out.last(), Some((_, Check::Tab { .. })));
+        let worked_out = matches!(out.last(), Some((_, Check::Worked { .. })));
         let mut add = |c: Check| out.push((n, c));
         let on_off = position(body, &["on", "off"]);
         match verb {
@@ -978,7 +990,8 @@ pub(crate) fn read(request: &str) -> Reading {
                 } else if verb == "look" {
                     let (text, place) = place_of(body);
                     if let Some(text) = join(text) {
-                        let whole = join(body).filter(|_| !place.is_empty() && !body.iter().any(|t| t.quoted));
+                        let site = matches!(place.as_slice(), [one] if super::finish::SITES.contains(&one.as_str()));
+                        let whole = join(body).filter(|_| !place.is_empty() && !site && !body.iter().any(|t| t.quoted));
                         add(Check::Searched { text, place, whole });
                     }
                 }
@@ -1120,6 +1133,8 @@ pub(crate) fn read(request: &str) -> Reading {
                     // "hello in B2 of the budget"
                     [one, rest @ ..] if !boxed && cell(one) => (text, vec![one.clone()], rest.to_vec()),
                     _ if boxed => (shorter, label, place),
+                    // "put Lakshman in the name field"
+                    [_, ..] if verb != "write" && body.last().is_some_and(|t| t.is(&["field", "box"])) && place.len() <= 3 => (text, place, vec![]),
                     _ => (text, vec![], place),
                 };
                 let to = text.len() < body.len() && body[text.len()].is_to() && label.is_empty() && !place.iter().any(|w| cell(w));
@@ -1153,6 +1168,8 @@ pub(crate) fn read(request: &str) -> Reading {
             "set" | "change" | "fill" => {
                 let body = if verb == "fill" && matches!(body.first(), Some(t) if t.is(&["in", "out"])) { &body[1..] } else { body };
                 let (short, place) = trailing_place(body);
+                // "set the city to Surat in the form in Edge"
+                let short = short.strip_suffix(&[Token::word("in"), Token::word("the"), Token::word("form")][..]).unwrap_or(short);
                 let found = pairs(short, if verb == "fill" { &["with", "as"] } else { &["to"] }, &place);
                 // "fill in the form in opera with first name "Mia" and city "Berlin""
                 let bare = position(body, &["with", "to", "as"]).is_none().then(|| listed(short, &place).or_else(|| known_boxes(short, &place))).flatten().filter(|_| verb == "fill");
@@ -1248,12 +1265,18 @@ pub(crate) fn read(request: &str) -> Reading {
                     let behind = at.map(|k| strip(&rest[k + 1..])).unwrap_or_default();
                     let known = |p: &[String]| matches!(p, [one] if FOLDERS.contains(&one.as_str()));
                     let named = at.is_some_and(|k| k == 1 && (rest[0].quoted || extension(&rest[0].text)));
+                    let program = behind.clone();
                     let rest = if let Some(k) = at.filter(|_| named || known(&behind)) { &rest[..k] } else { rest };
                     // Any other place is the program: "save it as report.docx in Word".
                     let folder = [before, behind].into_iter().find(|p| known(p)).and_then(|mut p| p.pop());
+                    // "save as hello.txt in Notepad": in that one, whatever else is open.
+                    let program = Some(program).filter(|p| named && p.len() == 1 && !known(p));
+                    if let Some(place) = program.filter(|p| !out.iter().any(|(_, c)| c.place().iter().any(|w| p.contains(w)))) {
+                        out.push((n, Check::Window { place }));
+                    }
                     // Most programs write a text into a file of that name and no pdf.
                     if let Some(name) = join(rest).filter(|n| !n.to_lowercase().ends_with(".pdf")) {
-                        add(Check::Saved { name: Some(name), folder });
+                        out.push((n, Check::Saved { name: Some(name), folder }));
                     }
                 }
                 _ if strip(body).iter().all(|w| ["changes", "event", "entry", "contact", "everything", "note", "settings", "appointment", "sheet"].contains(&w.as_str())) => {
@@ -1262,7 +1285,7 @@ pub(crate) fn read(request: &str) -> Reading {
                 _ => {}
             },
             // "look up the weather and send it to Ann": what was found is no text anybody has.
-            "send" | "email" | "message" if body.first().is_some_and(|t| t.is(&["it", "that"])) && n > 0 && all[n - 1][0].is(&["search", "look", "find"]) => {}
+            "send" | "email" | "message" if body.first().is_some_and(|t| t.is(&["it", "that"])) && n > 0 && (all[n - 1][0].is(&["search", "look", "find"]) || worked_out) => {}
             // "send Ravi the file": which one is not said, and a message without it is not what was meant.
             "send" | "email" | "message"
                 if (1..body.len()).any(|i| {
@@ -1270,7 +1293,7 @@ pub(crate) fn read(request: &str) -> Reading {
                     thing && body.get(i + 1).is_none_or(|t| body[i].pause || t.is(&["to", "on", "in", "via", "over", "by"]))
                 }) => {}
             // "move the newest pdf to documents and send it to Papa": nothing is open that could be sent.
-            "send" | "email" | "message" if body.first().is_some_and(|t| t.is(&["it", "that", "them"])) && after_a_file => {}
+            "send" | "email" | "message" if body.first().is_some_and(|t| t.is(&["it", "that", "them"])) && (after_a_file || n > 0 && missed == Some(n - 1)) => {}
             // "leave the rest"
             "leave" if body.len() > 1 && body[1].is(&["rest", "others", "other"]) => continue,
             "send" | "email" | "message" | "tell"
@@ -1288,6 +1311,8 @@ pub(crate) fn read(request: &str) -> Reading {
                     }
                 }
             }
+            // "put Lakshman in the name field and submit it", and the field was not understood: nothing half filled is sent.
+            "send" | "submit" | "post" | "publish" if n > 0 && missed == Some(n - 1) && body.first().is_none_or(|t| t.is(&["it", "that", "them"])) => {}
             "send" | "submit" | "post" | "publish" => {
                 let mut deed = did(Risk::Send, body, &home);
                 if let Check::Did { about, .. } = &mut deed {
@@ -1311,18 +1336,12 @@ pub(crate) fn read(request: &str) -> Reading {
             _ => {}
         }
         // Not "the first name", which is a box.
-        let described = !clause.iter().any(|t| t.quoted) && out[before.min(out.len())..].iter().any(|(_, c)| match c {
-            Check::Window { place } | Check::Closed { place } | Check::Switched { label: place, .. } | Check::Did { risk: Risk::PowerOff | Risk::Send, about: place, .. } => place.iter().any(|w| WHICH.contains(&w.as_str())),
-            Check::Gone { name, .. } => name.split(' ').any(|w| WHICH.contains(&w)),
-            // "add the meeting to my calendar on Friday at 10": a day and a time are boxes of their own.
-            Check::Added { place, .. } => place.iter().any(|w| WHEN.contains(&w.as_str())),
-            Check::Copied { what, .. } => what.iter().any(|w| WHICH.contains(&w.as_str())),
-            _ => false,
-        });
+        let described = out[before.min(out.len())..].iter().any(|(_, c)| doubt::doubtful(c, clause, chat));
         if described {
             out.truncate(before);
         }
         if out.len() == before {
+            missed = Some(n);
             open.push(clause.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "));
         }
     }
@@ -1334,7 +1353,9 @@ pub(crate) fn read(request: &str) -> Reading {
     if let Some(how) = styled {
         let first = out.iter().position(|(_, c)| matches!(c, Check::Switched { label, .. } if label.len() == 1 && ["bold", "italic", "underline"].contains(&label[0].as_str())));
         let texts = first.map_or(0, |i| out[i..].iter().filter(|(_, c)| matches!(c, Check::Text { .. } | Check::Added { .. })).count());
-        if texts != 1 {
+        // "write Invoice in bold and below it …": only the first line of it
+        let lines = out.iter().any(|(_, c)| matches!(c, Check::Text { text, .. } if text.contains('\n')));
+        if texts != 1 || lines {
             open.push(how);
         }
     }
@@ -1348,11 +1369,23 @@ pub(crate) fn read(request: &str) -> Reading {
             i += 1;
         }
     }
+    // "fill in the form and don't submit it", and something was read as sending after all
+    let crossed = |i: usize, c: &Check| matches!(c, Check::Did { risk, .. } if never.iter().any(|(n, r)| *n == i + 1 && r == risk));
+    if let Some(i) = (0..out.len()).find(|&i| crossed(i, &out[i].1)) {
+        let (n, c) = out.remove(i);
+        for (k, _) in &mut never {
+            *k -= usize::from(*k > i);
+        }
+        open.push(all.get(n).map_or_else(|| c.describe(), |c| c.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ")));
+    }
+    if let Some(word) = doubt::lost(request, &out).filter(|_| open.is_empty() && !out.is_empty()) {
+        open.push(format!("the part with \"{word}\""));
+    }
     Reading { checks: out, open, never }
 }
 
 /// "… on Friday at 10" is no program.
-const WHEN: &[&str] = &["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "tonight", "morning", "evening", "afternoon"];
+pub(crate) const WHEN: &[&str] = &["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "tonight", "morning", "evening", "afternoon"];
 
 /// Folders everybody has.
 pub(crate) const FOLDERS: &[&str] = &["desktop", "documents", "downloads", "pictures", "music", "videos"];

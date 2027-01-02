@@ -143,6 +143,10 @@ fn thing(t: &[Token], said: bool) -> Option<Thing> {
     let exact = t.last().is_some_and(|x| x.quoted || extension(&x.text)) || kind;
     let sort = t.last().is_some_and(|x| x.is(SORTS));
     let newest = t.iter().any(|x| x.is(NEWEST));
+    // "the two newest photos", "the task buy milk"
+    if newest && t[0].is(&["two", "three", "four", "five", "ten"]) || !t[0].quoted && t[0].is(&["task", "contact", "column", "row", "sheet", "event", "tab", "page", "playlist", "group", "chat", "list"]) {
+        return None;
+    }
     // "the newest pdf", "all pdfs", "the tax report pdf"
     let all = t.first().is_some_and(|x| x.is(&["all", "every"]));
     if newest && !sort || all && !sort || t.iter().skip(1).any(|x| x.is(&["first", "second", "third", "next", "previous", "oldest", "biggest", "largest", "smallest"])) || t[0].is(&["first", "second", "third", "next", "previous", "oldest", "biggest", "largest", "smallest"]) {
@@ -232,6 +236,13 @@ fn plainly(clause: &[Token], before: bool) -> Option<FileJob> {
             what.folder = what.folder.or(folder);
             job(Deed::Rename, what, None, name_of(name)?)
         }
+        // "change the name of scan.pdf in downloads to …"
+        "change" => {
+            let t = skip(body, &["the"]).strip_prefix(&[Token::word("name")][..]).and_then(|t| t.strip_prefix(&[Token::word("of")][..]))?;
+            let named = t.iter().any(|x| extension(&x.text) || x.is(&["file", "folder"]));
+            let again: Vec<Token> = std::iter::once(Token::word("rename")).chain(t.iter().cloned()).collect();
+            named.then(|| plainly(&again, before)).flatten()
+        }
         "move" | "copy" => {
             // "… to the folder Hiring in documents": not at "in".
             let at = (1..body.len()).find(|&i| body[i].is(INTO) && into(&body[i + 1..]).is_some() && thing(&body[..i], false).is_some())?;
@@ -247,7 +258,7 @@ fn plainly(clause: &[Token], before: bool) -> Option<FileJob> {
         // "put the newest pdf from downloads in it"
         "put" => {
             let at = (1..body.len()).find(|&i| body[i].is(INTO) && into(&body[i + 1..]).is_some() && thing(&body[..i], false).is_some())?;
-            let what = thing(&body[..at], false).filter(|w| !body[..at].iter().any(|t| t.quoted) && (w.exact || w.name.split(' ').any(|w| NEWEST.contains(&w.to_lowercase().as_str()))))?;
+            let what = thing(&body[..at], false).filter(|w| !body[..at].iter().any(|t| t.quoted) && (w.exact || body[0].is(&["all"]) || w.name.split(' ').any(|w| NEWEST.contains(&w.to_lowercase().as_str()))))?;
             job(Deed::Move, what, into(&body[at + 1..]), String::new())
         }
         "open" | "show" => {

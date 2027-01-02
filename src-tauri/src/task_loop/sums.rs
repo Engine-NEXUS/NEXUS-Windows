@@ -14,6 +14,13 @@ pub(crate) struct Sum {
 /// The result is always finite.
 impl Eq for Sum {}
 
+impl Sum {
+    /// "15 percent of 2400" is worked out as 0.15 times 2400.
+    pub(crate) fn percent(&self) -> String {
+        self.a.parse::<f64>().map(|a| plain(a * 100.0)).unwrap_or_default()
+    }
+}
+
 fn number(t: &Token) -> Option<String> {
     let plain = t.text.replace(',', "");
     let digits = !plain.is_empty() && plain.len() <= 12 && plain.chars().all(|c| c.is_ascii_digit() || c == '.') && plain.starts_with(|c: char| c.is_ascii_digit()) && !plain.ends_with('.');

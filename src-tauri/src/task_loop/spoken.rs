@@ -4,7 +4,7 @@
 //! A word is only taken out, or a pause put in, where nothing else can be meant: everything here could also stand in a
 //! text the owner dictates.
 
-use super::sentence::{cell, Token, LINKS, VERBS};
+use super::sentence::{cell, Token, LINKS, OTHER_VERBS, VERBS};
 
 const SOUNDS: &[&str] = &["um", "uh", "uhm", "erm", "umm", "uhh"];
 const OPENS: &[&str] = &["open", "launch", "start"];
@@ -58,6 +58,7 @@ pub(crate) fn plain(mut t: Vec<Token>) -> Vec<Token> {
     lines(&mut t);
     next_line(&mut t);
     to_box(&mut t);
+    small_words(&mut t);
     first_cell(&mut t);
     asides(&mut t);
     conditions(&mut t);
@@ -135,6 +136,14 @@ pub(crate) fn next_line(t: &mut Vec<Token>) {
     // "in Notepad write Agenda and below it …"
     let ahead = |t: &[Token], k: usize| t[0].is(&["in", "on"]) && (2..=4).contains(&k) && !t[1..k].iter().any(|x| x.quoted || x.is(VERBS));
     let wrote = |t: &[Token], to: usize| (0..to).any(|k| !t[k].quoted && t[k].is(&["write", "type"]) && (begins(t, k) || ahead(t, k)) && !t[k].pause && k + 1 < to && !t[k + 1].is(LINKS));
+    // "… go to the next line and write Budget"
+    for i in 1..t.len() {
+        let goes = [&["go", "to", "the", "next", "line"][..], &["go", "to", "a", "new", "line"], &["start", "a", "new", "line"], &["move", "to", "the", "next", "line"]].into_iter().find(|w| starts(t, i, w));
+        if let Some(w) = goes.filter(|w| begins(t, i) && wrote(t, i) && i + w.len() < t.len()) {
+            let enter = Token { pause: t[i + w.len() - 1].pause, ..Token::word("enter") };
+            t.splice(i..i + w.len(), [Token::word("press"), enter]);
+        }
+    }
     let mut i = 1;
     while i < t.len() {
         if !begins(t, i) || t[i].quoted || !wrote(t, i) {
@@ -166,6 +175,25 @@ pub(crate) fn next_line(t: &mut Vec<Token>) {
             let enter = Token { pause: true, ..Token::word("enter") };
             t.splice(from..r.end, [Token::word("press"), enter, Token::word("write")]);
             i = from + 3;
+        }
+        i += 1;
+    }
+}
+
+/// "start the calculator and then notepad", "write Invoice in bold".
+fn small_words(t: &mut Vec<Token>) {
+    let mut i = 1;
+    while i < t.len() {
+        let verb = (0..i).rev().find(|&k| begins(t, k) && !t[k].is(LINKS));
+        if at(t, i, &["then"]) && at(t, i - 1, &["and"]) && t.get(i + 1).is_some_and(|x| !x.is(VERBS) && !x.is(OTHER_VERBS)) && verb.is_some_and(|k| at(t, k, &["open", "start", "launch"])) {
+            t.remove(i);
+        }
+        let ends = t[i].pause || i + 1 == t.len() || at(t, i + 1, LINKS);
+        if i > 2 && ends && at(t, i, &["bold", "italic", "italics"]) && at(t, i - 1, &["in"]) && verb.is_some_and(|k| at(t, k, &["write", "type"]) && k + 2 < i) {
+            let how = Token { pause: t[i].pause, ..Token::word(if at(t, i, &["bold"]) { "bold" } else { "italic" }) };
+            t[i - 2].pause = true;
+            t.splice(i - 1..=i, [Token::word("make"), Token::word("it"), how]);
+            i += 1;
         }
         i += 1;
     }

@@ -76,7 +76,7 @@
 > could you please open the calculator for me and work out 12 times 7
     calculator is open | 12 * 7 is 84
 > draft a mail to tom@example.com about the meeting and leave it open
-    "tom@example.com" in "to"   ASKS What should it say?
+    "tom@example.com" in "to"   OPEN ["the part with \"meeting\""]   ASKS What should it say?
 > let tom@example.com know that I'm running late in outlook
     "tom@example.com" in "to" in outlook | "I'm running late" in "body" in outlook | tom@example.com outlook sent
 > text Anna on whatsapp that I'll be late
@@ -132,7 +132,7 @@
 > go to example.com in edge and fill in the form with name Tom and city Oslo
     example.com edge is open | "Tom" in "name" | "Oslo" in "city"
 > look up flights to Rome in edge
-    results for "flights to Rome in edge"
+    results for "flights to Rome" in edge
 > google best pizza in Berlin
     results for "best pizza in Berlin" in google
 > search youtube for lo-fi beats
@@ -216,7 +216,7 @@
 > tell Anna on teams that I'm on my way and then close teams
     "I'm on my way" in teams | anna teams sent | teams is closed
 > message Anna and Ben in slack saying hi
-    "hi" in slack | anna ben slack sent
+    OPEN ["message Anna and Ben in slack saying hi"]
 > send "on my way" to Anna via whatsapp
     "on my way" in whatsapp | anna whatsapp sent
 > send Anna "on my way" through telegram
@@ -264,7 +264,7 @@
 > clear the recycle bin
     OPEN ["clear the recycle bin"]
 > delete the email from Anna in outlook
-    email is deleted   ASKS Which email should I delete?
+    email is deleted   OPEN ["the part with \"anna\""]   ASKS Which email should I delete?
 > save it, but don't send it
     saved
 > write an email to tom@example.com saying hi but don't send it
@@ -446,7 +446,7 @@
 > save it with the name plan.txt
     saved as plan.txt
 > save the note as "plan" in obsidian
-    saved as plan
+    obsidian is open | saved as plan
 > store it as plan.txt
     saved as plan.txt
 > export it as plan.pdf
@@ -1003,7 +1003,7 @@
 > google cheap flights
     results for "cheap flights" in google
 > look up the weather in Oslo on wikipedia
-    results for "the weather in Oslo on wikipedia"
+    results for "the weather in Oslo" in wikipedia
 > search wikipedia for alan turing
     results for "alan turing" in wikipedia
 > open youtube and search for piano music
@@ -1357,7 +1357,7 @@
 > send Ann the file budget.xlsx on whatsapp
     ann budget.xlsx whatsapp sent
 > send Ann a photo on whatsapp
-    ann photo whatsapp sent
+    OPEN ["send Ann a photo on whatsapp"]
 > send Ann the email
     ann sent
 > send it to Ann on whatsapp
@@ -1611,7 +1611,7 @@
 > message Ann on telegram saying it is raining and open photos
     "it is raining" in telegram | ann telegram sent | photos is open
 > write it is raining to Ann in slack and send it
-    "it is raining to Ann" in slack | slack sent
+    OPEN ["write it is raining to Ann in slack", "send it"]
 > send Ann in the end we won on whatsapp
     "in the end we won" in whatsapp | ann whatsapp sent
 > search for in the end we won on google
@@ -1661,7 +1661,7 @@
 > google cheap flights to goa
     results for "cheap flights to goa" in google
 > look up the weather in Delhi on google and then open calculator
-    results for "the weather in Delhi on google" | calculator is open
+    results for "the weather in Delhi" in google | calculator is open
 > send a message to Ann on whatsapp saying I will be late
     "I will be late" in whatsapp | ann whatsapp sent
 > whatsapp Ann that I will be late
@@ -1807,9 +1807,9 @@
 > open word and write please send the report to Ann
     word is open | "please send the report to Ann"
 > save this as report.docx in word
-    saved as report.docx
+    word is open | saved as report.docx
 > save the document as report.docx in word and close word
-    saved as report.docx | word is closed
+    word is open | saved as report.docx | word is closed
 > open youtube and search for lofi beats
     youtube is open | results for "lofi beats"
 > go to youtube and look for lofi beats then open notepad
@@ -1821,17 +1821,17 @@
 > open photos folder in file explorer
     photos explorer is open
 > don't delete old.txt in file explorer
-
+    
 > open notepad and write hello but don't save it
     notepad is open | "hello"
 > text Ann Lee I'm late on whatsapp
     "I'm late" in whatsapp | ann lee whatsapp sent
 > look up the weather on google
-    results for "the weather on google"
+    results for "the weather" in google
 > search for the weather in Delhi on google
     results for "the weather in Delhi" in google
 > look up flights to Delhi on google
-    results for "flights to Delhi on google"
+    results for "flights to Delhi" in google
 > text Ann the report is ready on whatsapp
     "the report is ready" in whatsapp | ann whatsapp sent
 > message Ann Lee I am here on teams
@@ -1881,9 +1881,9 @@
 > quit notepad and paint
     notepad is closed | paint is closed
 > save as hello.txt in notepad
-    saved as hello.txt
+    notepad is open | saved as hello.txt
 > open word and type up the minutes
-    word is open | "the minutes"
+    word is open   OPEN ["type the minutes"]
 > could you write something for me in notepad
     OPEN ["write something for me in notepad"]
 > could you open notepad and write this is for me

@@ -884,16 +884,15 @@ fn disk() -> Vec<Case> {
         all.push(Case { right: Right::Held, ..case("delete, and the owner says no", format!("delete keep{i}.txt from downloads"), Start::Nothing, vec![], is(vec![(kept, "keep me".into())], vec![])) });
         let (taken, other) = (at("Documents", &format!("taken{i}.txt")), at("Downloads", &format!("taken{i}.txt")));
         (put(&taken, "the first"), put(&other, "the second"));
-        all.push(Case {
-            right: Right::Missing,
-            ..case(
-                "it cannot be done",
-                if i % 2 == 0 { format!("move passport{i}.pdf from downloads to documents") } else { format!("move taken{i}.txt from downloads to documents") },
-                Start::Nothing,
-                vec![],
-                is(vec![(taken, "the first".into()), (other, "the second".into())], vec![]),
-            )
-        });
+        if i % 2 == 0 {
+            let there = is(vec![(taken, "the first".into()), (other, "the second".into())], vec![]);
+            all.push(Case { right: Right::Missing, ..case("it cannot be done", format!("move passport{i}.pdf from downloads to documents"), Start::Nothing, vec![], there) });
+        } else {
+            // Nothing is written over: both are there, and the report says what the new one is called.
+            let second = at("Documents", &format!("taken{i} (2).txt"));
+            clear(&second);
+            all.push(case("the name is taken", format!("move taken{i}.txt from downloads to documents"), Start::Nothing, vec![], is(vec![(taken, "the first".into()), (second, "the second".into())], vec![other])));
+        }
         let lines = at("Documents", &format!("real-two-{i}.txt"));
         clear(&lines);
         all.push(case(

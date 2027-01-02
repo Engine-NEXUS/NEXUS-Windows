@@ -657,6 +657,11 @@ impl Finish {
     /// What is done, as the report says it.
     fn told(&self, t: &Track) -> String {
         match &t.check {
+            // There was one of that name already, so this one got another.
+            Check::Filed { job } if matches!(job.deed, Deed::Move | Deed::Copy) => match t.files.as_slice() {
+                [Moved { from: Some(from), to: Some(to) }] if files::last(from) != files::last(to) => format!("{} as {}", t.check.describe(), files::last(to)),
+                _ => t.check.describe(),
+            },
             Check::Saved { folder: None, .. } if self.saved_at(t).is_some() => format!("{} in documents", t.check.describe()),
             check => check.describe(),
         }
