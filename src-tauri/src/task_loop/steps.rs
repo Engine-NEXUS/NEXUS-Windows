@@ -141,7 +141,9 @@ fn opens_a_program(step: &str) -> bool {
 pub(crate) fn swallowed(request: &str, taken: &str) -> bool {
     let steps = split(request);
     let tells = |step: &str| step.split_whitespace().nth(1).is_some_and(|w| TELLS.contains(&w.to_lowercase().as_str()));
-    if !(2..=12).contains(&steps.len()) || steps.iter().any(|s| tells(s)) {
+    // "start with the onions and then add the tomatoes"
+    let home = at_home(request, &tokens(request)) && !steps.iter().any(|s| opens_a_program(s));
+    if !(2..=12).contains(&steps.len()) || home || steps.iter().any(|s| tells(s)) {
         return false;
     }
     let plain = |t: &str| t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ");

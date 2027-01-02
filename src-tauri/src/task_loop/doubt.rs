@@ -116,7 +116,8 @@ pub(crate) fn doubtful(c: &Check, clause: &[Token], chat: bool) -> bool {
         Check::Did { risk: Risk::PowerOff, about, .. } => which(about),
         Check::Did { risk: Risk::Send, about, place, .. } => {
             // "send good night to Amma and Appa": two messages. "the group Cousins on WhatsApp happy Holi": where does the text begin?
-            let to = clause.iter().position(Token::is_to).map_or(1, |i| i + 1);
+            // "with subject Trip to Rome and message …": that "to" is in the subject.
+            let to = clause.iter().take_while(|t| !t.is(&["with", "subject", "saying"])).position(Token::is_to).map_or(1, |i| i + 1);
             let names = clause[to..].iter().take_while(|t| !t.is(&["in", "on", "that", "saying", "via", "with", "about"])).take(4);
             let two = chat && names.skip(1).any(|t| t.is(&["and"]));
             // "fill in name Zubin and email zubin@example.com in the form": the address is a box.
@@ -176,9 +177,9 @@ pub(crate) fn lost(request: &str, checks: &[(usize, Check)]) -> Option<String> {
         digit || word || kind
     };
     // "fill in the newsletter form with …": which form that is, the window shows.
-    let fill = (0..said.len()).find(|&i| said[i].eq_ignore_ascii_case("fill") && said.get(i + 1).is_some_and(|w| ["in", "out"].contains(w)) && said.get(i + 2).is_some_and(|w| ["the", "my", "a"].contains(w)));
-    let form = fill.map(|i| i + 3..(i + 3..said.len()).find(|&k| ["in", "with", "on", "and"].contains(&said[k]) || said[k - 1].ends_with(',')).unwrap_or(said.len()));
-    let counts = |i: usize| counts(i) || form.as_ref().is_some_and(|f| f.contains(&i));
+    let fills = (0..said.len()).filter(|&i| said[i].eq_ignore_ascii_case("fill") && said.get(i + 1).is_some_and(|w| ["in", "out"].contains(w)) && said.get(i + 2).is_some_and(|w| ["the", "my", "a"].contains(w)));
+    let forms: Vec<_> = fills.map(|i| i + 3..(i + 3..said.len()).find(|&k| ["in", "with", "on", "and"].contains(&said[k]) || said[k - 1].ends_with(',')).unwrap_or(said.len())).collect();
+    let counts = |i: usize| counts(i) || forms.iter().any(|f| f.contains(&i));
     let request = (0..said.len()).filter(|&i| !counts(i)).map(|i| said[i]).collect::<Vec<_>>().join(" ");
     let held: Vec<String> = words(&held);
     let joined = held.concat();

@@ -707,6 +707,10 @@ fn a_folder_is_opened_from_the_folder_that_is_there() {
     assert!(f.starts_in(&here("File Explorer")));
     assert!(!f.starts_in(&here("Notepad")));
     assert!(!f.starts_in(&here("Desktop")));
+    // A file errand names no program, and still the window in front is none of its business.
+    assert!(!Finish::read("open the newest pdf").starts_in(&here("Chat")));
+    assert!(!Finish::read("create a folder called Trips in documents").starts_in(&here("Chat")));
+    assert!(Finish::read("type hello").starts_in(&here("Chat")));
 }
 
 #[test]

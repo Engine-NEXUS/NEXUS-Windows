@@ -943,7 +943,9 @@ fn to_somebody(t: &mut Vec<Token>, i: usize, stop: usize) -> bool {
         }
         let text = &t[(i + 2).min(k - 1)..k - 1];
         let thing = text.first().is_some_and(|x| article(x) || x.is(&["it", "them", "this", "that", "these", "those", "to", "our", "your", "and", "from"]) || name(x));
-        if t[i].is(&["send", "message"]) && name(&t[i + 1]) && !t[i + 1].pause && text.len() > 1 && !text.windows(2).any(|x| x[0].is_to() && name(&x[1])) && (!thing || text.iter().skip(1).any(|x| x.is(&verbs))) {
+        // "with subject Report and message Hello dear friends in Outlook": still the same mail.
+        let of_a_mail = t[i].is(&["message"]) && t[..i].iter().rposition(|x| x.is(&["subject"])).is_some_and(|s| !t[s..i].iter().any(|x| x.is(&["then", "message", "text", "body", "saying"])));
+        if !of_a_mail && t[i].is(&["send", "message"]) && name(&t[i + 1]) && !t[i + 1].pause && text.len() > 1 && !text.windows(2).any(|x| x[0].is_to() && name(&x[1])) && (!thing || text.iter().skip(1).any(|x| x.is(&verbs))) {
             t.insert(i + 2, Token::word("saying"));
             swap(t, i, i + 1, &["message"]);
             return true;

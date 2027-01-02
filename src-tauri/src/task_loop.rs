@@ -616,9 +616,10 @@ impl Run<'_> {
         if spent >= self.limits.ms {
             return Err(End::Limit(Limit::Time));
         }
-        if (self.plan.is_empty() && self.rounds >= self.limits.rounds) || self.steps.len() as u32 >= self.limits.steps {
+        if self.plan.is_empty() && self.rounds >= self.limits.rounds {
             return Err(End::Limit(Limit::Steps));
         }
+        self.steps_left()?;
         if !self.plan.is_empty() {
             return self.planned();
         }
@@ -995,8 +996,14 @@ impl Run<'_> {
         (m.from.is_some() || m.to.is_some()) && there(&m.to, true) && (same || there(&m.from, deed == Deed::Copy))
     }
 
+    /// One round can take two steps: open the program and then type, or back into the box and then Enter.
+    fn steps_left(&self) -> Flow {
+        if self.steps.len() as u32 >= self.limits.steps { Err(End::Limit(Limit::Steps)) } else { Ok(()) }
+    }
+
     /// `careful`: the model says it cannot be taken back.
     fn step(&mut self, act: Act, expect: Expect, careful: bool) -> Flow {
+        self.steps_left()?;
         let what = act.describe(&self.view);
         let signature = act.signature(&self.view);
 
@@ -1011,6 +1018,7 @@ impl Run<'_> {
         let enter = matches!(&act, Act::Key { key } if key == "enter");
         if let Some(control) = if enter { self.finish.cursor_lost(&self.view) } else { None } {
             self.step(Act::Click { control }, Expect::Change, false)?;
+            self.steps_left()?;
             if !self.view.control(control).is_some_and(|c| c.focused) && !self.note.is_empty() {
                 return Ok(());
             }

@@ -718,6 +718,10 @@ impl Finish {
         if self.tracks.iter().any(|t| matches!(&t.check, Check::Window { place } if place.len() > 1 && place.last() == program.as_ref())) {
             return true;
         }
+        // "Open the newest pdf": that is done on the disk, and not in whatever window is in front.
+        if !self.tracks.is_empty() && self.tracks.iter().all(|t| matches!(t.check, Check::Filed { .. })) {
+            return false;
+        }
         // "In that program, do something" that was not understood: some window is meant, and nobody knows which.
         let elsewhere = self.open.iter().any(|o| words(o).iter().any(|w| ["in", "on", "from", "into"].contains(&w.as_str())) && !mentions(o, &w.app));
         places.is_empty() && !elsewhere
